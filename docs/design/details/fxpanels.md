@@ -57,15 +57,15 @@ clicks; the EQ's type should be a drop-down, and be changed in the graph too. Mo
   takes (`end_at`), what a drag makes of them (`dragged`), a note as its own time and back (`own_of_note`, `note_of_own`,
   by ratio). `kit/span.rs` draws the bar with two ends and the time. The row goes by the time's or the low cut's name.
   A click on the words of the cuts types the end said there, the left half the low one where both are.
-- On a pedal board no two values share a row, as each has its own mark and its own MIDI.
+- `moody-draw/src/fxview/rows.rs`: each effect's rows in order (`order`), the ones that do nothing (`idle`), Freeze and Hold
+  (`big`), and the switches in one row (`switches`: a Tape echo's heads, Utility's Inverts; Auto beside Make-up and Output).
+- `moody-draw/src/fxview/grips.rs`: what is dragged in the four pictures (`grip_at`, `dragged`) and where it is drawn. A double
+  click puts the value back. A row keeps the value's name and is lit while its picture is dragged.
+- *File…* and *Capture…* in a list open the file chooser (`App::ask_fx_file`). Until a file is there the value stays what it was.
+- On a pedal board every value has its own row, always there and in the values' own order, as each has its own mark and its
+  own MIDI; its nodes' pictures only show. The lists are the same.
+- Titles changed, not the names things are stored under: the Flanger's Manual is Delay, the Delay's Right is Right side, the
+  Cab's responses are Cab A and B, the Wah's Note is Sweep, the Octaver's Mode is Plays (One note, Chords).
+- `moody-dsp/src/fx/drive.rs`: Clean is the last parameter of the Distortion and the Fuzz; at 0 % the output is what it was.
 - A double click on a handle puts all of the band back, its type and frequency too, as before; *Back to flat* leaves it
   where it stands.
-
-## To build
-
-- In this order: rows by mode, order and big buttons (and *Capture* and *File* in a list opening the
-  file chooser); the pictures that are dragged; Clean.
-- The gesture table first: a place for a picture's handle.
-- The rig asserts: a hidden row's value is kept, and its automation goes on;
-  every effect's rows fit its window.
-- The docs: the effects' tables and pictures (`tools/site.sh`).

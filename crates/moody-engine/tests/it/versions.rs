@@ -78,10 +78,15 @@ fn values(params: &[ParamDesc], n: usize) -> BTreeMap<String, f64> {
     params.iter().map(|d| (d.name.to_string(), value(d, n))).collect()
 }
 
+/// Values a built-in got after its version 1 was out. The songs made before have none, so they
+/// stay at their defaults here: what is held is that they then change nothing.
+const ADDED: [(&str, &str); 2] = [("distortion", "clean"), ("fuzz", "clean")];
+
 /// Setting `n` of `known`, as `values` where they get along: a sampler that ends before it
 /// starts says nothing.
 fn setting(known: &Builtin, n: usize) -> BTreeMap<String, f64> {
     let mut set = values(known.params, n);
+    set.retain(|name, _| !ADDED.contains(&(known.name, name.as_str())));
     if known.name == SAMPLER && n > 0 {
         let spread = [("start", 2.0), ("end", 95.0), ("loop_start", 30.0), ("loop_end", 60.0)];
         set.extend(spread.map(|(name, at)| (name.to_string(), at + (n % 4) as f64)));

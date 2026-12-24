@@ -14,7 +14,7 @@ use egui::{Align2, FontId, Key, Painter, Pos2, Rect, pos2, vec2};
 /// At most this many choices, of so many letters together, stand side by side.
 const SIDE_MOST: usize = 4;
 const SIDE_LETTERS: usize = 24;
-const SIDE_H: f32 = 17.0;
+pub(super) const SIDE_H: f32 = 17.0;
 const SIDE_GAP: f32 = 2.0;
 /// The room about a word in its button, and for the arrow of one that opens a list.
 const WORD_PAD: f32 = 12.0;
@@ -44,7 +44,7 @@ fn letters(names: &[&str]) -> usize {
     names.iter().map(|n| n.chars().count()).sum()
 }
 
-fn side_width(name: &str) -> f32 {
+pub(super) fn side_width(name: &str) -> f32 {
     (about_width(name, button::TEXT_BUTTON_FONT) + WORD_PAD).ceil()
 }
 
@@ -93,6 +93,23 @@ pub fn row(painter: &Painter, t: &Theme, row: Rect, title: &str, names: &[&str],
     param::name(painter, row, title, rect.left(), ink);
     let state = if hover.is_some() || open { State::Hover } else { State::Rest };
     drop_button(painter, t, rect, text, state, open);
+}
+
+/// A row of switches in `row`: its name, then a button for each, lit where it is on, so that
+/// any of them may be.
+pub fn several(painter: &Painter, t: &Theme, row: Rect, title: &str, names: &[&str], lit: &[bool], hover: Option<Pos2>) {
+    let hover = hover.filter(|p| row.contains(*p));
+    let buttons = sides(row, title, names).unwrap_or_default();
+    let left = buttons.first().map_or(row.right(), |r| r.left());
+    param::name(painter, row, title, left, if hover.is_some() { t.text } else { t.dim });
+    for ((rect, name), on) in buttons.iter().zip(names).zip(lit) {
+        button::text(painter, t, *rect, name, State::hovered(*rect, hover), *on);
+    }
+}
+
+/// Whether choosing `name` asks for a file: its line in the list says so.
+pub fn asks(name: &str) -> bool {
+    matches!(name, "File" | "Capture")
 }
 
 /// A button that says `text` and opens a list: an arrow at its end.

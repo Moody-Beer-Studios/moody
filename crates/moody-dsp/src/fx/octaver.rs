@@ -18,7 +18,7 @@ pub const UP_1: u32 = 3;
 pub const TONE: u32 = 4;
 pub const MODE: u32 = 5;
 
-pub const MODES: &[&str] = &["Analog", "Poly"];
+pub const MODES: &[&str] = &["One note", "Chords"];
 
 pub const PARAMS: &[ParamDesc] = &[
     ParamDesc::new(SUB_2, "sub_2", "Sub 2", 0.0, 100.0, 0.0, Unit::Percent),
@@ -26,7 +26,7 @@ pub const PARAMS: &[ParamDesc] = &[
     ParamDesc::new(DRY, "dry", "Dry", 0.0, 100.0, 100.0, Unit::Percent),
     ParamDesc::new(UP_1, "up_1", "Up 1", 0.0, 100.0, 0.0, Unit::Percent),
     ParamDesc::new(TONE, "tone", "Tone", 200.0, 5000.0, 1500.0, Unit::Hz),
-    ParamDesc::new(MODE, "mode", "Mode", 0.0, 1.0, 0.0, Unit::Choice(MODES)),
+    ParamDesc::new(MODE, "mode", "Plays", 0.0, 1.0, 0.0, Unit::Choice(MODES)),
 ];
 
 /// What the crossings are read from: the string's fundamental, under its overtones.

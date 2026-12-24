@@ -7,7 +7,7 @@ use crate::kit::{self, State};
 
 /// The bar's height, and the most a window is tall with it: its rows scroll beyond that.
 pub const BAR_H: f32 = 22.0;
-pub const MOST_H: f32 = 420.0;
+pub const MOST_H: f32 = 440.0;
 /// Room before the name inside its button, and for the arrow after it.
 pub const NAME_PAD: f32 = 4.0;
 pub const ARROW_W: f32 = 16.0;

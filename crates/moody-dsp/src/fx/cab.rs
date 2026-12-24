@@ -26,8 +26,8 @@ pub const CABS: &[&str] = &["1×12 open", "2×12 open", "4×12 closed", "2×10 t
 pub const FILE: usize = 4;
 
 pub const PARAMS: &[ParamDesc] = &[
-    ParamDesc::new(RESPONSE_A, "response_a", "Response A", 0.0, 4.0, 1.0, Unit::Choice(CABS)),
-    ParamDesc::new(RESPONSE_B, "response_b", "Response B", 0.0, 4.0, 2.0, Unit::Choice(CABS)),
+    ParamDesc::new(RESPONSE_A, "response_a", "Cab A", 0.0, 4.0, 1.0, Unit::Choice(CABS)),
+    ParamDesc::new(RESPONSE_B, "response_b", "Cab B", 0.0, 4.0, 2.0, Unit::Choice(CABS)),
     ParamDesc::new(BLEND, "blend", "Blend", 0.0, 100.0, 30.0, Unit::Percent),
     ParamDesc::new(LOW_CUT, "low_cut", "Low cut", 20.0, 500.0, 80.0, Unit::Hz),
     ParamDesc::new(HIGH_CUT, "high_cut", "High cut", 2000.0, 20_000.0, 7000.0, Unit::Hz),

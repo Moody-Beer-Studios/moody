@@ -3,14 +3,15 @@
 //! taken by its antiderivative as the saturator's is (so that what the curve puts above the
 //! top of the sound mostly does not fold back), a low-pass for tone, and a level.
 //!
-//! - Overdrive: tanh, soft and even, with the mids lifted before it; clean mixes the sound
-//!   as it came in under it.
+//! - Overdrive: tanh, soft and even, with the mids lifted before it.
 //! - Distortion: Silicon (tanh), LED (the same with more headroom: more open) or
 //!   Op-amp (a hard clip).
 //! - Fuzz: tanh leaning to one side, so that it adds even harmonics. Bias starves it: under
 //!   100 % a dead zone round silence makes the quiet end of a note splutter and gate.
 //!   Octave folds the wave over first (its absolute value), which doubles its pitch. A gate
 //!   on what comes in shuts the hiss between notes.
+//!
+//! Clean mixes the sound as it came in under any of them; at 0 % nothing is added.
 
 use super::oversample::Oversampler;
 use super::svf::{Coefs, FilterKind, Svf};
@@ -44,12 +45,14 @@ pub mod distortion {
     pub const CLIP: u32 = 2;
     pub const TIGHT: u32 = 3;
     pub const LEVEL: u32 = 4;
+    pub const CLEAN: u32 = 5;
     pub const PARAMS: &[ParamDesc] = &[
         ParamDesc::new(DRIVE, "drive", "Drive", 0.0, 100.0, 70.0, Unit::Percent),
         ParamDesc::new(TONE, "tone", "Tone", 0.0, 100.0, 45.0, Unit::Percent),
         ParamDesc::new(CLIP, "clip", "Clip", 0.0, 2.0, 0.0, Unit::Choice(CLIPS)),
         ParamDesc::new(TIGHT, "tight", "Tight", 20.0, 1000.0, 150.0, Unit::Hz),
         ParamDesc::new(LEVEL, "level", "Level", -24.0, 12.0, -3.0, Unit::Db),
+        ParamDesc::new(CLEAN, "clean", "Clean", 0.0, 100.0, 0.0, Unit::Percent),
     ];
 }
 
@@ -61,6 +64,7 @@ pub mod fuzz {
     pub const OCTAVE: u32 = 3;
     pub const GATE: u32 = 4;
     pub const LEVEL: u32 = 5;
+    pub const CLEAN: u32 = 6;
     pub const PARAMS: &[ParamDesc] = &[
         ParamDesc::new(FUZZ, "fuzz", "Fuzz", 0.0, 100.0, 80.0, Unit::Percent),
         ParamDesc::new(TONE, "tone", "Tone", 0.0, 100.0, 40.0, Unit::Percent),
@@ -68,6 +72,7 @@ pub mod fuzz {
         ParamDesc::new(OCTAVE, "octave", "Octave", 0.0, 1.0, 0.0, Unit::Toggle),
         ParamDesc::new(GATE, "gate", "Gate", -90.0, -20.0, -60.0, Unit::Db),
         ParamDesc::new(LEVEL, "level", "Level", -24.0, 12.0, -6.0, Unit::Db),
+        ParamDesc::new(CLEAN, "clean", "Clean", 0.0, 100.0, 0.0, Unit::Percent),
     ];
     /// At its lowest the gate is off.
     pub const GATE_OFF: f64 = -90.0;
@@ -290,8 +295,13 @@ impl Drive {
                 self.value(overdrive::LEVEL),
                 self.value(overdrive::CLEAN) / 100.0,
             ),
-            Kind::Distortion => (self.value(distortion::TIGHT), self.value(distortion::TONE), self.value(distortion::LEVEL), 0.0),
-            Kind::Fuzz => (40.0, self.value(fuzz::TONE), self.value(fuzz::LEVEL), 0.0),
+            Kind::Distortion => (
+                self.value(distortion::TIGHT),
+                self.value(distortion::TONE),
+                self.value(distortion::LEVEL),
+                self.value(distortion::CLEAN) / 100.0,
+            ),
+            Kind::Fuzz => (40.0, self.value(fuzz::TONE), self.value(fuzz::LEVEL), self.value(fuzz::CLEAN) / 100.0),
         };
         self.tight = Coefs::new(FilterKind::Highpass, tight, FRAC_1_SQRT_2, 0.0, self.rate);
         self.mid = if self.kind == Kind::Overdrive {

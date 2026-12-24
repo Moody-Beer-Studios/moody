@@ -5,6 +5,7 @@ use super::*;
 use crate::fxview::eqface::{self, EqFace};
 use crate::fxview::pair::{self, End, Pair};
 use crate::fxview::panel::{self, Line};
+use crate::fxview::rows;
 use crate::gestures::mixer as places;
 use crate::gestures::{Kind, Place};
 use crate::kit::{State, button, pick, span};
@@ -48,6 +49,7 @@ impl App {
             fx,
             rect,
             view: None,
+            big: None,
             rows: Vec::new(),
             plugin_rows: Vec::new(),
             headings: Vec::new(),
@@ -164,6 +166,10 @@ impl App {
             layout.pad_picture = Some(picture);
             top = picture.bottom() + 2.0;
         }
+        layout.big = rows::big(kind).filter(|_| layout.pairs()).map(|name| (name, panel::big_rect(rect, top)));
+        if layout.big.is_some() {
+            top += rows::BIG_ROOM;
+        }
         let mut list = Rect::from_min_max(pos2(left, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
         // Under a pedal board, the selected node's picture is at the left of its rows.
         if layout.board.is_some() && kind != moody_model::board::BOARD {
@@ -198,7 +204,7 @@ impl App {
         };
         let mut lines = panel::lines(descs.iter().filter(shown), group);
         if layout.pairs() {
-            lines = pair::fold(descs, lines);
+            lines = rows::arranged(kind, descs, lines, &self.values_of(layout.fx, descs));
         }
         if layout.board.is_some() {
             return board_rows(layout, list, &lines);
@@ -699,7 +705,10 @@ impl App {
         {
             return place;
         }
-        let Some((descs, _, _)) = panel_params(&slot, params) else { return places::PANEL_HEAD };
+        let Some((descs, _, kind)) = panel_params(&slot, params) else { return places::PANEL_HEAD };
+        if params.big.is_some_and(|(_, r)| r.contains(p)) {
+            return places::BIG_SWITCH;
+        }
         if let Some(view) = params.view.filter(|v| v.contains(p)) {
             if self.sampler_key_in(params, p).is_some() {
                 return places::SAMPLER_KEY;
@@ -728,6 +737,7 @@ impl App {
                     Some(_) => places::STEP,
                     None => places::PICTURE,
                 },
+                Some(_) if self.grip_in(params, p).is_some() => places::PICTURE_GRIP,
                 _ => places::PICTURE,
             };
         }
@@ -748,6 +758,14 @@ impl App {
         let row = params.rows.iter().find(|(_, r)| r.contains(p));
         let found = row.and_then(|(name, row)| descs.iter().find(|d| d.name == *name).map(|d| (d, *row)));
         let title = || found.map_or("", |(d, _)| drum_row_title(&slot, d));
+        if let Some((d, row)) = found
+            && let Some(switches) = params.switches_of(kind, d)
+        {
+            let on = switches.rects(row).iter().any(|r| r.contains(p));
+            if on || !switches.beside {
+                return if on { places::ROW_SWITCH } else { places::LIST_REST };
+            }
+        }
         if let Some((d, row)) = found
             && let Some(pair) = params.pair_of(descs, d.name)
         {
@@ -813,7 +831,12 @@ impl App {
             self.press_board(params.fx, board, p, now);
             return;
         }
-        let Some((descs, values, _)) = panel_params(&slot, params) else { return };
+        let Some((descs, values, kind)) = panel_params(&slot, params) else { return };
+        if let Some((name, _)) = params.big.filter(|(_, r)| r.contains(p)) {
+            self.does(Kind::Click);
+            let on = self.values_of(params.fx, descs)(name) >= 0.5;
+            return self.set_fx_value(params.fx, name, if on { 0.0 } else { 1.0 });
+        }
         if let Some(view) = params.view.filter(|v| v.contains(p)) {
             if let Some(key) = self.sampler_key_in(params, p) {
                 self.does(Kind::Click);
@@ -825,6 +848,15 @@ impl App {
                 return self.choose_fx_file(fx, node, place);
             }
             if params.board.is_some() {
+                return;
+            }
+            if let Some(desc) = self.grip_in(params, p) {
+                if self.double(Clicked::Param(params.fx, desc.name), now) {
+                    self.does(Kind::Double);
+                    return self.set_fx_value(params.fx, desc.name, desc.default);
+                }
+                let orig = self.choice_value(params.fx, &desc);
+                self.mixer.press = MixPress::Grip { fx: params.fx, desc, view, at: p, orig };
                 return;
             }
             return self.press_view(p, view, params.fx, &slot, now);
@@ -851,6 +883,20 @@ impl App {
         let Some(desc) = descs.iter().find(|d| d.name == *name).copied() else { return };
         if let Some(pair) = params.pair_of(descs, desc.name) {
             return self.press_pair(params, pair, *row, p, now);
+        }
+        if let Some(switches) = params.switches_of(kind, &desc) {
+            if let Some(n) = switches.rects(*row).iter().position(|r| r.contains(p)) {
+                self.does(Kind::Click);
+                let set = rows::pressed(kind, desc.name, n, &self.values_of(params.fx, descs));
+                match set {
+                    Some((name, value)) => self.set_fx_value(params.fx, name, value),
+                    None => self.message = "one head plays at least".into(),
+                }
+                return;
+            }
+            if !switches.beside {
+                return;
+            }
         }
         let automated = self.fx_auto_value(params.fx, desc.name);
         let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
@@ -885,6 +931,32 @@ impl App {
                 self.mixer.press = MixPress::Param { fx: params.fx, desc, at: p.x, orig: value, span: row.width(), on_value };
             }
         }
+    }
+
+    /// The value dragged at `p` in the picture of `params`. A pedal board's pictures only show.
+    pub(super) fn grip_in(&self, params: &ParamsLayout, p: Pos2) -> Option<ParamDesc> {
+        let view = params.view.filter(|v| v.contains(p) && params.pairs())?;
+        let (_, slot) = self.find_fx(params.fx)?;
+        let (descs, _) = slot_params(&slot)?;
+        let value = self.values_by_id(params.fx, descs);
+        let id = fxview::grips::grip_at(builtin_name(&slot)?, view, &value, p)?;
+        descs.iter().find(|d| d.id == id).copied()
+    }
+
+    /// What `desc` of `fx`, which was `orig`, is dragged `by` in its picture in `view`.
+    pub(super) fn gripped(&self, fx: FxId, desc: &ParamDesc, view: Rect, orig: f64, by: egui::Vec2) -> f64 {
+        let Some((_, slot)) = self.find_fx(fx) else { return orig };
+        let (Some(name), Some((descs, _))) = (builtin_name(&slot), slot_params(&slot)) else { return orig };
+        fxview::grips::dragged(name, view, desc, orig, by, &self.values_by_id(fx, descs))
+    }
+
+    fn values_by_id<'a>(&'a self, fx: FxId, descs: &'a [ParamDesc]) -> impl Fn(u32) -> f64 + 'a {
+        move |id| descs.iter().find(|d| d.id == id).map_or(0.0, |d| self.choice_value(fx, d))
+    }
+
+    /// The values of `fx` by name, as they are now.
+    fn values_of<'a>(&'a self, fx: FxId, descs: &'a [ParamDesc]) -> impl Fn(&str) -> f64 + 'a {
+        move |name| descs.iter().find(|d| d.name == name).map_or(0.0, |d| self.choice_value(fx, d))
     }
 
     /// The two values of `pair` as they are now.
@@ -1274,10 +1346,13 @@ impl App {
                 None => self.draw_view(painter, view, params.fx, &slot, name),
             }
         }
+        if let Some((name, rect)) = params.big {
+            panel::draw_big(painter, t, rect, name, self.values_of(params.fx, descs)(name) >= 0.5, self.pointer_in_panel(params));
+        }
         self.draw_pad_tools(painter, params, &slot);
         self.draw_piano_tools(painter, params, &slot);
         let dragged = match &self.mixer.press {
-            MixPress::Param { desc, .. } => Some(desc.name),
+            MixPress::Param { desc, .. } | MixPress::Grip { desc, .. } => Some(desc.name),
             MixPress::Cuts { low, .. } => Some(low.name),
             _ => None,
         };
@@ -1311,6 +1386,12 @@ impl App {
                 self.draw_pair(&list, params, name, pair, *row, state, pointer);
                 continue;
             }
+            let switches =
+                params.switches_of(name, desc).map(|s| (s, rows::lit(name, desc.name, &self.values_of(params.fx, descs))));
+            if let Some((s, lit)) = switches.as_ref().filter(|(s, _)| !s.beside) {
+                pick::several(&list, t, *row, s.title, s.names, lit, pointer);
+                continue;
+            }
             let automated = self.fx_auto_value(params.fx, desc.name);
             let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
             let builtin = board::key_builtin(&slot, desc.name).unwrap_or(name);
@@ -1339,6 +1420,9 @@ impl App {
                 open: self.choice_list_of(params.fx, desc.name),
             };
             panel::row(&list, t, *row, &look);
+            if let Some((s, lit)) = &switches {
+                panel::draw_beside(&list, t, *row, s, lit, pointer);
+            }
             if let Some(edit) = typed {
                 typed_over(&list, t, *row, edit);
             }
@@ -1387,15 +1471,19 @@ impl App {
     /// Where the pointer is over a panel's rows while no press is held: the column's from
     /// the mixer's pointer, a window's from the windows'.
     fn pointer_over_params(&self, params: &ParamsLayout) -> Option<Pos2> {
+        self.pointer_in_panel(params).filter(|p| params.list.contains(*p))
+    }
+
+    /// The same, anywhere in the panel.
+    fn pointer_in_panel(&self, params: &ParamsLayout) -> Option<Pos2> {
         if !matches!(self.mixer.press, MixPress::None) {
             return None;
         }
         let window = self.fx_window(params.fx).is_some_and(|w| w.params.rect == params.rect);
-        let p = match window {
+        match window {
             true => self.mixer.windows.over.filter(|(fx, _)| *fx == params.fx).map(|(_, p)| p),
             false => self.mixer.pointed.filter(|(_, down)| !down).map(|(p, _)| p),
-        };
-        p.filter(|p| params.list.contains(*p))
+        }
     }
 
     /// How far down the rows of a panel are, when they do not all fit.

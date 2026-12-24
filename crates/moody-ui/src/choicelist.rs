@@ -26,7 +26,7 @@ pub(crate) struct ChoiceList {
     desc: ParamDesc,
     /// The EQ's band whose type it is.
     band: Option<usize>,
-    /// It is the note of a time with a button for its own.
+    /// It is the note of a time with a button for its own: Off is not in the list.
     pub timed: bool,
     /// What it hangs from. It stays there while a preview moves the handle.
     anchor: Rect,
@@ -60,12 +60,6 @@ impl ChoiceList {
             Unit::Choice(names) => names,
             _ => &[],
         }
-    }
-
-    /// What it holds, where it is not an EQ's. The note of a time is Off by a button of its
-    /// own, except on a pedal board, whose rows are one a value.
-    fn items(&self) -> Items<'static> {
-        Items { names: self.names(), skip: self.timed as usize, ..Items::default() }
     }
 }
 
@@ -130,7 +124,12 @@ impl App {
 
     /// Hands `f` what the list holds.
     fn with_choices<T>(&self, list: &ChoiceList, f: impl FnOnce(&Items) -> T) -> T {
-        let Some(band) = list.band else { return f(&list.items()) };
+        let Some(band) = list.band else {
+            let names: Vec<String> =
+                list.names().iter().map(|n| if pick::asks(n) { format!("{n}…") } else { n.to_string() }).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            return f(&Items { names: &names, skip: list.timed as usize, ..Items::default() });
+        };
         let works = self.find_fx(list.fx).and_then(|(_, slot)| crate::mixer::eq_bands(&slot)).is_none_or(|b| b[band].on);
         f(&eqface::items(&format!("Band {}", band + 1), works))
     }
@@ -180,6 +179,11 @@ impl App {
         let (fx, desc, band, was, names) = (list.fx, list.desc, list.band, list.was, list.names().len());
         self.close_choice_list();
         if n < names {
+            // The file it plays is asked for; until there is one, it plays what it did.
+            let asks = matches!(desc.unit, Unit::Choice(names) if pick::asks(names[n]));
+            if asks && !self.ask_fx_file(fx, desc.name) {
+                return;
+            }
             if n != was {
                 self.set_fx_value(fx, desc.name, n as f64);
             }

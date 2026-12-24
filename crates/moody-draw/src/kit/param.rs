@@ -10,6 +10,7 @@
 //! (`value_rect`). The bar is filled in the text's colour and in the accent while it is
 //! held; the mock fills it in the accent always.
 
+use super::pick;
 use super::state::State;
 use crate::theme::Theme;
 use egui::{Align2, FontId, Painter, Rect, Stroke, pos2, vec2};
@@ -86,6 +87,13 @@ pub(super) fn head(painter: &Painter, t: &Theme, rect: Rect, title: &str, value:
     };
     name(painter, rect, title, end, name_ink);
     ink
+}
+
+/// A switch beside the bar, after the row's name: a value that can set itself.
+pub fn switch_rect(row: Rect, name: &str, word: &str) -> Rect {
+    let left = row.left() + pick::about_width(name, NAME_FONT) + 8.0;
+    let w = pick::side_width(word);
+    Rect::from_min_size(pos2(left, row.top() + LINE - pick::SIDE_H * 0.5), vec2(w, pick::SIDE_H))
 }
 
 /// A parameter's row in `rect`, `HEIGHT` high: lifted under the pointer, in the accent

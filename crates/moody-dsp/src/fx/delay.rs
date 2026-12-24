@@ -72,7 +72,7 @@ pub const PARAMS: &[ParamDesc] = &[
     ParamDesc::new(MODE, "mode", "Mode", 0.0, 2.0, 0.0, Unit::Choice(MODES)),
     ParamDesc::new(LOW_CUT, "low_cut", "Low cut", LOW_CUT_OFF_HZ, 2000.0, LOW_CUT_OFF_HZ, Unit::Hz),
     ParamDesc::new(HIGH_CUT, "high_cut", "High cut", 1000.0, HIGH_CUT_OFF_HZ, 6000.0, Unit::Hz),
-    ParamDesc::new(RIGHT, "right", "Right", 0.0, 12.0, 0.0, Unit::Choice(RIGHTS)),
+    ParamDesc::new(RIGHT, "right", "Right side", 0.0, 12.0, 0.0, Unit::Choice(RIGHTS)),
     ParamDesc::new(DUCK, "duck", "Duck", 0.0, 100.0, 0.0, Unit::Percent),
     ParamDesc::new(DIFFUSE, "diffuse", "Diffuse", 0.0, 100.0, 0.0, Unit::Percent),
 ];

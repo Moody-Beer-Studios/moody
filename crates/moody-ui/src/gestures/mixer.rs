@@ -48,6 +48,8 @@ pub(crate) const PARAM_VALUE: Place = Place(D, "Value in a built-in's row");
 pub(crate) const TOGGLE_ROW: Place = Place(D, "Row of a switch");
 pub(crate) const CHOICE_ROW: Place = Place(D, "Row of a choice that opens a list");
 pub(crate) const CHOICE_SIDE: Place = Place(D, "One of a choice's buttons, side by side");
+pub(crate) const ROW_SWITCH: Place = Place(D, "Switch in a row: Auto, a head, an Invert");
+pub(crate) const BIG_SWITCH: Place = Place(D, "Freeze or Hold, under the picture");
 pub(crate) const TIME_SWITCH: Place = Place(D, "Buttons of a time's row: a note, or its own");
 pub(crate) const CUTS_END: Place = Place(D, "End of a bar with two");
 pub(crate) const CUTS_BETWEEN: Place = Place(D, "Between the ends of a bar with two");
@@ -64,6 +66,7 @@ pub(crate) const EQ_WORKS: Place = Place(P, "Switch of the EQ band held");
 pub(crate) const EQ_TYPE: Place = Place(P, "What the EQ band held is, by its point and in its line");
 pub(crate) const ANALYSER: Place = Place(P, "Analyser's picture");
 pub(crate) const LOUDNESS_RESET: Place = Place(P, "Reset of the loudness meter");
+pub(crate) const PICTURE_GRIP: Place = Place(P, "Threshold, ratio, a level or the pedal in a built-in's picture");
 pub(crate) const PICTURE: Place = Place(P, "A built-in's picture elsewhere");
 pub(crate) const CONVOLUTION: Place = Place(P, "A convolution's picture");
 pub(crate) const CAB: Place = Place(P, "A cab's picture");
@@ -111,7 +114,8 @@ const STRIPS: &[Place] =
 /// The rows that open a chooser when let go.
 const CHOOSERS: &[Place] = &[FX_ADD, SEND_ADD, OUTPUT, MONITOR_FX_ADD];
 /// Values dragged as previews: one undo step when let go.
-const PREVIEWED: &[Place] = &[FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, CUTS_END, CUTS_BETWEEN, CUTS_VALUE, EQ_POINT, TAP];
+const PREVIEWED: &[Place] =
+    &[FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, CUTS_END, CUTS_BETWEEN, CUTS_VALUE, EQ_POINT, PICTURE_GRIP, TAP];
 /// Values dragged, which ⇧ makes finer.
 const DRAGGED: &[Place] =
     &[FADER, MONITOR_FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, CUTS_END, CUTS_BETWEEN, CUTS_VALUE, PLUGIN_ROW];
@@ -139,6 +143,8 @@ const AT_ONCE: &[Place] = &[
     CHOICE_ROW,
     CHOICE_SIDE,
     TIME_SWITCH,
+    ROW_SWITCH,
+    BIG_SWITCH,
     EQ_BAND,
     EQ_WORKS,
     EQ_TYPE,
@@ -172,6 +178,8 @@ const LIST: &[Place] = &[
     CHOICE_ROW,
     CHOICE_SIDE,
     TIME_SWITCH,
+    ROW_SWITCH,
+    BIG_SWITCH,
     CUTS_END,
     CUTS_BETWEEN,
     CUTS_VALUE,
@@ -218,6 +226,8 @@ const NO_MENU: &[Place] = &[
     CHOICE_ROW,
     CHOICE_SIDE,
     TIME_SWITCH,
+    ROW_SWITCH,
+    BIG_SWITCH,
     EQ_BAND,
     EQ_WORKS,
     EQ_TYPE,
@@ -277,6 +287,8 @@ const OVER: &[Place] = &[
     TOGGLE_ROW,
     CHOICE_SIDE,
     TIME_SWITCH,
+    ROW_SWITCH,
+    BIG_SWITCH,
     EQ_BAND,
     EQ_WORKS,
     LIST_REST,
@@ -366,7 +378,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[FADER], Hover, ANY, "The handle lights in the text's colour, while no press is held in the mixer."),
     on(&[PARAM_ROW, PARAM_VALUE, CUTS_END, CUTS_BETWEEN, CUTS_VALUE, PLUGIN_ROW], Hover, ANY, "The row lifts and its name comes up to the text's colour, while no press is held in the mixer.")
         .when("Not a parameter the plug-in only reports"),
-    on(&[TOGGLE_ROW, CHOICE_ROW, CHOICE_SIDE, TIME_SWITCH], Hover, ANY, "The row's button, or the one of several under the pointer, lifts and its name comes up to the text's colour, while no press is held in the mixer."),
+    on(&[TOGGLE_ROW, CHOICE_ROW, CHOICE_SIDE, TIME_SWITCH, ROW_SWITCH, BIG_SWITCH], Hover, ANY, "The row's button, or the one of several under the pointer, lifts and its name comes up to the text's colour, while no press is held in the mixer."),
     on(&[FADER], Double, ANY, "Puts the gain back to 0 dB; a track is selected alone.")
         .when("Second press within 0.5 s on the same fader; a track's or the master's"),
     on(&[FADER], Drag, COARSE, "Sets the gain of the track, or of the master, along the fader's law, and selects a track alone: a preview, one undo step when let go. Written as automation where the gain has a lane that plays.")
@@ -431,6 +443,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The 72 × 20 points at the right of the row"),
     on(&[TOGGLE_ROW], Click, ANY, "Flips the switch, on the press.")
         .when("Anywhere in the row"),
+    on(&[ROW_SWITCH], Click, ANY, "Flips it, one undo step, on the press. Of a Tape echo's heads one plays at least."),
+    on(&[BIG_SWITCH], Click, ANY, "Freezes the reverb's tail or holds the Stutter, on the press; pressed again, lets it go. One undo step."),
     on(&[CHOICE_ROW], Click, ANY, "Opens the list of the choices under its button, the one chosen ticked, on the press; pressed again, closes it, as it was.")
         .when("Anywhere in the row. For more than four choices, or long ones; the lengths of notes are a grid"),
     on(&[CHOICE_ROW, EQ_TYPE], Drag, ANY, "The press that opened the list, held and let go on a line, takes that line, each it passes heard; let go beside the list, nothing changes.")
@@ -448,6 +462,10 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Not a parameter the plug-in only reports")
         .cursor("ResizeHorizontal"),
     // A built-in's picture.
+    on(&[PICTURE_GRIP], Drag, COARSE, "Sets the value drawn there, as its row does: the Compressor's threshold sideways and its ratio up and down at the curve's end, the Gate's threshold and the Octaver's levels up and down, the Wah's pedal sideways. A preview, one undo step when let go; written as automation where it has a lane that plays.")
+        .when("The Compressor, Gate, Octaver and Wah, not on a pedal board; the pedal while the Wah's Mode is Pedal"),
+    on(&[PICTURE_GRIP], Drag, FINE, "The same, ten times finer."),
+    on(&[PICTURE_GRIP], Double, ANY, "Puts the value back to its default."),
     on(&[EQ_POINT], Click, ANY, "On the press: holds the band, which the button, the line and the values under the curve are of from then on.")
         .when("Within 9 points of a band's handle, the nearest"),
     on(&[EQ_POINT], Double, ANY, "Puts the band's parameters back to their defaults, as one undo step.")

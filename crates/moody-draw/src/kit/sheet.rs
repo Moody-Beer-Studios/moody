@@ -661,7 +661,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let read = param::Param { name: "Gain reduction", value: Some("-4.2 dB"), at: 0.3, home: 0.0, steps: None };
     for (n, (param, state, caption)) in [
         (gain, State::Rest, "rest"),
-        (gain, State::Hover, "hover"),
+        (gain, State::Hover, "hover, with a switch"),
         (gain, State::Press, "held"),
         (read, State::NotNow, "reported only"),
     ]
@@ -670,13 +670,16 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     {
         param::row(p, &t, cell(n, 0), &param, state);
         rows.caption(cell(n, 0), caption);
+        if state == State::Hover {
+            button::text(p, &t, param::switch_rect(cell(n, 0), param.name, "Auto"), "Auto", State::Rest, true);
+        }
     }
     let mode =
         param::Param { name: "Oversampling of the low band filter", value: Some("4x"), at: 0.5, home: 0.25, steps: Some(4) };
     param::row(p, &t, cell(0, 1), &mode, State::Rest);
     rows.caption(cell(0, 1), "stepped, a long name");
-    param::choice(p, &t, cell(1, 1), &param::Choice { name: "Mono", text: "Off", on: false, w: 40.0 }, State::Rest);
-    rows.caption(cell(1, 1), "switch");
+    pick::several(p, &t, cell(1, 1), "Heads", &["1", "2", "3"], &[true, false, true], None);
+    rows.caption(cell(1, 1), "any of a few");
     param::choice(p, &t, cell(2, 1), &param::Choice { name: "On", text: "On", on: true, w: 40.0 }, State::Hover);
     rows.caption(cell(2, 1), "switch on, hover");
     let typed = param::Param { name: "Frequency", value: None, at: 0.4, home: 0.5, steps: None };
@@ -705,7 +708,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let line = |n: usize| small(at.x, at.y + n as f32 * (param::HEIGHT + 18.0), 176.0, param::HEIGHT);
     pick::row(p, &t, line(0), "Mode", moody_dsp::fx::tremolo::MODES, 1, None, false);
     rows.caption(line(0), "side by side");
-    pick::row(p, &t, line(1), "Heads", moody_dsp::fx::tape::HEAD_SETS, 4, None, false);
+    pick::row(p, &t, line(1), "Response", moody_dsp::fx::cab::CABS, 1, None, false);
     rows.caption(line(1), "opens a list");
     // Two values in a row: a bar with two ends, a time that is a note or its own.
     let bar =
