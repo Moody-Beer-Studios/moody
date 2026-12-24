@@ -357,10 +357,10 @@ fn stretch_note(t: &mut Txn, a: &Args) -> Result<(), Error> {
     // The source seconds of the edge that moves, the one that stays and the neighbour's.
     let (moving, other, beyond) = if end {
         let next = notes.get(n + 1).map(|b| if touching(note, b) { b.to } else { b.from });
-        (note.to, note.from, next.map_or(hi, &x))
+        (note.to, note.from, next.map_or(hi, x))
     } else {
         let before = n.checked_sub(1).map(|p| &notes[p]).map(|p| if touching(p, note) { p.from } else { p.to });
-        (note.from, note.to, before.map_or(lo, &x))
+        (note.from, note.to, before.map_or(lo, x))
     };
     let (xm, xo, xb) = (x(moving), x(other).clamp(lo, hi), beyond.clamp(lo, hi));
     if !(lo + MARKER_GAP..=hi - MARKER_GAP).contains(&xm) {

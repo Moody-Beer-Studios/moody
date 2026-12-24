@@ -2,7 +2,7 @@
 //! undo step, and written so that an older song reads as it was.
 
 use moody_core::Session;
-use moody_model::board::{Control, Tie};
+use moody_model::board::{Control, Steps, Tie};
 use moody_model::*;
 use serde_json::{Value, json};
 
@@ -72,4 +72,18 @@ fn a_tie_from_before_there_was_catching_jumps_as_it_did() {
     let tie: Tie = serde_json::from_value(old.clone()).unwrap();
     assert!(!tie.catch && !tie.held && tie.with.is_none() && (tie.low, tie.high) == (0.0, 1.0));
     assert_eq!(serde_json::to_value(&tie).unwrap(), old, "and is written as it was");
+}
+
+#[test]
+fn a_knob_without_ends_is_kept_with_how_it_sends_its_steps() {
+    let (mut s, fx) = with_fx("reverb");
+    s.run("fx.tie_midi", json!({ "fx": fx, "key": "size", "control": "cc 21" })).unwrap();
+    assert!(!serde_json::to_string(&ties(&s)[0]).unwrap().contains("steps"), "as it was written before there was this");
+    s.run("fx.set_midi_steps", json!({ "fx": fx, "key": "size", "steps": "around 16" })).unwrap();
+    assert_eq!(ties(&s)[0].steps, Some(Steps::Around16));
+    let read: Tie = serde_json::from_str(&serde_json::to_string(&ties(&s)[0]).unwrap()).unwrap();
+    assert_eq!(read, ties(&s)[0]);
+    assert!(s.run("fx.set_midi_steps", json!({ "fx": fx, "key": "size", "steps": "sideways" })).is_err());
+    s.run("fx.set_midi_steps", json!({ "fx": fx, "key": "size", "steps": "" })).unwrap();
+    assert_eq!(ties(&s)[0].steps, None);
 }
