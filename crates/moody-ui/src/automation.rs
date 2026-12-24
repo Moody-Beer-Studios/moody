@@ -313,7 +313,7 @@ impl App {
     }
 
     /// What parameter `param` of the fx `fx` plays now, when it is automated.
-    pub(crate) fn fx_auto_value(&self, fx: moody_model::FxId, param: &str) -> Option<f64> {
+    pub fn fx_auto_value(&self, fx: moody_model::FxId, param: &str) -> Option<f64> {
         self.automated_value(self.fx_owner(fx), &AutoTarget::Param { fx, param: param.to_string() })
     }
 

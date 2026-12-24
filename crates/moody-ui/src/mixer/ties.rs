@@ -4,10 +4,12 @@
 //! **Learning** is a state of one fx, begun by the MIDI button in its window's bar or by a
 //! right click on a value. A press on a value picks it; the next controller moved or note
 //! struck is tied to it (`fx.tie_midi`) and the next value without a tie waits. The control
-//! just tied plays its value on: only another ties the next.
+//! just tied plays its value on: only another ties the next. A controller that may send steps
+//! (a knob without ends) is tied once a few of them have told which it is.
 //!
 //! **Playing** goes on whether or not a window is open. A controller moves the value over its
 //! reach once it has passed where the value is (it catches), or at once where the tie says so;
+//! one without ends moves it on from where it is;
 //! a note turns a switch over or holds it, takes the next choice, and goes from one end of a
 //! bar's reach to the other. The moves are a preview, one undo step once MIDI has rested a
 //! moment, or written as automation the way a drag's are.
@@ -19,7 +21,7 @@ use crate::fxview::panel;
 use crate::kit::tag::{self, Tag};
 use crate::menu::MenuItem;
 use moody_engine::{ControlIn, TiedNote};
-use moody_model::board::{Board, Control, Tie};
+use moody_model::board::{Board, Control, Steps, Tie, Told};
 
 /// The command that waits for the controller or note to tie a value to.
 pub(crate) const LEARN: &str = "fx.learn_midi";
@@ -29,6 +31,11 @@ const REST: f64 = 0.4;
 const NEAR: f64 = 0.01;
 /// A value this far from where its control left it was moved by something else.
 const MOVED: f64 = 0.004;
+/// The steps of a knob without ends that go from one end of its reach to the other: as many as
+/// a knob with ends has.
+const STEPS: f64 = 127.0;
+/// Its steps from one choice to the next.
+const STEPS_A_CHOICE: f64 = 4.0;
 
 /// What a control is learnt for: a value, or with `with` the two ends of a bar together.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +72,8 @@ pub(crate) struct Learning {
     all: bool,
     /// The control tied last: it plays on, and ties nothing more.
     last: Option<Source>,
+    /// What a control sent that may be steps, or the places of a knob: too little to tell yet.
+    telling: Option<(Source, Vec<u8>)>,
 }
 
 /// Where the control of a value stands, along the value's way.
@@ -155,6 +164,14 @@ impl Knob {
         self.caught |= !catches || passed || (to - here).abs() <= NEAR;
         self.at = Some(to);
         self.caught
+    }
+
+    /// Where `part` more takes a value that is at `here`: on from where the steps before left
+    /// it, between a choice and the next too, and within the reach of `tie`, or where it is.
+    fn stepped(&self, here: f64, part: f64, tie: &Tie) -> f64 {
+        let from = self.at.filter(|_| self.put.is_some_and(|put| (put - here).abs() <= MOVED)).unwrap_or(here);
+        let (low, high) = (tie.low.min(tie.high), tie.low.max(tie.high));
+        (from + part * (tie.high - tie.low)).clamp(low.min(from), high.max(from))
     }
 }
 
@@ -261,7 +278,7 @@ impl App {
             return;
         }
         let at = queue.first().cloned();
-        self.mixer.ties.learning = Some(Learning { fx, at, queue, all, last: None });
+        self.mixer.ties.learning = Some(Learning { fx, at, queue, all, last: None, telling: None });
         self.say_learning();
     }
 
@@ -296,7 +313,7 @@ impl App {
     /// A press on `goal` while `fx` learns: it waits for the next control.
     pub(super) fn pick_goal(&mut self, fx: FxId, goal: Goal) {
         if let Some(learning) = self.mixer.ties.learning.as_mut().filter(|l| l.fx == fx) {
-            (learning.at, learning.all, learning.last) = (Some(goal), true, None);
+            (learning.at, learning.all, learning.last, learning.telling) = (Some(goal), true, None, None);
             self.say_learning();
         }
     }
@@ -307,6 +324,14 @@ impl App {
         let Some(Learning { fx, at: Some(goal), .. }) = &self.mixer.ties.learning else { return };
         let (fx, goal) = (*fx, goal.clone());
         let Some((_, slot)) = self.find_fx(fx) else { return };
+        let steps = match heard {
+            Heard::Turned(v) => match self.tell_steps(&source, v, &slot, &goal) {
+                Told::Place => None,
+                Told::Steps(steps) => Some(steps),
+                Told::Unsure => return self.message = format!("{}: turn it a little further", source.0.text()),
+            },
+            _ => None,
+        };
         self.rest_ties();
         let (control, channel, port) = &source;
         let before = slot.ties().to_vec();
@@ -317,13 +342,16 @@ impl App {
         let args = json!({
             "fx": fx.to_string(), "key": goal.key, "with": goal.with.clone().unwrap_or_default(), "held": held,
             "control": control.text().to_lowercase(), "channel": channel, "port": port,
+            "steps": steps.map_or("", Steps::key),
         });
         self.act("fx.tie_midi", args);
         for key in [Some(&goal.key), goal.with.as_ref()].into_iter().flatten() {
             self.mixer.ties.knobs.remove(&(fx, key.clone()));
         }
         // Where it stands is known from now on: it catches when it passes the value.
-        if let (Heard::Turned(v), Some(here)) = (heard, self.goal_place(&slot, &goal)) {
+        if steps.is_none()
+            && let (Heard::Turned(v), Some(here)) = (heard, self.goal_place(&slot, &goal))
+        {
             self.mixer.ties.knobs.entry((fx, goal.key.clone())).or_default().turn(v as f64 / 127.0, here, true);
         }
         let said = format!("{} plays {}{}", control.text(), self.goal_title(fx, &goal), too.unwrap_or_default());
@@ -347,6 +375,23 @@ impl App {
         if ends {
             self.mixer.ties.learning = None;
         }
+    }
+
+    /// Whether `source`, which sent `v`, sends steps, from what it has sent while `goal` waits.
+    fn tell_steps(&mut self, source: &Source, v: u8, slot: &FxSlot, goal: &Goal) -> Told {
+        // A switch is mostly for a button, which sends 127.
+        let switch = self.tied_now(slot, &goal.key).is_some_and(|(_, desc, _)| desc.unit == Unit::Toggle);
+        let Some(learning) = &mut self.mixer.ties.learning else { return Told::Unsure };
+        let (from, mut sent) = learning.telling.take().unwrap_or((source.clone(), Vec::new()));
+        if from != *source {
+            sent.clear();
+        }
+        sent.push(v);
+        let told = if switch && sent == [127] { Told::Place } else { Steps::told(&sent) };
+        if told == Told::Unsure {
+            learning.telling = Some((source.clone(), sent));
+        }
+        told
     }
 
     /// How far along its bar the value of `goal` is; none for a choice or a switch, which wait
@@ -488,7 +533,11 @@ impl App {
             }
             for (fx, ties) in &tied {
                 for tie in ties.iter().filter(|t| t.hears(source.0, source.1, &source.2)) {
-                    self.play_tie(*fx, tie, heard, now);
+                    // As it is now: what was heard before may have told how it sends its steps.
+                    let tie = if tie.steps.is_some() { self.tie_of(*fx, &tie.key) } else { Some(tie.clone()) };
+                    if let Some(tie) = tie {
+                        self.play_tie(*fx, &tie, heard, now);
+                    }
                 }
             }
         }
@@ -505,6 +554,9 @@ impl App {
     /// Moves `tie`'s value as its control says.
     fn play_tie(&mut self, fx: FxId, tie: &Tie, heard: Heard, now: f64) {
         let Some((_, slot)) = self.find_fx(fx) else { return };
+        if let (Some(steps), Heard::Turned(v)) = (tie.steps, heard) {
+            return self.play_steps(fx, tie, &slot, steps.read(v), now);
+        }
         if let Some(high) = tie.with.as_deref().and(cuts_of(&slot, &tie.key)) {
             return self.play_both(fx, tie, high, heard, now);
         }
@@ -550,6 +602,57 @@ impl App {
         }
     }
 
+    /// Moves `tie`'s value on by the steps of a knob without ends, which are written as `steps`.
+    fn play_steps(&mut self, fx: FxId, tie: &Tie, slot: &FxSlot, (steps, by): (Steps, i32), now: f64) {
+        if by == 0 || self.midi_waits() {
+            return;
+        }
+        if tie.steps != Some(steps) {
+            self.rest_ties();
+            self.act("fx.set_midi_steps", json!({ "fx": fx.to_string(), "key": tie.key, "steps": steps.key() }));
+        }
+        let knob = self.mixer.ties.knobs.get(&(fx, tie.key.clone())).copied().unwrap_or_default();
+        if let Some((low, high)) = tie.with.as_deref().and(cuts_of(slot, &tie.key)) {
+            let ends = (self.choice_value(fx, &low), self.choice_value(fx, &high));
+            let at = knob.stepped(pair::both_at(&low, &high, ends), by as f64 / STEPS, tie);
+            let to = pair::both_to(&low, &high, ends, at);
+            if self.put_tied(fx, &[(low.name, to.0), (high.name, to.1)], now) {
+                self.stepped_to(fx, tie, at, pair::both_at(&low, &high, to));
+            }
+            return;
+        }
+        let Some((key, desc, value)) = self.tied_now(slot, &tie.key) else { return };
+        let part = match desc.unit {
+            // Right is on, left off.
+            Unit::Toggle => by.signum() as f64,
+            Unit::Choice(names) => by as f64 / (STEPS_A_CHOICE * (names.len() as f64 - 1.0).max(1.0)),
+            _ => by as f64 / STEPS,
+        };
+        let mut at = knob.stepped(desc.position(value), part, tie);
+        let free = desc.value_at(at);
+        // A time's note stops at the first, and the ends of a bar do not cross.
+        let mut to = if key != tie.key { free.max(1.0) } else { free };
+        if let Some((low, high)) = cuts_of(slot, &key) {
+            let of = |d: &ParamDesc| self.tied_now(slot, d.name).map_or(d.default, |(.., v)| v);
+            to = if key == low.name { to.min(of(&high)) } else { to.max(of(&low)) };
+        }
+        if to != free {
+            at = desc.position(to);
+        }
+        if (to - value).abs() < 1e-9 || self.put_tied(fx, &[(&key, to)], now) {
+            self.stepped_to(fx, tie, at, desc.position(to));
+        }
+    }
+
+    fn stepped_to(&mut self, fx: FxId, tie: &Tie, at: f64, put: f64) {
+        self.mixer.ties.knobs.insert((fx, tie.key.clone()), Knob { at: Some(at), put: Some(put), caught: true });
+    }
+
+    /// Whether a drag of something is under way, which MIDI waits for.
+    fn midi_waits(&self) -> bool {
+        !matches!(self.mixer.press, MixPress::None) || self.session.previewing() && self.mixer.ties.moved.is_none()
+    }
+
     fn waits_text(&self, fx: FxId, tie: &Tie, value: &str) -> String {
         let title = self.tied_title(fx, &tie.key, tie.with.is_some());
         format!("{}: turn it to {value} to catch {title}", tie.control.text())
@@ -571,8 +674,7 @@ impl App {
     /// Sets `values` of `fx` as MIDI moves them: written where they are automated, else in the
     /// preview of what it moved. Whether it could.
     fn put_tied(&mut self, fx: FxId, values: &[(&str, f64)], now: f64) -> bool {
-        // A drag of something is under way: MIDI waits for it.
-        if !matches!(self.mixer.press, MixPress::None) || self.session.previewing() && self.mixer.ties.moved.is_none() {
+        if self.midi_waits() {
             return false;
         }
         if self.mixer.ties.moved.as_ref().is_some_and(|m| m.fx != fx) {
@@ -807,6 +909,24 @@ mod tests {
     }
 
     #[test]
+    fn steps_go_on_from_where_the_value_is_and_stop_at_the_ends_of_the_reach() {
+        let tie: Tie = serde_json::from_value(json!({
+            "key": "x", "channel": 1, "control": { "cc": 21 }, "low": 0.2, "high": 0.8, "steps": "around64",
+        }))
+        .unwrap();
+        let knob = Knob::default();
+        assert!((knob.stepped(0.5, 0.1, &tie) - 0.56).abs() < 1e-9, "a part of its reach");
+        assert_eq!(knob.stepped(0.79, 0.5, &tie), 0.8);
+        assert_eq!(knob.stepped(0.9, 0.1, &tie), 0.9, "outside its reach it does not leap in");
+        assert!(knob.stepped(0.9, -0.1, &tie) < 0.9);
+        let knob = Knob { at: Some(0.45), put: Some(0.5), caught: true };
+        assert!((knob.stepped(0.5, 0.0, &tie) - 0.45).abs() < 1e-9, "between two choices");
+        assert_eq!(knob.stepped(0.7, 0.0, &tie), 0.7, "moved since");
+        let down = Tie { low: 0.8, high: 0.2, ..tie };
+        assert!(Knob::default().stepped(0.5, 0.1, &down) < 0.5, "turned round");
+    }
+
+    #[test]
     fn a_note_takes_the_next_choice_round_to_the_first_and_holds_a_switch() {
         let tie = |held| Tie {
             key: "x".into(),
@@ -818,6 +938,7 @@ mod tests {
             high: 1.0,
             catch: true,
             held,
+            steps: None,
         };
         let modes = ParamDesc { unit: Unit::Choice(&["A", "B", "C"]), ..delay::PARAMS[0] };
         let to = |now, heard| stepped(&tie(false), &modes, now, heard);

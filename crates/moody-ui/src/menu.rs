@@ -779,6 +779,7 @@ pub const IN_PLACE: &[&str] = &[
     "fx.untie_midi",
     "fx.set_midi_range",
     "fx.set_midi_play",
+    "fx.set_midi_steps",
     // A drum machine's pads, named by its id: reached from its face and a pad's menu.
     "drums.set_pad_sound",
     "drums.rename_pad",

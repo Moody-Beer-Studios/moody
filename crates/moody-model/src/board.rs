@@ -202,6 +202,10 @@ pub struct Tie {
     /// A note holds a switch on while it is down, instead of turning it over.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    /// A knob without ends: how it sends the steps it is turned. The value goes on from where
+    /// it is, so nothing is caught.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<Steps>,
 }
 
 impl Tie {
@@ -215,6 +219,8 @@ impl Tie {
         self.control == control && self.channel == channel && (self.port.is_empty() || self.port == port)
     }
 }
+
+pub use crate::steps::{Steps, Told};
 
 /// What MIDI message a tie listens to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

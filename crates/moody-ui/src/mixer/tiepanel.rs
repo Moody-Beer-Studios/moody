@@ -1,6 +1,6 @@
 //! How a control plays its value (design page `#midilearn`): the panel a click on a tag opens,
 //! under it. How far a knob reaches, a bar with two ends; which way it turns; whether the
-//! value waits for it (catch) or jumps to it; whether a pad turns a switch over or holds it;
+//! value waits for it (catch) or jumps to it; whether the knob has ends; whether a pad turns a switch over or holds it;
 //! another control instead, or none. It lies over the windows and the mixer. Escape and a
 //! press beside it close it.
 
@@ -10,7 +10,7 @@ use crate::gestures::overlays as places;
 use crate::kit::{State, button, menu, param, pick, span};
 use crate::panelwindow::Second;
 use egui::Vec2;
-use moody_model::board::{Control, Tie};
+use moody_model::board::{Control, Steps, Tie};
 
 /// The command that opens it: on a value's menu, which names the value.
 pub(crate) const TIE_PANEL: &str = "fx.midi_panel";
@@ -25,6 +25,7 @@ const LEAST: f64 = 0.02;
 
 const TURNED: [&str; 2] = ["Up", "Down"];
 const ELSEWHERE: [&str; 2] = ["Catch", "Jump"];
+const TURNS: [&str; 2] = ["Has ends", "Endless"];
 const PRESSED: [&str; 2] = ["Turns it over", "While held"];
 
 pub(crate) struct TiePanel {
@@ -115,7 +116,13 @@ impl App {
             says = Some((what, part(ROW_H)));
         } else if bar {
             rows.push(("Turned right", &TURNED[..], (tie.low > tie.high) as usize, part(ROW_H)));
-            rows.push(("Knob elsewhere", &ELSEWHERE[..], !tie.catch as usize, part(ROW_H)));
+            // One without ends is never elsewhere.
+            if tie.steps.is_none() {
+                rows.push(("Knob elsewhere", &ELSEWHERE[..], !tie.catch as usize, part(ROW_H)));
+            }
+        }
+        if !note {
+            rows.push(("Knob", &TURNS[..], tie.steps.is_some() as usize, part(ROW_H)));
         }
         part(5.0);
         let foot = part(BUTTON_H);
@@ -232,6 +239,11 @@ impl App {
             return match *title {
                 "Turned right" => self.act("fx.set_midi_range", of(json!({ "low": tie.high * 100.0, "high": tie.low * 100.0 }))),
                 "Knob elsewhere" => self.act("fx.set_midi_play", of(json!({ "catch": n == 0, "held": tie.held }))),
+                // Which steps it sends is found out as it is turned.
+                "Knob" => {
+                    let steps = if n == 1 { Steps::Around64.key() } else { "" };
+                    self.act("fx.set_midi_steps", of(json!({ "steps": steps })))
+                }
                 _ => self.act("fx.set_midi_play", of(json!({ "catch": tie.catch, "held": n == 1 }))),
             };
         }

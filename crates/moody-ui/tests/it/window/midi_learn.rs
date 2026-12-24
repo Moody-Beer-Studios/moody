@@ -133,9 +133,9 @@ fn the_ends_of_a_bar_take_a_knob_each_and_never_cross() {
     rig.look_at("menu", rig.app.fx_window(fx).unwrap().rect.expand(6.0));
     rig.choose("Both ends, a knob each…");
     rig.look_at("low", bar.expand(8.0));
-    send(&mut rig, [0xb0, 21, 1]);
+    send(&mut rig, [0xb0, 21, 10]);
     assert!(rig.texts_in(bar).iter().any(|t| t.starts_with("high end")), "{:?}", rig.texts_in(bar));
-    send(&mut rig, [0xb0, 22, 126]);
+    send(&mut rig, [0xb0, 22, 110]);
     let tied: Vec<_> = ties(&rig).iter().map(|t| (t.key.clone(), t.control)).collect();
     assert_eq!(tied, [("low_cut".to_string(), Control::Cc(21)), ("high_cut".to_string(), Control::Cc(22))]);
     rig.look_at("tied", bar.expand(8.0));
@@ -298,4 +298,137 @@ fn an_automated_value_is_written_while_its_knob_turns_as_a_drag_of_it_is() {
     rig.wait(0.1);
     assert_eq!(rig.undo_title().as_deref(), Some("Write automation"));
     assert_eq!(value(&rig, "mix"), before, "the value of its own stays");
+}
+
+/// A knob that turns without end, as a controller sends it: how many steps, right or left, are
+/// what value.
+type Endless = fn(i32) -> u8;
+
+/// The three ways of a MiniLab II ("Relative 1" to "3") and the one with a bit for left.
+const ENDLESS: [(&str, Endless); 4] = [
+    ("around 64", |by| (64 + by) as u8),
+    ("around 0", |by| (by & 127) as u8),
+    ("around 16", |by| (16 + by) as u8),
+    ("sign bit", |by| if by < 0 { (64 - by) as u8 } else { by as u8 }),
+];
+
+/// Turns it `clicks`, right or left, each a message of `speed` steps.
+fn turn(rig: &mut Rig, cc: u8, knob: Endless, clicks: i32, speed: i32) {
+    for _ in 0..clicks.abs() {
+        assert!(rig.app.simulate_midi(moody_engine::SIM_INPUT, 0.0, [0xb0, cc, knob(clicks.signum() * speed)]));
+    }
+    rig.wait(0.1);
+    rig.wait(0.1);
+}
+
+#[test]
+fn a_knob_without_ends_is_known_as_it_is_learnt_and_moves_the_value_on_from_where_it_is() {
+    for (n, (way, knob)) in ENDLESS.into_iter().enumerate() {
+        for first in [1, -1] {
+            let (mut rig, fx) = open(&format!("midi-endless-{n}-{}", first > 0), "delay");
+            set(&mut rig, "mix=50");
+            rig.click(rig.app.fx_window(fx).unwrap().midi.unwrap().center(), NONE);
+            rig.click(row(&rig, fx, "mix").center(), NONE);
+            turn(&mut rig, 21, knob, first, 1);
+            assert!(ties(&rig).is_empty() && rig.app.message().contains("a little further"), "{way}: {}", rig.app.message());
+            turn(&mut rig, 21, knob, 2 * first, 1);
+            rig.key(Key::Escape, NONE);
+            assert!(ties(&rig)[0].steps.is_some(), "{way}, {first}");
+            // Turned to the left first, a bit for left reads as right until it turns back.
+            turn(&mut rig, 21, knob, 1, 1);
+            turn(&mut rig, 21, knob, -1, 1);
+            assert_eq!(ties(&rig)[0].steps.map(|s| s.key()), Some(way), "{first}");
+            rig.wait(0.5);
+            set(&mut rig, "mix=50");
+            turn(&mut rig, 21, knob, 10, 1);
+            assert!((value(&rig, "mix") - (50.0 + 1000.0 / 127.0)).abs() < 0.01, "{way}: {}", value(&rig, "mix"));
+            turn(&mut rig, 21, knob, -10, 3);
+            assert!((value(&rig, "mix") - (50.0 - 2000.0 / 127.0)).abs() < 0.01, "a quick turn goes further");
+            // One undo step, and past an end it comes back at once.
+            rig.wait(0.5);
+            rig.key(Key::Z, CMD);
+            assert_eq!(value(&rig, "mix"), 50.0, "{way}");
+            turn(&mut rig, 21, knob, 70, 3);
+            assert_eq!(value(&rig, "mix"), 100.0);
+            turn(&mut rig, 21, knob, -1, 1);
+            assert!(value(&rig, "mix") < 99.5, "{way}: it waits for nothing");
+        }
+    }
+}
+
+#[test]
+fn a_knob_without_ends_steps_through_choices_switches_and_both_ends_of_a_bar() {
+    let (_, knob) = ENDLESS[0];
+    let steps = |more: Value| {
+        let mut args = json!({ "steps": "around 64" });
+        args.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap_or_default());
+        args
+    };
+    let (mut rig, _) = open("midi-endless-more", "delay");
+    set(&mut rig, "note=3 low_cut=200 high_cut=2000");
+    tie(&mut rig, "time", "cc 21", steps(Value::Null));
+    turn(&mut rig, 21, knob, 3, 1);
+    assert_eq!(value(&rig, "note"), 4.0, "four clicks a note, round to the nearest");
+    turn(&mut rig, 21, knob, 5, 1);
+    assert_eq!(value(&rig, "note"), 5.0);
+    turn(&mut rig, 21, knob, -60, 1);
+    assert_eq!(value(&rig, "note"), 1.0, "it stops at the first note, not at Off");
+    turn(&mut rig, 21, knob, 4, 1);
+    assert_eq!(value(&rig, "note"), 2.0, "and comes back at once");
+    tie(&mut rig, "low_cut", "cc 22", steps(json!({ "with": "high_cut" })));
+    turn(&mut rig, 22, knob, 5, 1);
+    assert!(value(&rig, "low_cut") > 205.0);
+    assert!((value(&rig, "high_cut") / value(&rig, "low_cut") - 10.0).abs() < 0.01, "as wide apart");
+    rig.wait(0.5);
+    set(&mut rig, "high_cut=1000");
+    // An end stops at the other, and goes back from there at once.
+    tie(&mut rig, "low_cut", "cc 23", steps(Value::Null));
+    turn(&mut rig, 23, knob, 100, 3);
+    assert_eq!(value(&rig, "low_cut"), value(&rig, "high_cut"));
+    turn(&mut rig, 23, knob, -1, 1);
+    assert!(value(&rig, "low_cut") < value(&rig, "high_cut"));
+    let (mut rig, _) = open("midi-endless-switch", "reverb");
+    tie(&mut rig, "freeze", "cc 24", steps(Value::Null));
+    turn(&mut rig, 24, knob, 2, 1);
+    assert_eq!(value(&rig, "freeze"), 1.0, "right is on");
+    turn(&mut rig, 24, knob, -1, 1);
+    assert_eq!(value(&rig, "freeze"), 0.0);
+}
+
+#[test]
+fn the_panel_of_a_tag_says_whether_a_knob_has_ends() {
+    let (mut rig, fx) = open("midi-endless-panel", "delay");
+    set(&mut rig, "mix=50");
+    tie(&mut rig, "mix", "cc 21", Value::Null);
+    rig.click(said(&rig, row(&rig, fx, "mix"), "CC 21"), NONE);
+    let panel = rig.app.tie_panel_layout().unwrap();
+    rig.look_at("ends", panel.rect.expand(8.0));
+    let turns = panel.rows.iter().find(|r| r.0 == "Knob").unwrap().3;
+    rig.click(said(&rig, turns, "Endless"), NONE);
+    assert!(ties(&rig)[0].steps.is_some());
+    let panel = rig.app.tie_panel_layout().unwrap();
+    assert!(!panel.rows.iter().any(|r| r.0 == "Knob elsewhere"), "it is never elsewhere");
+    rig.look_at("endless", panel.rect.expand(8.0));
+    // Which steps it sends is found out as it is turned.
+    turn(&mut rig, 21, ENDLESS[1].1, -10, 1);
+    assert_eq!(ties(&rig)[0].steps.map(|s| s.key()), Some("around 0"));
+    assert!((value(&rig, "mix") - (50.0 - 1000.0 / 127.0)).abs() < 0.01);
+}
+
+#[test]
+fn an_automated_value_is_written_by_a_knob_without_ends_too() {
+    let (mut rig, fx) = open("midi-endless-touch", "delay");
+    tie(&mut rig, "mix", "cc 21", json!({ "steps": "around 64" }));
+    rig.automate(0, &format!("fx:{fx}:mix"));
+    rig.on_track(0, "automation.set_mode", json!({ "mode": "touch" }));
+    rig.key(Key::Space, NONE);
+    rig.wait(0.3);
+    let from = value(&rig, "mix");
+    turn(&mut rig, 21, ENDLESS[0].1, 20, 1);
+    let to = rig.app.fx_auto_value(fx, "mix").unwrap();
+    assert!((to - from - 2000.0 / 127.0).abs() < 0.5, "every step counts: {from} to {to}");
+    rig.wait(0.6);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.1);
+    assert_eq!(rig.undo_title().as_deref(), Some("Write automation"));
 }

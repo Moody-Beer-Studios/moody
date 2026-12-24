@@ -27,6 +27,7 @@ mod project;
 pub mod ripple;
 mod section;
 pub mod smf;
+mod steps;
 pub mod stretching;
 pub mod takes;
 mod tempo;
