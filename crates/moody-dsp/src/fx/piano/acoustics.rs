@@ -242,6 +242,10 @@ struct Thump {
     bands: Vec<[Band; 4]>,
     /// The burst and the fade of each band, as they stand.
     level: Vec<[f64; 2]>,
+    /// What a blow has still to add: it comes in over a millisecond. Added at once, the step in
+    /// level clicked on the noise of the notes before it.
+    rising: Vec<[f64; 2]>,
+    rise: f64,
     keep: Vec<[f64; 2]>,
     likeness: Vec<f64>,
     rng: [u32; 2],
@@ -266,6 +270,8 @@ impl Thump {
         Self {
             bands: bands.collect(),
             level: vec![[0.; 2]; super::fitted::BANDS],
+            rising: vec![[0.; 2]; super::fitted::BANDS],
+            rise: 1. - (-1. / (0.001 * fs)).exp(),
             keep: fitted.bands.iter().map(|b| [b.burst_db_s, b.fade_db_s].map(|rate| (-rate / 8.686 / fs).exp())).collect(),
             likeness: fitted.bands.iter().map(|b| b.likeness).collect(),
             rng: Self::SEED,
@@ -275,6 +281,7 @@ impl Thump {
     fn clear(&mut self) {
         self.bands.iter_mut().flatten().for_each(Band::clear);
         self.level.fill([0.; 2]);
+        self.rising.fill([0.; 2]);
         self.rng = Self::SEED;
         self.live = false;
     }
@@ -282,8 +289,8 @@ impl Thump {
     fn strike(&mut self, midi: u8, blow: f64) {
         let strength = blow.powf(1.5);
         for &(band, gain) in &super::fitted::fitted().key(midi).thump {
-            self.level[band][0] += strength * gain[0];
-            self.level[band][1] += strength * gain[1];
+            self.rising[band][0] += strength * gain[0];
+            self.rising[band][1] += strength * gain[1];
             self.live = true;
         }
     }
@@ -299,12 +306,18 @@ impl Thump {
             *x = (*r as i32 as f64) / 2147483648.;
         }
         self.live = false;
-        for (((band, level), keep), like) in self.bands.iter_mut().zip(&mut self.level).zip(&self.keep).zip(&self.likeness) {
-            let e = level[0] + level[1];
-            if e < Self::SILENT {
+        let rise = self.rise;
+        let bands = self.bands.iter_mut().zip(&mut self.level).zip(&mut self.rising).zip(&self.keep).zip(&self.likeness);
+        for ((((band, level), rising), keep), like) in bands {
+            if level[0] + level[1] + rising[0] + rising[1] < Self::SILENT {
                 continue;
             }
             self.live = true;
+            for (l, r) in level.iter_mut().zip(rising) {
+                *l += rise * *r;
+                *r -= rise * *r;
+            }
+            let e = level[0] + level[1];
             level[0] *= keep[0];
             level[1] *= keep[1];
             // The two sides hear the same noise in part: all of it in the bass, little higher up.
