@@ -72,7 +72,11 @@ impl Config {
     /// The second version. Its unisons are a seventh as wide: the fitted afterglow already carries
     /// what the wide ones gave, and they made the fitted partials beat.
     pub fn fitted() -> Self {
-        Self { unison: 0.15, fitted: true, ..Self::default() }
+        // Its room swallows the highs: the first version's tail rings as long at 3 kHz as at 500 Hz and
+        // holds fast-fading partials up there, 2-10 dB over the recorded note. The first version's
+        // voicing was made with that; the second's strings are the recording's, dry.
+        let room = Room { absorption: 1., ..Room::RECITAL };
+        Self { unison: 0.15, fitted: true, room, ..Self::default() }
     }
 }
 impl Config {

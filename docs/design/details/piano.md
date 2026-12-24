@@ -141,7 +141,13 @@ phrases' attack further off (0.87 → 1.28, the room now sounds on the attack th
 courses 4.0 → 3.6 dB. Two mends after Beer heard glitches in the first clip: the thump's level was added in one
 sample, which clicked on the noise of notes still sounding (it now comes in over a millisecond, `Thump::rising`); and
 the treble's first moments were fitted with too long a look (40 ms), so C7 and D♯7 started 5–8 dB sharper than
-recorded (from A5 up the look is now 8–14 ms, from 12 ms on: jury dry 0.94 → 0.90). The cost is the same (a ten-note chord 3 % more). Still furthest: the movement of the top octave
+recorded (from A5 up the look is now 8–14 ms, from 12 ms on: jury dry 0.94 → 0.90). And Beer heard the Piano a bit
+sharper than the recording, more so higher up: dry, its partials are the recording's within 1 dB up to 6 kHz, but the
+room added 2–3 dB between 1.5 and 4.5 kHz (up to 10 dB on partials that fade fast), because its tail rang as long in
+the highs as in the middle. Version 2's room therefore swallows the highs (`absorption` 1 where version 1 has 0.47:
+the tail's damping at 2 kHz instead of 8 kHz, the walls' at 1.6 kHz instead of 3.1 kHz); with it the partials match
+the recording with the room on as they do dry, the partials' courses 4.0 → 3.3 dB, the phrases nearer in five
+families and further in one; the single notes' movement further off (1.26 → 1.66). The cost is the same (a ten-note chord 3 % more). Still furthest: the movement of the top octave
 and its late sound, and the phrases' attack. Whether it sounds better is Beer's to say: the listening pack has the same phrase on both versions
 (`listen-instruments/piano.wav` and `piano-version-1.wav`).
 
