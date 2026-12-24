@@ -1,6 +1,6 @@
 # Your MIDI controller as a panel
 
-A proposal on the design page, `#controller` (2026-12-24). Beer, on `#midilearn`: "I could see myself recreating my
+On the design page, `#controller`: proposed and decided as drawn on 2026-12-24. Beer, on `#midilearn`: "I could see myself recreating my
 Arturia minilab II and then have this controller interface in Moody". It shows and makes the ties of `#midilearn`
 (`midilearn.md`) from the controller's side, so that is built first. Mock part `window-layout/mock/45-controller.js`; the
 dark controller drawn under the window is the mock's, not Moody's. The MiniLab II's arrangement there (two strips, 2 × 8
@@ -50,8 +50,9 @@ Left out, parked by Beer (2026-12-24): knobs that play whatever effect window is
 
 - After `#midilearn`. In this order: the drawing's file and the window that shows it, following MIDI; turned on the screen;
   laying out by touch; by hand; tying from this side.
-- To settle first: whether a tied pad still reaches the armed track (open question on the card), and a kind of undo for the
-  layout, which is not the project's.
+- A tied pad does not reach the armed track (decided 2026-12-24): its note has to be held back in the engine, before the track hears it
+  or a recording takes it.
+- To settle first: a kind of undo for the layout, which is not the project's.
 - Relative values come in several encodings. Which ones a MiniLab II can send is to be read from its manual, and tried on the real one.
 - The gesture table: a zone of its own, with places for a knob, a pad, a key, a name, an empty spot and a corner, playing and laying out.
 - The rig asserts, on simulated MIDI: sixteen CCs with Enter after eight draw two rows of eight; a drawn control heard again is chosen, not
