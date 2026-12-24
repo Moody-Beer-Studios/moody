@@ -2,7 +2,7 @@
 //! across its range and where the pedal has it now; the octaver's four voices as bars; the
 //! synth's note heard and the note it plays, over its wave and filter.
 
-use super::small;
+use super::{grips, small};
 use crate::theme::Theme;
 use egui::{Align2, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{Readout, octaver, synth, tuner, wah};
@@ -12,13 +12,11 @@ use moody_dsp::fx::{Readout, octaver, synth, tuner, wah};
 pub fn draw_wah(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
     let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0));
     painter.rect_filled(area, 3.0, t.bg);
-    let plot = Rect::from_min_max(pos2(area.left() + 6.0, area.top() + 16.0), pos2(area.right() - 6.0, area.bottom() - 3.0));
-    let (lo_hz, hi_hz) = (100.0f64, 6000.0f64);
-    let x_of = |hz: f64| plot.left() + plot.width() * ((hz / lo_hz).ln() / (hi_hz / lo_hz).ln()).clamp(0.0, 1.0) as f32;
+    let plot = grips::wah_plot(view);
+    let (lo_hz, hi_hz) = grips::WAH_HZ;
+    let x_of = |hz: f64| grips::wah_x(plot, hz);
     let range = value(wah::RANGE).round().clamp(0.0, (wah::RANGE_HZ.len() - 1) as f64) as usize;
-    let (from, to) = wah::RANGE_HZ[range];
-    let band = Rect::from_x_y_ranges(x_of(from)..=x_of(to), plot.y_range());
-    painter.rect_filled(band, 0.0, t.accent.gamma_multiply(0.08));
+    painter.rect_filled(grips::wah_band(plot, value), 0.0, t.accent.gamma_multiply(0.08));
     let mode = value(wah::MODE).round() as usize;
     let at = readout.map(|r| r.get(wah::PEAK_HZ) as f64).filter(|hz| *hz > 0.0);
     let peak = match (mode, at) {
@@ -41,6 +39,10 @@ pub fn draw_wah(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) ->
     painter.add(Shape::line(points, Stroke::new(1.6, t.accent)));
     let x = x_of(peak);
     painter.line_segment([pos2(x, plot.top()), pos2(x, plot.bottom())], Stroke::new(1.0, t.accent.gamma_multiply(0.5)));
+    // The pedal, to drag.
+    if mode == 0 {
+        painter.circle_filled(pos2(x, plot.top()), grips::DOT, t.accent);
+    }
     painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
     let said = format!("{} · {}", wah::MODES[mode.min(wah::MODES.len() - 1)], moody_dsp::fx::hz_text(peak));
     painter.text(pos2(area.left() + 4.0, area.top() + 3.0), Align2::LEFT_TOP, said, FontId::monospace(9.0), t.dim);
@@ -52,13 +54,9 @@ pub fn draw_wah(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) ->
 pub fn draw_octaver(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64) {
     let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0));
     painter.rect_filled(area, 3.0, t.bg);
-    let voices = [(octaver::SUB_2, "−2 oct"), (octaver::SUB_1, "−1 oct"), (octaver::DRY, "dry"), (octaver::UP_1, "+1 oct")];
-    let inner = Rect::from_min_max(pos2(area.left() + 8.0, area.top() + 16.0), pos2(area.right() - 8.0, area.bottom() - 14.0));
-    let w = inner.width() / voices.len() as f32;
-    for (n, (id, name)) in voices.into_iter().enumerate() {
+    for (n, (id, name)) in grips::VOICES.into_iter().enumerate() {
         let level = (value(id) / 100.0).clamp(0.0, 1.0) as f32;
-        let x = inner.left() + w * n as f32;
-        let slot = Rect::from_min_max(pos2(x + w * 0.25, inner.top()), pos2(x + w * 0.75, inner.bottom()));
+        let slot = grips::voice_slot(view, n);
         painter.rect_filled(slot, 2.0, t.line.gamma_multiply(0.5));
         let ink = if id == octaver::DRY { t.dim } else { t.accent };
         let bar = Rect::from_min_max(pos2(slot.left(), slot.bottom() - slot.height() * level), slot.max);
@@ -67,7 +65,7 @@ pub fn draw_octaver(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32
     }
     painter.rect_stroke(area, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
     let mode = octaver::MODES[(value(octaver::MODE).round() as usize).min(octaver::MODES.len() - 1)];
-    let about = if mode == "Poly" { "Poly · chords too" } else { "Analog · one note at a time" };
+    let about = if mode == "Chords" { "chords too" } else { "one note at a time" };
     painter.text(pos2(area.left() + 4.0, area.top() + 3.0), Align2::LEFT_TOP, about, FontId::monospace(9.0), t.dim);
     small(painter, t, pos2(area.left(), area.bottom() + 2.0), Align2::LEFT_TOP, "subs through tone");
     small(painter, t, pos2(area.right(), area.bottom() + 2.0), Align2::RIGHT_TOP, moody_dsp::fx::hz_text(value(octaver::TONE)));

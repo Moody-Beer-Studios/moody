@@ -81,6 +81,22 @@ pub fn place(lines: &[Line], list: Rect, right: f32, scroll: f32) -> Placed {
     placed
 }
 
+/// The big button of a panel in `rect`, under its picture, which ends at `top`.
+pub fn big_rect(rect: Rect, top: f32) -> Rect {
+    Rect::from_min_max(pos2(rect.left() + VIEW_IN, top + 2.0), pos2(rect.right() - VIEW_IN, top + 2.0 + rows::BIG_H))
+}
+
+pub fn draw_big(painter: &Painter, t: &Theme, rect: Rect, name: &str, on: bool, hover: Option<Pos2>) {
+    kit::button::text(painter, t, rect, rows::big_word(name, on), State::hovered(rect, hover), on);
+}
+
+/// The switch beside the bar in `row`.
+pub fn draw_beside(painter: &Painter, t: &Theme, row: Rect, s: &rows::Switches, lit: &[bool], hover: Option<Pos2>) {
+    for ((rect, name), on) in s.rects(row).iter().zip(s.names).zip(lit) {
+        kit::button::text(painter, t, *rect, name, State::hovered(*rect, hover), *on);
+    }
+}
+
 /// A group's heading in `row`, its words from `x` and a rule after them in `rule`.
 pub fn heading(painter: &Painter, t: &Theme, row: Rect, x: f32, text: &str, rule: Color32) {
     let y = row.bottom() - 6.0;
@@ -266,6 +282,8 @@ pub struct Panel<'a> {
 /// Where the parts of a drawn `Panel` are, for whoever hosts it to take the pointer.
 #[derive(Clone, Debug)]
 pub struct PanelLayout {
+    /// Freeze or Hold, under the picture.
+    pub big: Option<(&'static str, Rect)>,
     pub view: Option<Rect>,
     pub list: Rect,
     pub placed: Placed,
@@ -293,6 +311,12 @@ impl Panel<'_> {
                 top = at.bottom() + VIEW_GAP;
             }
         }
+        let named = |name: &str| self.descs.iter().find(|d| d.name == name).map_or(0.0, |d| (self.value)(d.id));
+        let big = rows::big(self.name).map(|name| (name, big_rect(rect, top)));
+        if let Some((name, at)) = big {
+            top += rows::BIG_ROOM;
+            draw_big(painter, t, at, name, named(name) >= 0.5, self.hover);
+        }
         let list = Rect::from_min_max(pos2(rect.left() + 1.0, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
         let clipped = painter.with_clip_rect(list);
         let mut face = None;
@@ -308,7 +332,10 @@ impl Panel<'_> {
                 face = Some(at);
                 Placed { rows, headings: Vec::new(), total }
             }
-            None => place(&pair::fold(self.descs, lines(self.descs, |d| d.group)), list, rect.right() - ROW_OUT, self.scroll),
+            None => {
+                let lines = rows::arranged(self.name, self.descs, lines(self.descs, |d| d.group), &named);
+                place(&lines, list, rect.right() - ROW_OUT, self.scroll)
+            }
         };
         for (text, at) in &placed.headings {
             heading(&clipped, t, *at, at.left(), text, t.line);
@@ -337,6 +364,11 @@ impl Panel<'_> {
                 pair_row(&clipped, t, *at, &look);
                 continue;
             }
+            let switches = rows::switches(self.name, desc);
+            if let Some(s) = switches.filter(|s| !s.beside) {
+                kit::pick::several(&clipped, t, *at, s.title, s.names, &rows::lit(self.name, name, &named), self.hover);
+                continue;
+            }
             let look = Row {
                 builtin: self.name,
                 title: desc.title,
@@ -348,10 +380,13 @@ impl Panel<'_> {
                 open: self.open == Some(*name),
             };
             row(&clipped, t, *at, &look);
+            if let Some(s) = switches {
+                draw_beside(&clipped, t, *at, &s, &rows::lit(self.name, name, &named), self.hover);
+            }
         }
         // How far the rows are scrolled, where they do not all fit.
         let track = Rect::from_min_max(pos2(rect.right() - 4.0, list.top() + 2.0), pos2(rect.right() - 2.5, list.bottom() - 2.0));
         crate::scroll::draw_bar(painter, t, track, list.height(), placed.total, self.scroll);
-        PanelLayout { view, list, placed, eq: face }
+        PanelLayout { big, view, list, placed, eq: face }
     }
 }

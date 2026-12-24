@@ -60,7 +60,7 @@ fn each_built_in_is_added_from_the_plus_row_and_opens_its_own_panel() {
         ("Delay", "delay", "Feedback"),
         ("Tuner", "tuner", "Reference"),
         ("Shimmer", "shimmer", "Pitch"),
-        ("Plate", "plate", "Bandwidth"),
+        ("Plate", "plate", "Cuts"),
         ("Spring", "spring", "Drip"),
         ("Gated reverb", "gated", "Threshold"),
         ("Reverse reverb", "reverse", "Curve"),
@@ -76,7 +76,7 @@ fn each_built_in_is_added_from_the_plus_row_and_opens_its_own_panel() {
         ("Distortion", "distortion", "Clip"),
         ("Fuzz", "fuzz", "Bias"),
         ("Chorus", "chorus", "Voices"),
-        ("Flanger", "flanger", "Manual"),
+        ("Flanger", "flanger", "Delay"),
         ("Phaser", "phaser", "Stages"),
         ("Vibrato", "vibrato", "Rise"),
         ("Tremolo", "tremolo", "Mode"),
@@ -165,6 +165,13 @@ fn line(rig: &Rig, text: &str) -> Rect {
     let list = rig.app.choice_list_layout().expect("a list is open");
     let line = list.lines.iter().find(|(t, _)| t == text);
     line.unwrap_or_else(|| panic!("no {text} in {:?}", list.lines)).1
+}
+
+/// Where the panel says `text`.
+fn said(rig: &Rig, text: &str) -> Pos2 {
+    let panel = rig.mixer().params.unwrap().rect;
+    let found = rig.texts().into_iter().find(|(r, t)| t == text && panel.contains(r.center()));
+    found.unwrap_or_else(|| panic!("no {text} in the panel")).0.center()
 }
 
 fn row(rig: &Rig, name: &str) -> Rect {
@@ -267,33 +274,33 @@ fn a_cuts_handle_goes_up_and_down_by_its_q_and_it_has_no_gain() {
 
 #[test]
 fn a_choice_opens_a_list_on_the_press_and_the_button_let_go_on_a_line_takes_it() {
-    let mut rig = with("builtins-choice", &["tape"]);
+    let mut rig = with("builtins-choice", &["pitch_delay"]);
     open(&mut rig, 0, 0);
     let steps = rig.app.session().undo_len();
-    let heads = row(&rig, "heads");
-    rig.click(heads.center(), NONE);
-    assert_eq!(rig.app.choice_list_layout().unwrap().lines.len(), 7);
+    let pitch = row(&rig, "pitch");
+    rig.click(pitch.center(), NONE);
+    assert_eq!(rig.app.choice_list_layout().unwrap().lines.len(), 6);
     // Its row again closes it, as it was.
-    rig.click(heads.center(), NONE);
+    rig.click(pitch.center(), NONE);
     assert!(rig.app.choice_list_layout().is_none());
     // Held, slid to a line and let go there.
-    rig.press(heads.center(), NONE);
-    let to = line(&rig, "1 + 2").center();
+    rig.press(pitch.center(), NONE);
+    let to = line(&rig, "+5 st").center();
     rig.wait(0.3);
     rig.move_to(to, NONE);
-    assert_eq!(param(&rig, 0, 0, "heads"), Some(3.0), "heard while it is held");
+    assert_eq!(param(&rig, 0, 0, "pitch"), Some(3.0), "heard while it is held");
     rig.release(to, NONE);
     assert!(rig.app.choice_list_layout().is_none());
-    assert_eq!((param(&rig, 0, 0, "heads"), rig.app.session().undo_len()), (Some(3.0), steps + 1));
+    assert_eq!((param(&rig, 0, 0, "pitch"), rig.app.session().undo_len()), (Some(3.0), steps + 1));
     // Let go beside the list, or a press beside it: as it was.
-    rig.press(heads.center(), NONE);
+    rig.press(pitch.center(), NONE);
     rig.wait(0.3);
-    rig.move_to(line(&rig, "2").center(), NONE);
+    rig.move_to(line(&rig, "−5 st").center(), NONE);
     let beside = rig.head(0).name.center();
     rig.move_to(beside, NONE);
     rig.release(beside, NONE);
     assert!(rig.app.choice_list_layout().is_none());
-    assert_eq!((param(&rig, 0, 0, "heads"), rig.app.session().undo_len()), (Some(3.0), steps + 1));
+    assert_eq!((param(&rig, 0, 0, "pitch"), rig.app.session().undo_len()), (Some(3.0), steps + 1));
 }
 
 #[test]
@@ -557,4 +564,104 @@ fn a_multi_taps_pattern_is_made_in_its_picture() {
     // A click on a tap takes it away.
     rig.click(hung.center(), NONE);
     assert_eq!(param(&rig, 0, 0, "step_2"), Some(0.0));
+}
+
+#[test]
+fn a_row_that_does_nothing_in_the_mode_chosen_is_not_there_and_keeps_its_value() {
+    let mut rig = with("builtins-mode-rows", &["wah"]);
+    open(&mut rig, 0, 0);
+    let rows = |rig: &Rig| rig.mixer().params.unwrap().rows.iter().map(|(n, _)| *n).collect::<Vec<_>>();
+    assert_eq!(rows(&rig), ["mode", "pedal", "range", "peak", "mix"]);
+    let pedal = row(&rig, "pedal");
+    rig.drag(pedal.center() + vec2(0.0, 6.0), pedal.center() + vec2(30.0, 6.0), NONE);
+    let set = param(&rig, 0, 0, "pedal").unwrap();
+    let auto = said(&rig, "Auto");
+    rig.click(auto, NONE);
+    assert_eq!(rows(&rig), ["mode", "sense", "speed", "range", "peak", "mix"]);
+    assert_eq!(param(&rig, 0, 0, "pedal"), Some(set), "its value waits");
+}
+
+#[test]
+fn every_effect_fits_its_window_without_scrolling() {
+    let own = ["drums", "sampler", "piano", "board"];
+    for kind in moody_dsp::fx::BUILTINS.iter().map(|b| b.name).filter(|n| !own.contains(n)) {
+        let mut rig = with("builtins-fit", &[kind]);
+        let id = open(&mut rig, 0, 0);
+        rig.click(rig.mixer().params.unwrap().to_window.unwrap().center(), NONE);
+        let params = rig.app.fx_window(id).unwrap().params;
+        assert!(
+            params.rows.is_empty() || params.list_h <= params.list.height() + 0.5,
+            "{kind}: {} in {}",
+            params.list_h,
+            params.list.height()
+        );
+    }
+}
+
+#[test]
+fn freeze_is_a_big_button_under_the_picture_and_auto_a_switch_beside_its_bar() {
+    let mut rig = with("builtins-big", &["reverb", "compressor", "tape", "utility"]);
+    open(&mut rig, 0, 0);
+    let params = rig.mixer().params.unwrap();
+    let (name, big) = params.big.unwrap();
+    assert!(name == "freeze" && big.top() > params.view.unwrap().bottom() && big.bottom() < params.list.top());
+    rig.click(big.center(), NONE);
+    assert_eq!(param(&rig, 0, 0, "freeze"), Some(1.0));
+    assert!(rig.texts_in(big).contains(&"Frozen".to_string()));
+    rig.click(big.center(), NONE);
+    assert_eq!(param(&rig, 0, 0, "freeze"), Some(0.0));
+
+    open(&mut rig, 0, 1);
+    let auto = said(&rig, "Auto");
+    rig.click(auto, NONE);
+    assert_eq!((param(&rig, 0, 1, "auto_makeup"), param(&rig, 0, 1, "makeup")), (Some(1.0), None));
+
+    // Each head by itself, and one plays at least.
+    open(&mut rig, 0, 2);
+    let heads = |rig: &Rig, n: &str| {
+        let row = row(rig, "heads");
+        rig.texts().into_iter().find(|(r, t)| t == n && row.contains(r.center())).unwrap().0.center()
+    };
+    for (head, set) in [("2", 6.0), ("1", 5.0), ("3", 1.0), ("2", 1.0)] {
+        rig.click(heads(&rig, head), NONE);
+        assert_eq!(param(&rig, 0, 2, "heads"), Some(set), "after head {head}");
+    }
+
+    open(&mut rig, 0, 3);
+    let right = said(&rig, "Right");
+    rig.click(right, NONE);
+    assert_eq!((param(&rig, 0, 3, "phase_left"), param(&rig, 0, 3, "phase_right")), (None, Some(1.0)));
+}
+
+#[test]
+fn a_file_in_a_list_asks_for_it_and_until_there_is_one_plays_what_it_did() {
+    let mut rig = with("builtins-file-line", &["convolution"]);
+    open(&mut rig, 0, 0);
+    let at = row(&rig, "response").center();
+    rig.click(at, NONE);
+    let list = rig.app.choice_list_layout().unwrap();
+    let (said, file) = list.lines.last().unwrap().clone();
+    assert_eq!(said, "File…");
+    rig.click(file.center(), NONE);
+    assert_eq!(param(&rig, 0, 0, "response"), None);
+    assert!(rig.app.message().contains("drop a WAV file"), "{}", rig.app.message());
+}
+
+#[test]
+fn a_compressors_threshold_and_ratio_an_octavers_levels_and_a_wahs_pedal_are_dragged_in_their_pictures() {
+    let mut rig = with("builtins-pictures", &["compressor", "gate", "octaver", "wah"]);
+    let steps = rig.app.session().undo_len();
+    let mut drag = |n: usize, name: &str, across: f32, down: f32, by: eframe::egui::Vec2| {
+        open(&mut rig, 0, n);
+        let view = rig.mixer().params.unwrap().view.unwrap();
+        let from = view.min + vec2(view.width() * across, view.height() * down);
+        rig.drag(from, from + by, NONE);
+        (param(&rig, 0, n, name), rig.app.session().undo_len())
+    };
+    let (gate, after) = drag(1, "threshold", 0.5, 0.49, vec2(0.0, -12.0));
+    assert!(gate.unwrap() > -39.0 && after == steps + 1, "{gate:?}, {after}");
+    let (dry, _) = drag(2, "dry", 0.6, 0.5, vec2(0.0, 10.0));
+    assert!(dry.unwrap() < 95.0, "{dry:?}");
+    let (pedal, _) = drag(3, "pedal", 0.5, 0.5, vec2(15.0, 0.0));
+    assert!(pedal.unwrap() > 65.0, "{pedal:?}");
 }

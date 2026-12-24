@@ -115,11 +115,15 @@ impl App {
             MixPress::Send { .. } | MixPress::Param { .. } | MixPress::Cuts { .. } | MixPress::PluginParam { .. } => {
                 Some(CursorIcon::ResizeHorizontal)
             }
+            MixPress::Grip { fx, desc, .. } => Some(self.grip_cursor(*fx, desc)),
             MixPress::Fx { moved: true, copy: true, .. } => Some(CursorIcon::Copy),
             MixPress::Fx { moved: true, .. } | MixPress::EqBand { .. } => Some(CursorIcon::Grabbing),
             _ => over.and_then(|p| {
                 let strip = layout.strip_at(p);
-                if self.eq_handle_at(&layout, p).is_some() {
+                let grip = layout.params.as_ref().and_then(|ps| self.grip_in(ps, p).map(|d| (ps.fx, d)));
+                if let Some((fx, desc)) = grip {
+                    Some(self.grip_cursor(fx, &desc))
+                } else if self.eq_handle_at(&layout, p).is_some() {
                     Some(CursorIcon::Grab)
                 } else if layout.grip().contains(p)
                     || layout.params.as_ref().and_then(|ps| self.tap_in(ps, p)).is_some_and(|tap| tap.level > 0.0)
@@ -446,7 +450,7 @@ impl App {
             MixPress::Send { at, .. } | MixPress::Param { at, .. } | MixPress::Cuts { at, .. } => (p.x - at).abs() > 2.0,
             MixPress::PluginParam { at, .. } => (p.x - at).abs() > 2.0,
             MixPress::Fx { moved, .. } => moved,
-            MixPress::EqBand { at, .. } | MixPress::Tap { at, .. } => (p - at).length() > 2.0,
+            MixPress::EqBand { at, .. } | MixPress::Grip { at, .. } | MixPress::Tap { at, .. } => (p - at).length() > 2.0,
             MixPress::BoardNode { at, .. } => (p - at).length() > 2.0,
             MixPress::BoardWire { .. } | MixPress::BoardLead { .. } => true,
             MixPress::BoardAmount { at, .. } => (p.y - at.y).abs() > 2.0,
@@ -510,6 +514,17 @@ impl App {
                 self.does_live(Kind::Drag, SHIFT);
                 // Along the unit's law: a frequency moves by octaves, a time by doublings.
                 let value = if d.x == 0.0 { orig } else { desc.value_at(desc.position(orig) + (d.x / span) as f64) };
+                let target = AutoTarget::Param { fx, param: desc.name.to_string() };
+                if !self.automate(self.fx_owner(fx), &target, value) {
+                    self.preview("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": value }));
+                }
+            }
+            MixPress::Grip { fx, desc, view, orig, .. } => {
+                if d == egui::Vec2::ZERO && !self.session.previewing() {
+                    return;
+                }
+                self.does_live(Kind::Drag, SHIFT);
+                let value = if d == egui::Vec2::ZERO { orig } else { self.gripped(fx, &desc, view, orig, d) };
                 let target = AutoTarget::Param { fx, param: desc.name.to_string() };
                 if !self.automate(self.fx_owner(fx), &target, value) {
                     self.preview("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": value }));
@@ -642,7 +657,7 @@ impl App {
             MixPress::Fader { track, .. } => Some((crate::automation::owner(*track), AutoTarget::Gain)),
             MixPress::Pan { track, .. } => Some((AutoOwner::Track(*track), AutoTarget::Pan)),
             MixPress::Send { send, .. } => Some((self.send_owner(*send), AutoTarget::Send { send: *send })),
-            MixPress::Param { fx, desc, .. } => {
+            MixPress::Param { fx, desc, .. } | MixPress::Grip { fx, desc, .. } => {
                 Some((self.fx_owner(*fx), AutoTarget::Param { fx: *fx, param: desc.name.into() }))
             }
             MixPress::PluginParam { fx, id, .. } => {
@@ -652,6 +667,15 @@ impl App {
         };
         if let Some((owner, target)) = held {
             self.let_go(owner, &target);
+        }
+    }
+
+    /// The way a value goes in its picture.
+    fn grip_cursor(&self, fx: FxId, desc: &ParamDesc) -> CursorIcon {
+        let (_, slot) = self.find_fx(fx).unzip();
+        match slot.as_ref().and_then(builtin_name).is_some_and(|name| fxview::grips::upright(name, desc.id)) {
+            true => CursorIcon::ResizeVertical,
+            false => CursorIcon::ResizeHorizontal,
         }
     }
 

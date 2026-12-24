@@ -36,6 +36,8 @@
 <li>A few choices stand side by side; more open a list. Rest the pointer on a line, or go along them with the arrow keys, and you hear it before you pick it. A click or <kbd>Return</kbd> keeps it, <kbd>Esc</kbd> puts back what was there. You can also press, slide to a line and let go.</li>
 <li>A time can follow the tempo: press the note beside <em>Time</em>, <em>Rate</em> or <em>Length</em> and pick one, or press <em>ms</em> (or <em>Hz</em>) to set it yourself. It goes on from where it was either way. In the tables below these are two values, the note and the time.</li>
 <li>A low cut and a high cut share one bar, <em>Cuts</em>: what is between its two ends is let through. Drag an end, or drag between them to move both. A gate’s and a compressor’s says <em>Listens to</em>. All the way out, an end cuts nothing.</li>
+<li>A row that would do nothing, such as the <a href="#wah">Wah</a>’s <em>Pedal</em> while your picking moves it, is not shown. It keeps its value.</li>
+<li>Some pictures can be dragged too: the <a href="#eq">EQ</a>’s bands, the <a href="#compressor">Compressor</a>’s threshold and ratio, the <a href="#gate">Gate</a>’s line, the <a href="#octaver">Octaver</a>’s levels and the Wah’s pedal.</li>
 <li>Every value can be <a href="automation.html">automated</a>, and every change can be undone.</li>
 </ul>
 <p class="note">The pictures and the sounds are made by Moody itself, at the same settings; “as it opens” is the effect with nothing changed. Both sides of a comparison are brought to the same loudness, so that louder does not pass for better. Headphones help.</p>
@@ -103,7 +105,7 @@
 <tr data-set="compressor/release"><td>Release</td><td>How fast it lets go again.</td><td>5 ms to 2 s</td><td>120 ms</td></tr>
 <tr data-set="compressor/knee"><td>Knee</td><td>How gradually it starts around the threshold.</td><td>0 to 24 dB</td><td>6 dB</td></tr>
 <tr data-set="compressor/makeup"><td>Make-up</td><td>Turns the result up again.</td><td>0 to 24 dB</td><td>0 dB</td></tr>
-<tr data-set="compressor/auto_makeup"><td>Auto make-up</td><td>Works the make-up out from the threshold and the ratio.</td><td>on, off</td><td>off</td></tr>
+<tr data-set="compressor/auto_makeup"><td>Auto make-up</td><td><em>Auto</em>, beside Make-up. Works the make-up out from the threshold and the ratio.</td><td>on, off</td><td>off</td></tr>
 <tr data-set="compressor/mix"><td>Mix</td><td>How much of the effect against the sound as it came in.</td><td>0 to 100 %</td><td>100 %</td></tr>
 <tr data-set="compressor/sidechain_hp"><td>Detector high-pass</td><td>Keeps low notes from triggering it, so a kick does not pull everything down.</td><td>20 Hz (off) to 500 Hz</td><td>off</td></tr>
 <tr data-set="compressor/detection"><td>Detection</td><td>Listens to the peaks, or to the average level.</td><td>Peak, RMS</td><td>Peak</td></tr>
@@ -171,7 +173,7 @@
 
 <section class="fx" id="saturator">
 <h3>Saturator</h3>
-<img src="../img/fx/saturator.png" alt="The Saturator’s window in Moody" width="220" height="328" loading="lazy">
+<img src="../img/fx/saturator.png" alt="The Saturator’s window in Moody" width="220" height="300" loading="lazy">
 <div>
 <p>Warmth on anything: a bass, a voice, a whole mix. <em>Tape</em> is soft, <em>Tube</em> leans to one side and sounds fuller, <em>Hard</em> clips. The bright part of the curve is what your sound uses of it.</p>
 <div class="hear" data-ab>
@@ -187,7 +189,7 @@
 <tr data-set="saturator/drive"><td>Drive</td><td>How far the sound is pushed into the curve.</td><td>0 to 36 dB</td><td>6 dB</td></tr>
 <tr data-set="saturator/shape"><td>Shape</td><td>The curve.</td><td>Tape, Tube, Hard</td><td>Tape</td></tr>
 <tr data-set="saturator/tone"><td>Tone</td><td>Under 0 darker, over 0 brighter.</td><td>−12 to 12 dB</td><td>0 dB</td></tr>
-<tr data-set="saturator/auto_gain"><td>Auto gain</td><td>Keeps more drive from being louder too.</td><td>on, off</td><td>on</td></tr>
+<tr data-set="saturator/auto_gain"><td>Auto gain</td><td><em>Auto</em>, beside Output. Keeps more drive from being louder too.</td><td>on, off</td><td>on</td></tr>
 <tr data-set="saturator/output"><td>Output</td><td>The level after it.</td><td>−24 to 12 dB</td><td>0 dB</td></tr>
 <tr data-set="saturator/mix"><td>Mix</td><td>How much of the effect against the sound as it came in.</td><td>0 to 100 %</td><td>100 %</td></tr>
 </tbody>
@@ -224,7 +226,7 @@
 
 <section class="fx" id="distortion">
 <h3>Distortion</h3>
-<img src="../img/fx/distortion.png" alt="The Distortion’s window in Moody" width="220" height="268" loading="lazy">
+<img src="../img/fx/distortion.png" alt="The Distortion’s window in Moody" width="220" height="296" loading="lazy">
 <div>
 <p>Harder and longer. <em>Silicon</em> is the smoothest, <em>LED</em> more open, <em>Op-amp</em> the hardest edge.</p>
 <div class="hear" data-ab>
@@ -241,6 +243,7 @@
 <tr data-set="distortion/tone"><td>Tone</td><td>Darker or brighter.</td><td>0 to 100 %</td><td>45 %</td></tr>
 <tr data-set="distortion/clip"><td>Clip</td><td>What does the clipping.</td><td>Silicon, LED, Op-amp</td><td>Silicon</td></tr>
 <tr data-set="distortion/tight"><td>Tight</td><td>Cuts the lows before the clipping.</td><td>20 Hz to 1 kHz</td><td>150 Hz</td></tr>
+<tr data-set="distortion/clean"><td>Clean</td><td>Mixes the untouched sound under it.</td><td>0 to 100 %</td><td>0 %</td></tr>
 <tr data-set="distortion/level"><td>Level</td><td>The level after it.</td><td>−24 to 12 dB</td><td>−3 dB</td></tr>
 </tbody>
 </table>
@@ -250,7 +253,7 @@
 
 <section class="fx" id="fuzz">
 <h3>Fuzz</h3>
-<img src="../img/fx/fuzz.png" alt="The Fuzz’s window in Moody" width="220" height="296" loading="lazy">
+<img src="../img/fx/fuzz.png" alt="The Fuzz’s window in Moody" width="220" height="324" loading="lazy">
 <div>
 <p>All the way. Turn <em>Bias</em> down and it runs out of battery: notes splutter and cut off. <em>Octave</em> adds the note an octave up.</p>
 <div class="hear" data-ab>
@@ -268,6 +271,7 @@
 <tr data-set="fuzz/bias"><td>Bias</td><td>Lower starves it.</td><td>0 to 100 %</td><td>100 %</td></tr>
 <tr data-set="fuzz/octave"><td>Octave</td><td>Doubles the pitch, best on single notes high up the neck.</td><td>on, off</td><td>off</td></tr>
 <tr data-set="fuzz/gate"><td>Gate</td><td>Shuts out the hiss between notes. Off at the bottom.</td><td>−90 dB (off) to −20 dB</td><td>−60 dB</td></tr>
+<tr data-set="fuzz/clean"><td>Clean</td><td>Mixes the untouched sound under it.</td><td>0 to 100 %</td><td>0 %</td></tr>
 <tr data-set="fuzz/level"><td>Level</td><td>The level after it.</td><td>−24 to 12 dB</td><td>−6 dB</td></tr>
 </tbody>
 </table>
@@ -474,7 +478,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="convolution/response"><td>Response</td><td>The space. <em>File</em> is the one you gave it.</td><td>Room, Hall, Church, Plate, Cabinet, File</td><td>Hall</td></tr>
+<tr data-set="convolution/response"><td>Response</td><td>The space. <em>File…</em> asks for one of your own.</td><td>Room, Hall, Church, Plate, Cabinet, File</td><td>Hall</td></tr>
 <tr data-set="convolution/length"><td>Length</td><td>How much of it is used, from its start.</td><td>10 to 100 %</td><td>100 %</td></tr>
 <tr data-set="convolution/stretch"><td>Stretch</td><td>Makes the same space smaller or larger.</td><td>50 to 150 %</td><td>100 %</td></tr>
 <tr data-set="convolution/predelay"><td>Pre-delay</td><td>A gap before the reverb starts.</td><td>0 to 250 ms</td><td>0 ms</td></tr>
@@ -544,7 +548,7 @@
 <tr data-set="delay/mode"><td>Mode</td><td><em>Ping-pong</em> bounces between left and right.</td><td>Stereo, Ping-pong, Mono</td><td>Stereo</td></tr>
 <tr data-set="delay/low_cut"><td>Low cut</td><td>Makes each repeat thinner than the last.</td><td>20 Hz (off) to 2 kHz</td><td>off</td></tr>
 <tr data-set="delay/high_cut"><td>High cut</td><td>Makes each repeat darker than the last.</td><td>1 kHz to 20 kHz (off)</td><td>6 kHz</td></tr>
-<tr data-set="delay/right"><td>Right</td><td>Gives the right side a time of its own.</td><td>Same, 1/32 to 1/1</td><td>Same</td></tr>
+<tr data-set="delay/right"><td>Right side</td><td>Gives the right side a time of its own.</td><td>Same, 1/32 to 1/1</td><td>Same</td></tr>
 <tr data-set="delay/duck"><td>Duck</td><td>Lowers the repeats while something is played.</td><td>0 to 100 %</td><td>0 %</td></tr>
 <tr data-set="delay/diffuse"><td>Diffuse</td><td>Blurs each repeat more than the last, toward a reverb.</td><td>0 to 100 %</td><td>0 %</td></tr>
 </tbody>
@@ -570,7 +574,7 @@
 <tbody>
 <tr data-set="tape/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>1/4</td></tr>
 <tr data-set="tape/time"><td>Time</td><td>The time to the last head.</td><td>1 ms to 4 s</td><td>500 ms</td></tr>
-<tr data-set="tape/heads"><td>Heads</td><td>Which of the three heads play.</td><td>1, 2, 3, 1 + 2, 1 + 3, 2 + 3, 1 + 2 + 3</td><td>1 + 3</td></tr>
+<tr data-set="tape/heads"><td>Heads</td><td>Which of the three heads play: a button each, and one at least.</td><td>1, 2, 3, 1 + 2, 1 + 3, 2 + 3, 1 + 2 + 3</td><td>1 + 3</td></tr>
 <tr data-set="tape/feedback"><td>Feedback</td><td>How much of each repeat goes round again.</td><td>0 to 120 %</td><td>45 %</td></tr>
 <tr data-set="tape/wow"><td>Wow</td><td>Slow wobble of the speed.</td><td>0 to 100 %</td><td>25 %</td></tr>
 <tr data-set="tape/flutter"><td>Flutter</td><td>Fast wobble.</td><td>0 to 100 %</td><td>20 %</td></tr>
@@ -778,7 +782,7 @@
 <tr data-set="flanger/note"><td>Note</td><td>A note value that follows the tempo. Off: its own time or rate, below.</td><td>Off, 1/32 to 1/1</td><td>Off</td></tr>
 <tr data-set="flanger/rate"><td>Rate</td><td>How fast it sweeps.</td><td>0.02 to 5 Hz</td><td>0.25 Hz</td></tr>
 <tr data-set="flanger/depth"><td>Depth</td><td>How far.</td><td>0 to 100 %</td><td>70 %</td></tr>
-<tr data-set="flanger/manual"><td>Manual</td><td>Where the sweep sits.</td><td>0.3 to 10 ms</td><td>2 ms</td></tr>
+<tr data-set="flanger/manual"><td>Delay</td><td>Where the sweep sits.</td><td>0.3 to 10 ms</td><td>2 ms</td></tr>
 <tr data-set="flanger/feedback"><td>Feedback</td><td>How strongly it rings, or hollows out under 0.</td><td>−95 to 95 %</td><td>60 %</td></tr>
 <tr data-set="flanger/width"><td>Width</td><td>How far the two sides sweep apart.</td><td>0 to 100 %</td><td>100 %</td></tr>
 <tr data-set="flanger/mix"><td>Mix</td><td>How much of the effect against the sound as it came in.</td><td>0 to 100 %</td><td>50 %</td></tr>
@@ -889,7 +893,7 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="amp/model"><td>Model</td><td>Which amp. <em>Capture</em> is the file you gave it.</td><td>Moody Clean, Moody Crunch, Moody Lead, Moody Bass, Capture</td><td>Moody Crunch</td></tr>
+<tr data-set="amp/model"><td>Model</td><td>Which amp. <em>Capture…</em> asks for a file.</td><td>Moody Clean, Moody Crunch, Moody Lead, Moody Bass, Capture</td><td>Moody Crunch</td></tr>
 <tr data-set="amp/gain"><td>Gain</td><td>How hard it is driven.</td><td>0 to 100 %</td><td>55 %</td></tr>
 <tr data-set="amp/bass"><td>Bass</td><td>The amp’s bass knob.</td><td>0 to 100 %</td><td>50 %</td></tr>
 <tr data-set="amp/mid"><td>Mid</td><td>Its mid knob.</td><td>0 to 100 %</td><td>60 %</td></tr>
@@ -918,8 +922,8 @@
 <table class="values">
 <thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
 <tbody>
-<tr data-set="cab/response_a"><td>Response A</td><td>The first cab. <em>File</em> is the one you gave it.</td><td>1×12 open, 2×12 open, 4×12 closed, 2×10 tweed, File</td><td>2×12 open</td></tr>
-<tr data-set="cab/response_b"><td>Response B</td><td>The second.</td><td>1×12 open, 2×12 open, 4×12 closed, 2×10 tweed, File</td><td>4×12 closed</td></tr>
+<tr data-set="cab/response_a"><td>Cab A</td><td>The first cab. <em>File…</em> asks for one of your own.</td><td>1×12 open, 2×12 open, 4×12 closed, 2×10 tweed, File</td><td>2×12 open</td></tr>
+<tr data-set="cab/response_b"><td>Cab B</td><td>The second.</td><td>1×12 open, 2×12 open, 4×12 closed, 2×10 tweed, File</td><td>4×12 closed</td></tr>
 <tr data-set="cab/blend"><td>Blend</td><td>From only A to only B.</td><td>0 to 100 %</td><td>30 %</td></tr>
 <tr data-set="cab/low_cut"><td>Low cut</td><td>Takes out the boom.</td><td>20 Hz (off) to 500 Hz</td><td>80 Hz</td></tr>
 <tr data-set="cab/high_cut"><td>High cut</td><td>Takes out the fizz.</td><td>2 kHz to 20 kHz (off)</td><td>7 kHz</td></tr>
@@ -932,7 +936,7 @@
 
 <section class="fx" id="wah">
 <h3>Wah</h3>
-<img src="../img/fx/wah.png" alt="The Wah’s window in Moody" width="220" height="344" loading="lazy">
+<img src="../img/fx/wah.png" alt="The Wah’s window in Moody" width="220" height="288" loading="lazy">
 <div>
 <p>A peak that sweeps through the mids. <em>Pedal</em> puts it where the row says, to automate or tie to a foot pedal on a <a href="#board">Pedal board</a>; <em>Auto</em> opens it with how hard you pick; <em>Note</em> sweeps it on the beat.</p>
 <div class="hear" data-ab>
@@ -951,7 +955,7 @@
 <tr data-set="wah/peak"><td>Peak</td><td>How sharp the peak is.</td><td>1 to 15</td><td>8</td></tr>
 <tr data-set="wah/sense"><td>Sense</td><td>How much your picking opens it, in Auto.</td><td>0 to 100 %</td><td>50 %</td></tr>
 <tr data-set="wah/speed"><td>Speed</td><td>How quickly it follows your picking, in Auto.</td><td>5 ms to 1 s</td><td>120 ms</td></tr>
-<tr data-set="wah/note"><td>Note</td><td>How long a sweep takes, in Note.</td><td>Off, 1/32 to 1/1</td><td>1/4</td></tr>
+<tr data-set="wah/note"><td>Sweep</td><td>How long a sweep takes, in Note.</td><td>Off, 1/32 to 1/1</td><td>1/4</td></tr>
 <tr data-set="wah/mix"><td>Mix</td><td>How much of the effect against the sound as it came in.</td><td>0 to 100 %</td><td>100 %</td></tr>
 </tbody>
 </table>
@@ -963,7 +967,7 @@
 <h3>Octaver</h3>
 <img src="../img/fx/octaver.png" alt="The Octaver’s window in Moody" width="220" height="288" loading="lazy">
 <div>
-<p>Adds the note one and two octaves down and one up. <em>Analog</em> follows single notes and is as quick as you are; <em>Poly</em> takes chords.</p>
+<p>Adds the note one and two octaves down and one up. <em>One note</em> follows single notes and is as quick as you are; <em>Chords</em> takes chords.</p>
 <div class="hear" data-ab>
 <audio controls preload="none" src="../audio/riff.mp3" title="Without"></audio>
 <audio controls preload="none" src="../audio/octaver.mp3" title="With"></audio>
@@ -979,7 +983,7 @@
 <tr data-set="octaver/dry"><td>Dry</td><td>The sound as it came in.</td><td>0 to 100 %</td><td>100 %</td></tr>
 <tr data-set="octaver/up_1"><td>Up 1</td><td>One octave up.</td><td>0 to 100 %</td><td>0 %</td></tr>
 <tr data-set="octaver/tone"><td>Tone</td><td>How bright the low octaves are.</td><td>200 Hz to 5 kHz</td><td>1.5 kHz</td></tr>
-<tr data-set="octaver/mode"><td>Mode</td><td>Single notes, or chords.</td><td>Analog, Poly</td><td>Analog</td></tr>
+<tr data-set="octaver/mode"><td>Plays</td><td>Single notes, or chords.</td><td>One note, Chords</td><td>One note</td></tr>
 </tbody>
 </table>
 </details>
@@ -1054,7 +1058,7 @@
 
 <section class="fx" id="utility">
 <h3>Utility</h3>
-<img src="../img/fx/utility.png" alt="The Utility’s window in Moody" width="196" height="174" loading="lazy">
+<img src="../img/fx/utility.png" alt="The Utility’s window in Moody" width="196" height="146" loading="lazy">
 <div>
 <p>Gain, width, mono, and polarity per side. For a track that is too quiet for its compressor, or a pair of microphones that work against each other.</p>
 <details>
@@ -1093,7 +1097,7 @@
 
 <section class="fx" id="analyser">
 <h3>Analyser</h3>
-<img src="../img/fx/analyser.png" alt="The Analyser’s window in Moody" width="360" height="400" loading="lazy">
+<img src="../img/fx/analyser.png" alt="The Analyser’s window in Moody" width="360" height="420" loading="lazy">
 <div>
 <p>The spectrum of what plays. The sound passes untouched. Click the picture to let go of the peaks it holds.</p>
 <details>
@@ -1112,7 +1116,7 @@
 
 <section class="fx" id="loudness">
 <h3>Loudness</h3>
-<img src="../img/fx/loudness.png" alt="The Loudness’s window in Moody" width="236" height="420" loading="lazy">
+<img src="../img/fx/loudness.png" alt="The Loudness’s window in Moody" width="236" height="440" loading="lazy">
 <div>
 <p>Measures loudness as streaming services do (LUFS), with the range and the true peak. Put it last on the master and play the whole song: it starts again each time you start playing or move the playhead. It has nothing to set.</p>
 </div>

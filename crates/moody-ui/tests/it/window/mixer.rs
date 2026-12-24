@@ -536,7 +536,7 @@ fn a_parameter_drag_changes_the_stored_value_and_one_undo_restores_it() {
     assert_eq!(rig.app.open_fx(), Some(a));
     let params = rig.mixer().params.expect("the parameters are open");
     let names: Vec<&str> = params.rows.iter().map(|(name, _)| *name).collect();
-    assert_eq!(names, ["gain", "width", "mono", "phase_left", "phase_right"]);
+    assert_eq!(names, ["gain", "width", "mono", "phase_left"]);
     let texts = rig.texts_in(params.rect);
     for want in ["Utility", "Gain", "0.0 dB", "Width", "100 %", "Mono", "Off"] {
         assert!(texts.contains(&want.to_string()), "{want} is not shown: {texts:?}");
@@ -1098,7 +1098,7 @@ fn a_built_ins_window_is_open_where_it_was_when_the_project_opens_again() {
 #[test]
 fn the_wheel_scrolls_a_built_in_windows_rows_and_not_only_its_bar() {
     let mut rig = Rig::new("mixer-window-scroll");
-    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "compressor" }));
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "sampler" }));
     rig.open_mixer();
     rig.click(rig.strip(0).fx[0].1.center(), NONE);
     rig.click(rig.mixer().params.unwrap().to_window.unwrap().center(), NONE);
@@ -1106,9 +1106,10 @@ fn the_wheel_scrolls_a_built_in_windows_rows_and_not_only_its_bar() {
     let window = rig.app.fx_window(fx).unwrap();
     let params = &window.params;
     assert!(params.list_h > params.list.height(), "more rows than fit: {} in {}", params.list_h, params.list.height());
+    let name = params.rows[1].0;
     let top =
         |rig: &Rig, name: &str| rig.app.fx_window(fx).unwrap().params.rows.iter().find(|(n, _)| *n == name).map(|(_, r)| r.top());
-    let at = top(&rig, "release").unwrap();
+    let at = top(&rig, name).unwrap();
     let wheel = Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
         delta: vec2(0.0, -20.0),
@@ -1119,5 +1120,5 @@ fn the_wheel_scrolls_a_built_in_windows_rows_and_not_only_its_bar() {
     rig.move_to(params.list.center(), NONE);
     rig.frame(vec![wheel], NONE);
     rig.frame(vec![], NONE);
-    assert_eq!(top(&rig, "release").map(|t| at - t), Some(20.0), "the rows moved with the wheel");
+    assert_eq!(top(&rig, name).map(|t| at - t), Some(20.0), "the rows moved with the wheel");
 }

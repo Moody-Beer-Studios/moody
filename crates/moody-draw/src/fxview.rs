@@ -9,12 +9,14 @@
 mod amp;
 mod drives;
 pub mod eqface;
+pub mod grips;
 mod instruments;
 mod modulation;
 pub mod pair;
 pub mod panel;
 pub mod piano;
 mod pitch;
+pub mod rows;
 pub mod window;
 
 pub use amp::{draw_amp, draw_cab};
@@ -299,14 +301,10 @@ fn reduction_text(reduction: f32) -> String {
 /// The compressor: its static curve with the detector's level as a dot on it, and the
 /// gain reduction as a bar.
 pub fn draw_compressor(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
-    let side = (view.height() - 16.0).min(view.width() - 60.0);
-    let square = Rect::from_min_size(view.min + vec2(2.0, 2.0), vec2(side, side));
+    let square = grips::curve_square(view);
     painter.rect_filled(square, 3.0, t.bg);
-    let low = -60.0;
-    let to = |db: f64| ((db - low) / -low).clamp(0.0, 1.0) as f32;
-    let at = |input: f64, output: f64| {
-        pos2(square.left() + square.width() * to(input), square.bottom() - square.height() * to(output))
-    };
+    let low = grips::CURVE_LOW;
+    let at = |input: f64, output: f64| grips::curve_at(square, input, output);
     for db in [-48.0, -36.0, -24.0, -12.0] {
         let p = at(db, db);
         let faint = Stroke::new(1.0, t.line.gamma_multiply(0.5));
@@ -331,7 +329,11 @@ pub fn draw_compressor(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(
     let (reduction, input) = readout.map_or((0.0, -200.0), |r| (r.get(compressor::REDUCTION), r.get(compressor::INPUT)));
     if input > low as f32 {
         let x = input as f64;
-        painter.circle_filled(at(x, compressor::curve(x, threshold, ratio, knee)), 3.5, t.accent);
+        painter.circle_filled(at(x, compressor::curve(x, threshold, ratio, knee)), 3.0, t.text);
+    }
+    // The threshold and the ratio, to drag.
+    for dot in grips::curve_dots(square, value) {
+        painter.circle_filled(dot, grips::DOT, t.accent);
     }
     let meter = Rect::from_min_max(pos2(square.right() + 14.0, square.top()), pos2(square.right() + 24.0, square.bottom()));
     reduction_bar(painter, t, meter, reduction, 24.0, true);
@@ -776,10 +778,9 @@ fn small(painter: &Painter, t: &Theme, at: Pos2, align: Align2, text: impl ToStr
 /// The gate: the last 3 s of what its key heard, its threshold and where it closes, and its
 /// gain over them, with a band along the foot while it was open.
 pub fn draw_gate(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -> f64, readout: Option<&Readout>) {
-    let area = Rect::from_min_max(view.min + vec2(2.0, 2.0), view.max - vec2(2.0, 13.0));
+    let (area, plot) = grips::gate_plot(view);
     painter.rect_filled(area, 3.0, t.bg);
-    let plot = Rect::from_min_max(area.min + vec2(0.0, 4.0), area.max - vec2(0.0, 9.0));
-    let y = |db: f32| plot.bottom() - plot.height() * ((db + 80.0) / 80.0).clamp(0.0, 1.0);
+    let y = |db: f32| grips::gate_y(plot, db);
     let (threshold, hysteresis, range) =
         (value(gate::THRESHOLD) as f32, value(gate::HYSTERESIS) as f32, value(gate::RANGE) as f32);
     // The pairs of the last 3 s that have been measured, oldest first.
@@ -804,6 +805,7 @@ pub fn draw_gate(painter: &Painter, t: &Theme, view: Rect, value: &dyn Fn(u32) -
     clip.add(Shape::line(levels, Stroke::new(1.0, t.faint)));
     let ty = y(threshold);
     clip.line_segment([pos2(plot.left(), ty), pos2(plot.right(), ty)], Stroke::new(1.0, t.accent));
+    clip.circle_filled(pos2(plot.right() - 9.0, ty), grips::DOT, t.accent);
     if hysteresis > 0.05 {
         let cy = y(threshold - hysteresis);
         let dashes = Shape::dashed_line(

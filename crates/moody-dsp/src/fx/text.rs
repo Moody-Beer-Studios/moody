@@ -68,6 +68,8 @@ pub(super) fn text(builtin: &str, desc: &ParamDesc, value: f64) -> String {
         Unit::Db => format!("{} dB", db_text(value)),
         Unit::Percent => format!("{value:.0} %").replace('-', "−"),
         Unit::Toggle => if value >= 0.5 { "On" } else { "Off" }.into(),
+        // Grains, not a pitch.
+        Unit::Hz if builtin == "cloud" && short == "density" => format!("{value:.0} /s"),
         Unit::Hz => hz_text(value),
         Unit::Ms if value >= 1000.0 => format!("{:.2} s", value / 1000.0),
         Unit::Ms if value < 10.0 => format!("{value:.1} ms"),
@@ -170,7 +172,7 @@ pub(super) fn parse(desc: &ParamDesc, text: &str) -> Option<f64> {
     let scale = match (desc.unit, unit) {
         (_, "") => 1.0,
         (Unit::Hz, "k" | "khz") => 1000.0,
-        (Unit::Hz, "hz") => 1.0,
+        (Unit::Hz, "hz" | "/s") => 1.0,
         (Unit::Ms, "s") => 1000.0,
         (Unit::Ms, "ms") => 1.0,
         (Unit::Seconds, "s") => 1.0,

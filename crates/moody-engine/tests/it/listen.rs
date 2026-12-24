@@ -1370,12 +1370,14 @@ fn the_drives_on_a_strummed_guitar_lift_it_without_reaching_full_scale() {
     // its peaks stay well under full scale at the default level.
     let dry = strums(4.0);
     let level = rms_db(&dry);
-    let cases: [(&str, &[(&str, f64)]); 6] = [
+    let cases: [(&str, &[(&str, f64)]); 8] = [
         ("overdrive", &[]),
         ("overdrive-clean", &[("drive", 25.0), ("clean", 50.0)]),
         ("distortion", &[]),
         ("distortion-opamp", &[("clip", 2.0)]),
+        ("distortion-clean", &[("clean", 50.0)]),
         ("fuzz", &[]),
+        ("fuzz-clean", &[("clean", 50.0)]),
         ("fuzz-octave-starved", &[("octave", 1.0), ("bias", 40.0)]),
     ];
     for (name, params) in cases {

@@ -301,6 +301,8 @@ pub struct ParamsLayout {
     pub rect: Rect,
     /// A built-in's picture of itself, above its rows.
     pub view: Option<Rect>,
+    /// Freeze or Hold, under the picture: the value it switches.
+    pub big: Option<(&'static str, Rect)>,
     /// A built-in's: a row per parameter in sight, by the name it is stored under, within
     /// `list`, with the headings of its groups.
     pub rows: Vec<(&'static str, Rect)>,
@@ -354,6 +356,11 @@ impl ParamsLayout {
 
     pub(crate) fn pair_of(&self, descs: &[ParamDesc], name: &str) -> Option<Pair> {
         self.pairs().then(|| Pair::of(descs, name)).flatten()
+    }
+
+    /// The switches in the row of `desc` of `builtin`. A pedal board has a row for each value.
+    pub(crate) fn switches_of(&self, builtin: &str, desc: &ParamDesc) -> Option<fxview::rows::Switches> {
+        self.pairs().then(|| fxview::rows::switches(builtin, desc)).flatten()
     }
 
     /// The field `desc` is typed in, in its row or in the row it shares.
@@ -499,6 +506,14 @@ pub(crate) enum MixPress {
         orig: f64,
         span: f32,
         on_value: bool,
+    },
+    /// A value dragged in the built-in's picture in `view`.
+    Grip {
+        fx: FxId,
+        desc: ParamDesc,
+        view: Rect,
+        at: Pos2,
+        orig: f64,
     },
     /// A bar with two ends: the end dragged, or both, and where they stood.
     Cuts {
@@ -999,6 +1014,24 @@ impl App {
             return Some((node, params.node));
         }
         Some((slot, 0))
+    }
+
+    /// Asks for the file that `param` of `fx`, of a node where it is a pedal board, plays.
+    /// Whether it has one already.
+    pub(crate) fn ask_fx_file(&mut self, fx: FxId, param: &str) -> bool {
+        let Some((_, slot)) = self.find_fx(fx) else { return false };
+        let node = match moody_core::board::is_board(&slot) {
+            true => match moody_model::board::Board::parse_key(param) {
+                moody_model::board::ValueKey::Node(id, _) => id,
+                moody_model::board::ValueKey::Own(_) => return false,
+            },
+            false => 0,
+        };
+        let own = if node == 0 { Some(slot) } else { slot.board().node(node).map(|n| slot.node_slot(n)) };
+        let Some(own) = own else { return false };
+        let amp = builtin_name(&own) == Some("amp");
+        self.choose_fx_file(fx, node, if amp { crate::gestures::mixer::AMP } else { crate::gestures::mixer::CAB });
+        own.file.is_some()
     }
 
     /// Opens the system's chooser for the file the convolution, cab or amp `fx` (its node

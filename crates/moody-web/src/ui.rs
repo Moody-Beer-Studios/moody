@@ -6,10 +6,10 @@
 
 use egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 use moody_draw::fxview::pair::{self, End, Pair};
-use moody_draw::fxview::{self, eqface, panel, window};
+use moody_draw::fxview::{self, eqface, grips, panel, rows, window};
 use moody_draw::kit::{State, pick, span};
 use moody_draw::theme::Theme;
-use moody_dsp::fx::{Builtin, Readout, Unit, analyser, eq, tuner};
+use moody_dsp::fx::{Builtin, ParamDesc, Readout, Unit, analyser, eq, tuner};
 use moody_dsp::spectrum::Spectrum;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -80,6 +80,10 @@ struct Ui {
     rows: Vec<(&'static str, Rect)>,
     list: Rect,
     total: f32,
+    /// The value dragged in the picture, from where, and what it was.
+    grip: Option<(ParamDesc, Pos2, f64)>,
+    /// Freeze or Hold, under the picture.
+    big: Option<(&'static str, Rect)>,
     /// Values moved since the page last asked: id and value, in pairs.
     changes: Vec<f64>,
     /// The frame's meshes and textures, for the page.
@@ -156,6 +160,8 @@ pub extern "C" fn ui_init(n: u32, width: f32, height: f32, scale: f32, light: bo
             rows: Vec::new(),
             list: Rect::NOTHING,
             total: 0.0,
+            big: None,
+            grip: None,
             changes: Vec::new(),
             meshes: Vec::new(),
             textures: Vec::new(),
@@ -350,6 +356,10 @@ impl Ui {
         self.values.get(&id).copied().unwrap_or_else(default)
     }
 
+    fn named(&self, name: &str) -> f64 {
+        self.builtin.param(name).map_or(0.0, |d| self.value(d.id))
+    }
+
     fn bands(&self) -> [eq::BandSettings; eq::BANDS] {
         eq::settings(|id| self.value(id))
     }
@@ -517,6 +527,22 @@ impl Ui {
         {
             return;
         }
+        if p.primary_pressed()
+            && let (Some(at), Some(view)) = (p.interact_pos(), self.view)
+            && let Some(id) = grips::grip_at(self.builtin.name, view, &|id| self.value(id), at)
+            && let Some(desc) = self.builtin.params.iter().find(|d| d.id == id)
+        {
+            if p.button_double_clicked(PointerButton::Primary) {
+                self.set(desc.name, desc.default);
+            } else {
+                self.grip = Some((*desc, at, self.value(id)));
+            }
+        }
+        if let (Some((desc, from, was)), Some(at), Some(view)) = (self.grip, p.interact_pos(), self.view) {
+            let fine = if input.modifiers.shift { FINER as f32 } else { 1.0 };
+            let to = grips::dragged(self.builtin.name, view, &desc, was, (at - from) * fine, &|id| self.value(id));
+            self.set(desc.name, if at == from { was } else { to });
+        }
         if let (Some((from, band)), Some(at), Some(view)) = (self.band_held, p.interact_pos(), self.view)
             && at != from
         {
@@ -536,6 +562,8 @@ impl Ui {
                 self.works_changed = true;
             } else if close.contains(at) {
                 self.closed = true;
+            } else if let Some((name, _)) = self.big.filter(|(_, r)| r.contains(at)) {
+                self.set(name, if self.named(name) >= 0.5 { 0.0 } else { 1.0 });
             }
         }
         if p.primary_pressed()
@@ -544,7 +572,13 @@ impl Ui {
             && let Some(desc) = self.builtin.param(name)
         {
             let value = self.values.get(&desc.id).copied().unwrap_or(desc.default);
-            if let Some(pair) = Pair::of(self.builtin.params, name) {
+            let switches = rows::switches(self.builtin.name, desc);
+            let on = switches.and_then(|s| s.rects(row).iter().position(|r| r.contains(at)));
+            if let Some(n) = on {
+                let set = rows::pressed(self.builtin.name, name, n, &|name| self.named(name));
+                set.iter().for_each(|(name, value)| self.set(name, *value));
+            } else if switches.is_some_and(|s| !s.beside) {
+            } else if let Some(pair) = Pair::of(self.builtin.params, name) {
                 self.press_pair(pair, row, at, input);
             } else if let Unit::Choice(names) = desc.unit {
                 match pick::sides(row, desc.title, names) {
@@ -586,6 +620,7 @@ impl Ui {
         }
         if p.primary_released() {
             self.end_held = None;
+            self.grip = None;
             self.held = None;
             self.band_held = None;
         }
@@ -661,7 +696,7 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
                 value: &value,
                 readout: u.readout.as_deref(),
                 over,
-                held: u.held.map(|(n, ..)| n).or(u.end_held.map(|(pair, ..)| pair.lead())),
+                held: u.held.map(|(n, ..)| n).or(u.grip.map(|(d, ..)| d.name)).or(u.end_held.map(|(pair, ..)| pair.lead())),
                 end: u.end_held.map(|(_, end, ..)| end),
                 hover: u.pointer.filter(|_| u.open.is_none()),
                 open: u.open.map(|o| o.name),
@@ -684,6 +719,7 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
             u.rows = drawn.placed.rows;
             u.list = drawn.list;
             u.total = drawn.placed.total;
+            u.big = drawn.big;
             (u.face, u.view) = (drawn.eq, drawn.view);
             if let Some(open) = u.open {
                 let on = u.pointer.and_then(|p| u.listed(&open, |_, list| list.at(p)));
@@ -832,22 +868,22 @@ mod tests {
 
     #[test]
     fn a_choice_is_picked_from_its_list_and_heard_while_the_pointer_is_on_a_line() {
-        let tape = crate::effects().position(|b| b.name == "tape").unwrap() as u32;
-        assert!(ui_init(tape, 300.0, 600.0, 1.0, false));
+        let delay = crate::effects().position(|b| b.name == "pitch_delay").unwrap() as u32;
+        assert!(ui_init(delay, 300.0, 600.0, 1.0, false));
         ui_frame(0.0);
-        let (mut time, was, heads) = (0.0, value("heads"), row("heads").center());
-        click(heads, &mut time);
+        let (mut time, was, pitch) = (0.0, value("pitch"), row("pitch").center());
+        click(pitch, &mut time);
         let to = line(0);
         ui_pointer_move(to.x, to.y);
         ui_frame(time + 0.1);
-        assert_eq!(value("heads"), 0.0, "heard");
-        click(heads, &mut time);
+        assert_eq!(value("pitch"), 0.0, "heard");
+        click(pitch, &mut time);
         assert!(with(|u| u.open.is_none()).unwrap(), "its row again closes it");
-        assert_eq!(value("heads"), was, "and gives back what was there");
-        click(heads, &mut time);
+        assert_eq!(value("pitch"), was, "and gives back what was there");
+        click(pitch, &mut time);
         click(line(2), &mut time);
         assert!(with(|u| u.open.is_none()).unwrap());
-        assert_eq!(value("heads"), 2.0);
+        assert_eq!(value("pitch"), 2.0);
     }
 
     #[test]
