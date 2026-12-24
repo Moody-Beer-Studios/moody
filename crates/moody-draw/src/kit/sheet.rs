@@ -15,9 +15,9 @@ use crate::meter::MeterReading;
 use crate::theme::Theme;
 use egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
-/// The sheet's size in points: two columns, since a texture is no taller than 8192 pixels and
-/// the first is full.
-pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 4096.0);
+/// The sheet's size in points: two columns, since a texture is no taller than 8192 pixels. No
+/// taller than its rows need, or a slow software renderer (Windows on CI) times out on it.
+pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2430.0);
 const COLUMN: f32 = 1060.0;
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
@@ -53,6 +53,11 @@ impl Rows<'_> {
         at
     }
 
+    /// The rows after this stand in the second column.
+    fn second_column(&mut self) {
+        (self.x, self.y) = (COLUMN, 20.0);
+    }
+
     /// A small caption centred under `rect`.
     fn caption(&self, rect: Rect, text: &str) {
         let at = pos2(rect.center().x, rect.bottom() + 4.0);
@@ -64,11 +69,10 @@ fn reading(left: f32, right: f32, clip: bool, channels: usize) -> MeterReading {
     MeterReading { db: [left, right], hold: [left + 3.0, right + 2.0], clip, input: false, channels }
 }
 
-/// The second column.
-fn second(rows: &mut Rows) {
+/// A MIDI controller's controls: free, tied, waiting for the real one, laid out, down.
+fn controller(rows: &mut Rows) {
     let (p, t) = (rows.painter, rows.t);
     let small = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(w, h));
-    // A MIDI controller's controls: free, tied, waiting for the real one, laid out, down.
     let at = rows.row("control: dial, groove, pad, key", "kit/control.rs", 186.0);
     p.rect_filled(Rect::from_min_size(at - vec2(10.0, 6.0), vec2(770.0, 184.0)), 0.0, t.panel);
     let [r, g, b] = t.tracks[1];
@@ -825,12 +829,13 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
 
     // The status line: a message cut to its room, a piece that comes and goes, standing
     // pieces, one under the pointer.
+    rows.second_column();
     let at = rows.row("status::message, piece", "kit/status.rs", 30.0);
     let said = [
         ("no audio input — waiting for it".to_string(), t.armed),
         ("Pan Guitar Left: L100, and a message long enough to be cut".to_string(), t.text),
     ];
-    let line = Rect::from_min_size(pos2(at.x, at.y), vec2(COLUMN - 16.0 - at.x, status::PIECE_H));
+    let line = Rect::from_min_size(pos2(at.x, at.y), vec2(rows.x + COLUMN - 16.0 - at.x, status::PIECE_H));
     let pieces: [(Vec<Part>, State, &str); 5] = [
         (vec![Part::Lit(Icon::Update)], State::Rest, "lit"),
         (vec![Part::Words { text: "1 dropout".into(), max: f32::INFINITY, ink: Some(t.armed) }], State::Rest, "comes and goes"),
@@ -1157,5 +1162,5 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         let r = small(at.x + 180.0 + n as f32 * 150.0, at.y + 46.0, button::words_width(p, text), 16.0);
         button::words(p, &t, r, text, state);
     }
-    second(&mut Rows { painter: p, t: &t, x: COLUMN, y: 20.0 });
+    controller(&mut rows);
 }
