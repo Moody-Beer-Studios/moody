@@ -67,6 +67,7 @@ Revisit only if the M0 spikes fail.
 | `moody-script` | Lua runtime bound to the action registry | core |
 | `moody-draw` | What the window draws with no system behind it: the kit of components, the theme, the built-ins' pictures and panel (`fxview::panel`). Reads no file and starts no thread, so it builds for the web too (`wasm32-unknown-unknown`) | dsp, model |
 | `moody-web` | A built-in's panel and sound on a web page: moody-draw's panel drawn by the page with WebGL, the effect in an AudioWorklet, through a plain C ABI (`tools/web.sh`, the page in `crates/moody-web/page`) | draw, dsp |
+| `moody-piano-web` | The Piano alone in an AudioWorklet, for the page `site/last-orders`, whose recording its example `last_orders` renders (`tools/last-orders.sh`) | dsp |
 | `moody-ui` | Windows, timeline, mixer, editors, palette; reading themes from disk | core, draw |
 | `moody` | The binary: `moody` (GUI), `moody render`, `moody run`, `moody mcp` | all |
 

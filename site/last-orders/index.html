@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en-GB" data-piano="../live/piano.wasm">
+<head>
+<meta charset="utf-8">
+<title>Last orders: a piano to play, by Moody</title>
+<meta name="description" content="A grand piano in a dark, smoky room, modelled down to its action. It plays a slow jazz piece by itself, or you play it, with the mouse, the keyboard or MIDI. The sound is Moody’s Piano.">
+<meta property="og:title" content="Last orders">
+<meta property="og:description" content="A grand piano in a dark, smoky room. Let it play, or play it yourself.">
+<meta property="og:image" content="https://moody-beer-studios.github.io/img/last-orders.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../img/moon.svg">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* The three faces are under the SIL Open Font License 1.1 (fonts/OFL.txt). */
+@font-face{font-family:'Playfair Display';font-style:normal;font-weight:500;font-display:swap;src:url("fonts/playfair-display-latin-500-normal.woff2") format('woff2')}
+@font-face{font-family:'Playfair Display';font-style:italic;font-weight:500;font-display:swap;src:url("fonts/playfair-display-latin-500-italic.woff2") format('woff2')}
+@font-face{font-family:'Playfair Display';font-style:normal;font-weight:700;font-display:swap;src:url("fonts/playfair-display-latin-700-normal.woff2") format('woff2')}
+@font-face{font-family:'Barlow';font-style:normal;font-weight:500;font-display:swap;src:url("fonts/barlow-latin-500-normal.woff2") format('woff2')}
+@font-face{font-family:'Nothing You Could Do';font-style:normal;font-weight:400;font-display:swap;src:url("fonts/nothing-you-could-do-latin-400-normal.woff2") format('woff2')}
+:root{color-scheme:dark;--ink:#e6dcc6;--dim:#a39a86;--line:rgba(230,220,198,.2)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#050706;color:var(--ink);font:500 15px/1.4 Barlow,"Helvetica Neue",Arial,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:0}
+button{font:inherit;color:var(--dim);background:none;border:0;padding:0 10px;height:44px;cursor:pointer;white-space:nowrap}
+button:hover{color:var(--ink)}
+button[aria-pressed=true]{color:var(--ink);text-decoration:underline;text-decoration-color:#c5853f;text-decoration-thickness:2px;text-underline-offset:6px}
+:focus-visible{outline:2px solid #c5853f;outline-offset:-4px;border-radius:4px}
+#foot{position:fixed;inset:auto 0 0;padding:56px 14px 8px;background:linear-gradient(transparent,rgba(3,5,4,.82) 60%);display:grid;gap:0;transition:opacity .8s}
+.row{display:flex;align-items:center;gap:2px;overflow-x:auto;scrollbar-width:none}
+.row::-webkit-scrollbar{display:none}
+.row>*{flex:none}
+#play{color:#0c0d0a;background:#d9b06c;border-radius:22px;padding:0 20px;margin-right:12px;min-width:82px;height:40px}
+#play:hover{background:#eac583}
+#title{font:italic 500 19px/1 "Playfair Display",Georgia,serif;margin-right:12px}
+#seek{flex:1 1 120px;min-width:90px;margin-right:10px}
+input[type=range]{accent-color:#c5853f;height:44px;background:none}
+#lampL{display:flex;align-items:center;gap:8px;color:var(--dim);padding:0 10px}#lamp{width:92px}
+#note{position:fixed;top:16px;right:20px;font:italic 500 20px/1 "Playfair Display",Georgia,serif;color:var(--dim);font-variant-numeric:tabular-nums}
+#say{position:fixed;left:50%;bottom:132px;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));text-align:center;font-size:16px;text-shadow:0 1px 10px #000;opacity:0;transition:opacity .5s;pointer-events:none}
+#say.on{opacity:1}
+#hint{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:14px;padding:24px 24px 120px;pointer-events:none;transition:opacity 1s;text-shadow:0 2px 24px #000;background:radial-gradient(ellipse 60% 46% at 50% 44%,rgba(3,5,4,.74),transparent)}
+#hint h1{font:500 clamp(46px,9vw,92px)/1 "Playfair Display",Georgia,serif;margin:0;text-wrap:balance}
+#hint p{margin:0;max-width:44ch;font-size:16px;color:#cfc5ae}
+#start{pointer-events:auto;color:#0c0d0a;background:#d9b06c;border-radius:26px;height:52px;padding:0 30px;font-size:17px;text-shadow:none}
+#start:hover{background:#eac583;color:#0c0d0a}
+#hint .by{font-size:14px}#hint a{color:inherit;pointer-events:auto}#hint.gone a{pointer-events:none;visibility:hidden}
+#hint.gone{opacity:0}#hint.gone #start{pointer-events:none;visibility:hidden}
+#veil{position:fixed;inset:0;background:#050706;display:grid;place-content:center;gap:14px;text-align:center;transition:opacity 1.6s;font:italic 500 20px/1.3 "Playfair Display",Georgia,serif;color:var(--dim)}
+#veil.gone{opacity:0;pointer-events:none}
+#veil div{height:2px;width:220px;background:var(--line);margin:auto}#bar{display:block;height:2px;width:0;background:#c5853f}
+.idle #foot,.idle #note{opacity:0}.idle #foot *{pointer-events:none}.idle canvas{cursor:none!important}
+.keyhelp{color:var(--dim);font-size:13px;padding:0 10px;margin-left:auto}
+@media(max-width:1100px),(pointer:coarse){.keyhelp{display:none}}
+@media(pointer:coarse){.desk{display:none}}
+@media(max-width:600px){#title{display:none}#hint h1{font-size:52px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"./three/three.module.min.js","three/addons/":"./three/addons/"}}</script>
+</head>
+<body>
+<canvas id="c" tabindex="-1" aria-label="A grand piano in a dark room. Click its keys or pedals to play, drag elsewhere to look around."></canvas>
+<div id="note" aria-live="off"></div>
+<div id="hint"><h1>Last orders</h1><p>Let the piano play, or play it yourself: press the keys on the screen<span class="desk">, type on A to ’, or plug in a MIDI keyboard</span>.</p><button id="start">Play the piece</button><p class="by">The sound is <a href="../docs/instruments.html#piano">Moody’s Piano</a>.</p></div>
+<div id="say" role="status"></div>
+<div id="foot">
+  <div class="row"><button id="play" data-on="0">Play</button><span id="title">Last orders</span><input id="seek" type="range" min="0" max="195" step="0.1" value="0" aria-label="Place in the piece"><button id="ghost" aria-pressed="true">Ghost hands</button><button id="slow" aria-pressed="false">Slow motion</button><button id="midi" aria-pressed="false">MIDI</button><label id="lampL">Lamp <input id="lamp" type="range" min="0.35" max="2.4" step="0.01" value="1"></label></div>
+  <div class="row"><button id="film" aria-pressed="true">Film</button><span id="views" class="row"></span><span class="keyhelp">A–’ notes, Z X octave, C V touch, Shift pedal, Space plays</span></div>
+</div>
+<div id="veil"><span id="load">Unlocking the door</span><div><span id="bar"></span></div></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -5,8 +5,8 @@
 #
 #   tools/web.sh            build
 #   tools/web.sh --serve    build, then serve it at http://localhost:8001/#plate
-#   tools/web.sh --site     build, and put what the docs' live windows load in site/live
-#                           (site/docs/try.js; not committed: tools/publish-site.sh runs this)
+#   tools/web.sh --site     build, and put what the docs' live windows load (site/docs/try.js) and
+#                           the Piano of site/last-orders in site/live (not committed: tools/publish-site.sh runs this)
 #
 # Needs the wasm32-unknown-unknown target (rustup target add wasm32-unknown-unknown).
 set -euo pipefail
@@ -24,7 +24,15 @@ cargo build --release -p moody-web --target wasm32-unknown-unknown \
     --config profile.release.codegen-units=1 --config 'profile.release.panic="abort"' \
     --config 'profile.release.strip=true'
 
+# The Piano alone, for site/last-orders: fast rather than small, a chord with the pedal down is a good
+# part of a core.
+cargo build --release -p moody-piano-web --lib --target wasm32-unknown-unknown \
+    --config 'target.wasm32-unknown-unknown.rustflags=["-C", "target-feature=+simd128"]' \
+    --config profile.release.lto=true --config profile.release.codegen-units=1 \
+    --config 'profile.release.panic="abort"' --config 'profile.release.strip=true'
+
 mkdir -p "$out"
+cp "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/moody_piano_web.wasm" "$out/piano.wasm"
 cp "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/moody_web.wasm" "$out/moody.wasm"
 cp crates/moody-web/page/* "$out/"
 # The docs' dry clips (tools/site.sh makes them), to play through the effect.
@@ -36,8 +44,8 @@ echo "$out/moody.wasm: $((size / 1024)) KB, $((gz / 1024)) KB gzipped"
 
 if [[ "${1:-}" == --site ]]; then
     mkdir -p site/live
-    cp "$out/moody.wasm" crates/moody-web/page/moody.js crates/moody-web/page/worklet.js site/live/
-    echo "site/live: the docs' live windows"
+    cp "$out/moody.wasm" "$out/piano.wasm" crates/moody-web/page/moody.js crates/moody-web/page/worklet.js site/live/
+    echo "site/live: the docs' live windows, and the Piano of site/last-orders"
 fi
 if [[ "${1:-}" == --serve ]]; then
     exec python3 -m http.server -d "$out" 8001
