@@ -52,6 +52,55 @@ pub fn agent_tools() -> Vec<Tool> {
             "says": { "type": "string", "description": "What was done, in a short line: \"Bass to -8 dB\"" }
         }, "required": ["action", "says"] }),
     ));
+    tools.push(tool(
+        "job",
+        "Starts a job: another agent works on a copy of the song while they play on, and what it made is heard before it is \
+         kept. For work that needs judgement or many edits. Several run side by side: give them places that do not \
+         overlap. It knows only what you tell it here.",
+        json!({ "type": "object", "properties": {
+            "name": { "type": "string", "description": "What it is, in a few words: \"Tighten the drums\"" },
+            "task": { "type": "string", "description": "What to do, whole: on which tracks and bars, what to leave alone, \
+                how many ideas are wanted" },
+            "track": { "type": "string", "description": "The track it is mostly about, by its name or id" },
+            "from_bar": { "type": "integer", "description": "The first bar it is about, counted from 1" },
+            "to_bar": { "type": "integer", "description": "The last bar it is about" }
+        }, "required": ["name", "task"] }),
+    ));
+    tools.push(tool(
+        "tell_job",
+        "Tells a job something more: a job at work takes it along, one that waits to be heard goes on from what it made. \
+         For \"a bit softer\" about its result, and the like.",
+        json!({ "type": "object", "properties": {
+            "job": { "type": "integer", "description": "The job's number" },
+            "text": { "type": "string", "description": "What to do about it" }
+        }, "required": ["job", "text"] }),
+    ));
+    tools
+}
+
+/// The tools of a job, which works on a copy of the song.
+pub fn job_tools() -> Vec<Tool> {
+    let mut tools = reading("What Moody can do, which `run` names", "the job is about");
+    tools.push(tool(
+        "run",
+        "Does one thing on your copy of the song: an action by its id with its arguments. An action on items or tracks \
+         works on those named here, else on those of the run before.",
+        json!({ "type": "object", "properties": {
+            "action": { "type": "string", "description": "An action's id, from `actions`" },
+            "args": { "type": "object", "description": "Its arguments, by name" },
+            "items": { "type": "array", "items": { "type": "string" }, "description": "The ids or names of the items it acts on" },
+            "tracks": { "type": "array", "items": { "type": "string" }, "description": "The names or ids of the tracks it acts on" },
+            "says": { "type": "string", "description": "What it does, in a short line" }
+        }, "required": ["action", "says"] }),
+    ));
+    tools.push(tool(
+        "version",
+        "Puts what you made so far aside as one version to choose from, and gives you the song as it was for the next. Only \
+         when several ideas are asked for: call it after each.",
+        json!({ "type": "object", "properties": {
+            "name": { "type": "string", "description": "This version in a few words: \"Toms, going down\"" }
+        }, "required": ["name"] }),
+    ));
     tools
 }
 
@@ -132,6 +181,8 @@ pub fn doing(session: &Session, call: &Call) -> String {
             says if says.is_empty() => "is at work…".into(),
             says => format!("{says}…"),
         },
+        "job" | "tell_job" => "is handing out the work…".into(),
+        "version" => "is making the next one…".into(),
         _ => "is thinking…".into(),
     }
 }
@@ -218,6 +269,55 @@ fn analyse(session: &Session, on: &Target, item: &str, track: &str, from: Option
     }
     Ran::Said(describe::on(session, on))
 }
+
+/// Runs a job's call on its copy of the song. `fit` fills in what the window's settings say
+/// of an action's arguments.
+pub fn run_on(copy: &mut Session, on: &Target, call: &Call, fit: impl FnOnce(&str, Value) -> Value) -> Ran {
+    if call.name != "run" {
+        return match call.name.as_str() {
+            "propose" => Ran::Failed("there is no tool \"propose\"".into()),
+            _ => run(copy, on, call),
+        };
+    }
+    let action = call.input["action"].as_str().unwrap_or_default().trim();
+    let Some(def) = proposable(copy).find(|a| a.id == action).copied() else {
+        return Ran::Failed(format!("\"{action}\" is not something a job can do: call actions to find one"));
+    };
+    let args = match &call.input["args"] {
+        Value::Null => json!({}),
+        args => args.clone(),
+    };
+    let named = |key: &str| call.input[key].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let mut items = std::collections::BTreeSet::new();
+    for name in named("items") {
+        match find_item(copy, name) {
+            Some(id) => _ = items.insert(id),
+            None => return Ran::Failed(format!("there is no item \"{name}\"")),
+        }
+    }
+    let tracks = match named("tracks").map(|t| find_track(copy, t)).collect::<Result<_, _>>() {
+        Ok(tracks) => tracks,
+        Err(why) => return Ran::Failed(why),
+    };
+    if !items.is_empty() || !std::collections::BTreeSet::is_empty(&tracks) {
+        copy.view_mut().selection = moody_core::Selection { items, tracks, ..Default::default() };
+    }
+    let before = copy.newest_step();
+    if let Err(why) = copy.run(def.id, fit(def.id, args)) {
+        return Ran::Failed(why.to_string());
+    }
+    if copy.newest_step() == before {
+        return Ran::Said("Done, but it changed nothing.".into());
+    }
+    let left: Vec<String> = copy.view().selection.items.iter().map(ItemId::to_string).collect();
+    Ran::Said(match left.is_empty() || left.len() > LEFT {
+        true => "Done.".into(),
+        false => format!("Done. Selected now, for the next run: the items {}.", left.join(", ")),
+    })
+}
+
+/// How many selected items `run_on` names.
+const LEFT: usize = 40;
 
 /// The actions a proposal can name: those that change the song as one undo step, and not
 /// the comments themselves.

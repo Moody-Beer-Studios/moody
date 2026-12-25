@@ -2768,7 +2768,15 @@ need nothing else running.) Two rules:
   connection *@Moody* uses. The model finds an action with `actions` and does it with `run`: an
   action of the session, or one of the window's (the transport, the view, saving). Nothing is sent
   and nothing runs while a take is recorded. The conversation is kept in `.moody/agent.json`, on
-  this computer. To come: bigger work as jobs on forks of the session, heard first; and speaking.
+  this computer.
+
+  **As built (step 2, 2026-12-25).** Bigger work is a *job*: the model hands it out with `job`, and
+  it is a request of its own that works on a copy of the song (`Session::begin_work`) while the
+  song goes on; four at once, one where the model is on this computer. What it made is what it
+  changed (`Work`), waiting: *Listen* (`job.listen`) gives the engine the song with it and once more
+  without it, the document untouched, *Keep it* (`job.keep`) puts it in as one undo step, *Drop it*
+  forgets it. Where the song was changed since in the same place it is not merged but done again.
+  To come: speaking.
 
 ## 17. Look
 

@@ -13,6 +13,7 @@ use crate::rig::*;
 
 mod about;
 pub mod agent;
+pub(crate) mod agent_jobs;
 mod arrangements;
 mod assistant;
 mod automation;

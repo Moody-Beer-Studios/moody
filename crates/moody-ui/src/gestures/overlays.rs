@@ -196,7 +196,7 @@ pub(crate) const COMMENTS_REST: Place = Place(L, "Comments window elsewhere");
 
 // The window to talk to Moody in (`agentwindow.rs`).
 const G: Zone = Zone::Agent;
-pub(crate) const AGENT_BUTTON: Place = Place(G, "Undo, Stop, an answer, or a sentence to try");
+pub(crate) const AGENT_BUTTON: Place = Place(G, "Undo, Stop, an answer, what a job made, or a sentence to try");
 pub(crate) const AGENT_FIELD: Place = Place(G, "The field");
 pub(crate) const AGENT_MESSAGES: Place = Place(G, "Anywhere over the conversation");
 pub(crate) const AGENT_REST: Place = Place(G, "Talk to Moody elsewhere");
@@ -664,7 +664,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[COMMENTS_LIST], Wheel, Keys::ANY, "Scrolls the rows, no further than the last."),
     nothing(&[COMMENTS_REST], Click, Keys::ANY, "the hint and the room round the rows take no press; in a window of its own, its title moves it and its cross closes it as any window's do"),
     // The window to talk to Moody in.
-    on(&[AGENT_BUTTON], Click, Keys::ANY, "Undo takes back what Moody did for that sentence, and only that. An answer to what it asks first does it or leaves it. Stop lets go of the answer on its way. Send agrees to the hosted connection for good, Not now sends nothing. A sentence to try is said. On the press.")
+    on(&[AGENT_BUTTON], Click, Keys::ANY, "Undo takes back what Moody did for that sentence, and only that. An answer to what it asks first does it or leaves it. Stop lets go of the answer on its way, or ends the job on its line. Listen plays the song with what a job made, and again without it; one of its versions is heard; Keep it puts it on the song as one undo step, Drop it forgets it. Send agrees to the hosted connection for good, Not now sends nothing. A sentence to try is said. On the press.")
         .cursor("PointingHand"),
     on(&[AGENT_FIELD], Click, Keys::ANY, "Gives the field the keys, as ⌘6 does: Enter says what is typed, Escape or a press outside the window gives the keys back to the song. On the press.")
         .cursor("Text"),

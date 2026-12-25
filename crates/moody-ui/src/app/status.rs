@@ -281,8 +281,11 @@ impl App {
             });
         }
         // Moody at work, or an answer nobody saw, while its window is closed.
+        let jobs = [(self.agent.at_work_jobs(), "at work"), (self.agent.to_hear(), "to hear")];
+        let jobs: Vec<String> = jobs.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
         let words = match (self.agent.waiting(), self.agent.unseen) {
             _ if self.out.agent_open() => None,
+            _ if !jobs.is_empty() => Some(format!("Moody: {}", jobs.join(" · "))),
             (true, _) => Some("Moody is at work".to_string()),
             (false, 0) => None,
             (false, 1) => Some("Moody answered".to_string()),

@@ -13,11 +13,13 @@ use std::sync::Arc;
 mod alone;
 mod batch;
 mod comments;
+mod draft;
 mod going;
 mod limit;
 mod sentence;
 mod settings;
 
+pub use draft::Work;
 pub use limit::HISTORY_BYTES;
 pub use sentence::StepIs;
 

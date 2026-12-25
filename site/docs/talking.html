@@ -31,7 +31,7 @@
 </nav>
 <main>
 <h1>Talking to Moody</h1>
-<p class="lead">Say what you want in your own words. Moody does it at once, and you can take it back.</p>
+<p class="lead">Say what you want in your own words. Small things happen at once. Bigger work goes on beside you, and you hear it before it is in your song.</p>
 <figure><img src="../img/talking.png" alt="The song with the conversation at its right: the vocal made louder and moved to the left, with Undo beside it, and a question about the bass with its answer" width="1320" height="900"><figcaption>Two things done in one sentence, and a question about the song.</figcaption></figure>
 <p>This needs a language model. Moody comes without one, and works as before if you never set one up.</p>
 
@@ -53,7 +53,22 @@
 <h2>Taking it back</h2>
 <p>Everything one sentence did is one step in the history, so <kbd>⌘Z</kbd> takes all of it back. <em>Undo</em> under the answer does too, and takes back only that sentence when you have done other things since.</p>
 <p>What undo can’t bring back, such as rendering over a file, waits until you press its button. <em>Stop Moody</em> in the Song menu ends an answer you no longer want; what was done by then stays, with its <em>Undo</em>.</p>
-<p>While you record, nothing is sent and nothing changes. What you ask then is answered after the take.</p>
+<p>While you record, nothing is sent and nothing changes. Work that was going on waits too. What you ask then is answered after the take.</p>
+
+<h2 id="jobs">Bigger work</h2>
+<p>Some things take judgement: <em>tighten the drums</em>, <em>give me two ideas for the bass in the chorus</em>, <em>balance the verse</em>. Moody works on those on a copy of the song, so you can play on, change things, or ask for something else meanwhile. What it is working on stands at the top of the conversation, with <em>Stop</em>, and the lanes show where.</p>
+<p>Four of these go on at once, and more wait their turn. With a model on your own computer it is one at a time.</p>
+<figure><img src="../img/jobs.png" alt="The song with the conversation at its right: two ideas for the bass with Listen, Keep it and Drop it, the first of them drawn over the bass item, and the drums still being tightened" width="1320" height="900"><figcaption>Two ideas for the bass, waiting to be heard. The drums are still being worked on.</figcaption></figure>
+<p>When something is done it waits in the conversation. Nothing has changed in your song yet.</p>
+<ul>
+<li><em>Listen</em> loops the place with a bar around it and plays the song with it. The button then says <em>Without it</em>: go back and forth as often as you like.</li>
+<li>If there are more versions, press the one you want to hear.</li>
+<li><em>Keep it</em> puts it in the song, as one step in the history.</li>
+<li><em>Drop it</em> throws it away.</li>
+</ul>
+<p>You can also type <em>listen</em>, <em>next one</em>, <em>keep it</em> or <em>drop it</em>. They are in the Song menu, under <em>Moody</em>, too. Say <em>a bit less</em> about something it is still working on and it takes that along.</p>
+<p>If you changed the same place in the meantime, keeping it would undo your change. Moody then does the work again on the song as it is now, and you hear it again.</p>
+<p>What you haven’t kept is gone when you close the project. The conversation says what that was.</p>
 
 <h2>What leaves your computer</h2>
 <p>With a model on your own computer: nothing. A hosted one is sent what you say and a description of the song in words: tracks, items, notes, levels. Never audio. Moody asks before the first time.</p>

@@ -1,6 +1,6 @@
 # Talk to Moody
 
-Builder details for the design page's `#agent`, decided 2026-12-25, built in three steps: the first is built. The mock is `mock/47-agent.js`.
+Builder details for the design page's `#agent`, decided 2026-12-25, built in three steps: the first two are built. The mock is `mock/47-agent.js`.
 
 ## The conversation and its jobs
 
@@ -68,27 +68,43 @@ Builder details for the design page's `#agent`, decided 2026-12-25, built in thr
   no *Undo* under the old lines, though the history still has the steps.
 - **The status line** says *Moody is at work*, and *Moody answered* when an answer came with the window closed.
 - **Differs from the mock:** the sentences to try are there only while the conversation is empty.
-- Bigger work is not a job yet: until step 2 it is done at once too, as one undo step, or the model says what it would do.
+
+## As built (step 2, jobs)
+
+- **Handed out** by the conversation's model with the tool `job` (a name, the task, a track, bars); `tell_job` takes a later
+  sentence to one at work. A job has `describe`, `analyse`, `actions`, `run` and `version` (what was done so far is one
+  version, the next starts from the song again), 48 rounds at most.
+- **At work** they stand in a strip at the top of the window with what they are doing and *Stop*, and their place on the
+  lanes has slanting stripes. Four at once, one with a connection on this computer; while a take is recorded none goes on.
+- **Done**, the conversation has a card: what it says, its versions, *Listen* (*Without it* while it is heard), *Keep it*,
+  *Drop it*. The lanes show the ghost of the version chosen, with its name (*The bass · 1 of 2*). The same are commands
+  (`job.listen`, `job.next`, `job.keep`, `job.drop`, `job.stop`; Song › Moody), and typed as words they need no model.
+- **Heard:** its bars, else those of the items it changed, with a bar before and after, at most eight, looped; with
+  no place at all (a balance), eight bars from the playhead's. Keep, drop, stopping and a take put the range, the loop and the playhead back.
+- **Kept** as one undo step of what the job changed, no more. A place changed since: the job is done again and says so.
+- **Closing the project** ends them; the conversation keeps a line that says which were not kept.
+- **The status line** with the window closed: *Moody: 1 at work · 1 to hear*.
+- **Known:** the switch between with and without glides for levels and pans, but where an item lies elsewhere under the
+  playhead it is a cut, as any edit made while playing (a step of about −43 dB above 2 kHz on a sine at its worst). To
+  soften it is work on the engine's change of plan, for every edit.
 
 ## In the code
 
 - `moody-ui/src/agent.rs` (`Agent`, `Line`, `Wish`; `ask_agent`, `poll_agent`, `agent_does`, `undo_sentence`; `AT_ONCE`,
   `AT_ONCE_WHOLE` and `ASKED` say what it may do and what is asked first), `agentwindow.rs` (the window, `AgentLayout`),
   `panelwindow.rs` (`Second::Agent`), `gestures/overlays.rs` (`AGENT_*`, `STATUS_AGENT`), `pointer.rs` (`Part::Agent`).
+- `moody-ui/src/jobs.rs` (`Job`, `Version`, `Hearing`; `hand_out`, `poll_jobs`, `listen`, `keep_job`, `again`, `said`),
+  the ghosts and stripes in `timeline/proposal.rs`, `heard_instead` in the sync of `app/mod.rs`.
+- `moody-core/src/session/draft.rs`: `begin_work`, `add_work`, `with_work`, `put_in`, on the changes as `alone.rs` finds them.
 - `moody-core/src/session/sentence.rs`: `join_since` makes the steps of a sentence one, `step_is` says what became of it.
 - `moody-assistant`: `ask::sentence` and its system prompt, `tools::agent_tools`.
-- Tests: `moody-ui/tests/it/window/agent.rs`, with a stand-in for the model.
-
-For the jobs: `Session::fork` and `Session::proposed` (`moody-core/src/session/comments.rs`), the asking, the audition and the ghost in `moody-ui/src/assistant.rs` (`Work`, `Audition`, `Ghost`), and `moody mcp`
-(`outside.rs`), whose tools are the same.
+- Tests: `moody-ui/tests/it/window/agent.rs` and `agent_jobs.rs`, with a stand-in for the model;
+  `moody-core/tests/it/draft.rs`; the listening pack's `listen-with-and-without`.
 
 ## To build
 
 1. **The conversation, typed**: built, see above.
-2. **Jobs** on forks, side by side, their place on the lanes, *Listen*, *Keep it*, *Drop it*, variants (`job.listen`,
-   `job.next`, `job.keep`, `job.drop`, `job.stop`). The rig: the project is untouched until *Keep it*, which is one undo
-   step; a job whose item was deleted meanwhile does not apply. The listening pack: the switch between with and without
-   does not click. (Mock: *Four jobs at once*.)
+2. **Jobs** on copies of the song: built, see above.
 3. **Spoken**, after `#voice`: the line at the foot of the lanes, the four words, holding a sentence during a take. The
    rig: with a recording running nothing is sent and nothing is drawn but the held sentence. (Mock: *Hands free*, *Asked
    during a take*.)
