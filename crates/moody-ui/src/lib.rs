@@ -37,6 +37,7 @@ mod inplace;
 mod inputs;
 mod inspector;
 mod iolist;
+mod jobs;
 mod keymap;
 mod kit;
 mod lanes;

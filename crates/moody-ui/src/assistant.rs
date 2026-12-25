@@ -41,10 +41,19 @@ pub(crate) struct Assistant {
 /// A proposal drawn over the lanes as it would leave them (O-6): worked out on a fork of
 /// the session (`Session::proposed`) once for each revision of the song.
 pub(crate) struct Ghost {
-    /// Which proposal, and the revision it was worked out on.
-    key: (ConversationId, EventId, u64),
+    /// What it is of, and the revision it was worked out on.
+    key: (GhostOf, u64),
+    /// What its tags say.
+    pub tag: String,
     /// Each item it would change, move or add, as it would be, and each it would remove.
     pub items: Vec<GhostItem>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum GhostOf {
+    Proposal(ConversationId, EventId),
+    /// The result of one of the agent's jobs, and which version of it (`jobs.rs`).
+    Job(usize, usize),
 }
 
 /// An item of a ghost, with the track and the lane it would be on.
@@ -449,19 +458,24 @@ impl App {
 
     /// Works the ghost out again when the proposal or the song has changed since.
     fn poll_ghost(&mut self) {
-        let Some((conversation, message)) = self.ghost_of() else {
+        let proposal = self.ghost_of().map(|(c, m)| (GhostOf::Proposal(c, m), crate::timeline::PROPOSED.to_string()));
+        let job = || self.job_ghost().map(|(id, version, tag)| (GhostOf::Job(id, version), tag));
+        let Some((of, tag)) = proposal.or_else(job) else {
             self.assistant.ghost = None;
             return;
         };
-        let key = (conversation, message, self.session.revision());
+        let key = (of, self.session.revision());
         if self.assistant.ghost.as_ref().is_some_and(|g| g.key == key) {
             return;
         }
-        let items = match self.session.proposed(conversation, message) {
-            Ok(proposed) => ghost_items(self.session.project(), &proposed),
-            Err(_) => Vec::new(),
+        let items = match of {
+            GhostOf::Proposal(conversation, message) => match self.session.proposed(conversation, message) {
+                Ok(proposed) => ghost_items(self.session.project(), &proposed),
+                Err(_) => Vec::new(),
+            },
+            GhostOf::Job(id, _) => self.job_ghost_items(id),
         };
-        self.assistant.ghost = Some(Ghost { key, items });
+        self.assistant.ghost = Some(Ghost { key, tag, items });
     }
 
     fn answered(&mut self, conversation: ConversationId, mut work: Work, outcome: Answer) {

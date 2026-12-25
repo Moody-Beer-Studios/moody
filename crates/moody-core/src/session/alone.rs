@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 /// A step of a path into a thing's JSON: a field, or the element of a list with this id.
 #[derive(Clone, Debug, PartialEq)]
-enum Seg {
+pub(super) enum Seg {
     Field(String),
     Id(Value),
 }
@@ -36,7 +36,7 @@ impl Touch {
 /// Whether the edit replaces a thing's settings (and only some may differ), or puts in or
 /// takes out the thing whole.
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+pub(super) enum Kind {
     Set,
     Whole,
 }
@@ -56,7 +56,7 @@ macro_rules! json {
 }
 
 /// What an edit touches, as what it leaves there.
-fn payload(op: &Op) -> (String, Kind, Value) {
+pub(super) fn payload(op: &Op) -> (String, Kind, Value) {
     match op {
         Op::SetRecordRate(rate) => ("record rate".into(), Kind::Set, json!(rate)),
         Op::AddSource(source) => (format!("source:{}", source.id), Kind::Whole, json!(source)),
@@ -93,7 +93,7 @@ fn track_of(op: &Op, projects: &[&Project]) -> Option<String> {
 
 /// The leaves where `a` and `b` differ. Lists whose elements have the same ids in the same
 /// order are compared element by element; any other list differs as a whole.
-fn diff(path: &mut Vec<Seg>, a: &Value, b: &Value, out: &mut Vec<(Vec<Seg>, Value, Value)>) {
+pub(super) fn diff(path: &mut Vec<Seg>, a: &Value, b: &Value, out: &mut Vec<(Vec<Seg>, Value, Value)>) {
     if a == b {
         return;
     }
@@ -192,11 +192,16 @@ struct Pair {
 }
 
 /// Sets `leaf` in `value` to `to`. False when the path is not there any more.
-fn set_at(value: &mut Value, path: &[Seg], to: Value) -> bool {
+pub(super) fn set_at(value: &mut Value, path: &[Seg], to: Value) -> bool {
     let Some((first, rest)) = path.split_first() else {
         *value = to;
         return true;
     };
+    // A field that is written only when set is absent when it is not: null is no value of it.
+    if let (Seg::Field(k), true, Some(fields)) = (first, rest.is_empty() && to.is_null(), value.as_object_mut()) {
+        fields.remove(k);
+        return true;
+    }
     let next = match first {
         Seg::Field(k) => value.as_object_mut().map(|o| o.entry(k.clone()).or_insert(Value::Null)),
         Seg::Id(id) => value.as_array_mut().and_then(|a| a.iter_mut().find(|e| e.get("id") == Some(id))),
@@ -205,7 +210,7 @@ fn set_at(value: &mut Value, path: &[Seg], to: Value) -> bool {
 }
 
 /// The thing `op` sets, as it is in `project` now.
-fn current(op: &Op, project: &Project) -> Option<Value> {
+pub(super) fn current(op: &Op, project: &Project) -> Option<Value> {
     Some(match op {
         Op::SetRecordRate(_) => json!(&project.record_rate),
         Op::SetSource(s) => json!(project.source(s.id)?),
@@ -220,7 +225,7 @@ fn current(op: &Op, project: &Project) -> Option<Value> {
 }
 
 /// `op` again, setting `value`.
-fn rebuilt(op: &Op, value: Value) -> Result<Op, serde_json::Error> {
+pub(super) fn rebuilt(op: &Op, value: Value) -> Result<Op, serde_json::Error> {
     Ok(match op {
         Op::SetRecordRate(_) => Op::SetRecordRate(serde_json::from_value(value)?),
         Op::SetSource(_) => Op::SetSource(serde_json::from_value(value)?),

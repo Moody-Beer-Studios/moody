@@ -72,7 +72,7 @@ pub use record::{
 pub use ripple::{RangeClip, TrackClip, insert_time};
 pub use session::{
     Author, Change, HISTORY_BYTES, HistoryLine, InstalledPlugin, Placed, PluginParam, Selection, Session, StepIs, Txn, View,
-    secs_at, ticks_at,
+    Work, secs_at, ticks_at,
 };
 pub use store::{Copied, EXTENSION, Store, StoreError, canonical, canonical_parent, local_time, new_idea_dir};
 pub use takes::land;

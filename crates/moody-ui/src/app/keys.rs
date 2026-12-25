@@ -125,7 +125,13 @@ impl App {
                 self.open_agent_window();
                 self.ask_agent(args["text"].as_str().unwrap_or_default());
             }
-            crate::agent::STOP => self.stop_agent(),
+            crate::agent::STOP => {
+                self.stop_agent();
+                if self.agent.at_work_jobs() > 0 {
+                    self.stop_job(0);
+                }
+            }
+            _ if id.starts_with("job.") => self.job_command(id, &args),
             "click.panel" => self.toggle_click_panel(),
             "arrangement.panel" => self.toggle_lower(crate::panel::Lower::Arrangement),
             crate::controller::TOGGLE => self.toggle_lower(crate::panel::Lower::Controller),

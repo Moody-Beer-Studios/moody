@@ -1459,9 +1459,10 @@ impl App {
             self.takes.audition_sent = audition;
         }
         if self.synced != Some(self.session.revision()) {
-            match self.heard_project() {
+            let other = self.heard_instead().cloned();
+            match self.heard_project(other.as_ref()) {
                 Some(heard) => self.engine.set_project(&heard, &self.media),
-                None => self.engine.set_project(self.session.project(), &self.media),
+                None => self.engine.set_project(other.as_ref().unwrap_or(self.session.project()), &self.media),
             }
             self.synced = Some(self.session.revision());
         }
@@ -1591,6 +1592,7 @@ impl eframe::App for App {
         self.pinch.stop();
         self.finish_recording();
         self.forget_dropped();
+        self.forget_agent();
         if self.session.dirty() {
             self.write();
         }

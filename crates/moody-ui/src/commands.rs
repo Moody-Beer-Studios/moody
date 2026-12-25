@@ -226,6 +226,18 @@ const MONITOR_LEVEL_PARAMS: &[Param] = &[Param::num("db", "The monitor level in 
 const fn with(id: &'static str, title: &'static str, also: &'static str, params: &'static [Param]) -> Command {
     Command { id, title, also, params, listed: true }
 }
+/// Which of the agent's jobs: 0 is the one that is heard, else the first that waits to be.
+const JOB: Param = Param::num("job", "The job's number; without one, the one that is heard or waits to be", Some(0.0));
+const JOB_PARAMS: &[Param] = &[JOB];
+const LISTEN_PARAMS: &[Param] = &[
+    JOB,
+    Param::num(
+        "version",
+        "Which of its versions, counted from 1; without one, the same with it and without it in turn",
+        Some(0.0),
+    ),
+];
+const STOP_JOB_PARAMS: &[Param] = &[Param::num("job", "The job's number; without one, every job at work", Some(0.0))];
 const ASK_PARAMS: &[Param] = &[Param::text("text", "What to say to Moody", None)];
 /// Where to look for the missing files: a folder, or one of them, whose folder is then
 /// looked through for the rest (S-7).
@@ -439,7 +451,17 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     command(crate::agent::WINDOW, "Talk to Moody", "agent, assistant, ai, llm, chat, ask, conversation, help me, do it for me"),
     with(crate::agent::ASK, "Ask Moody", "agent, assistant, ai, tell, say, chat, do", ASK_PARAMS),
-    command(crate::agent::STOP, "Stop Moody", "agent, assistant, cancel the answer, enough"),
+    command(crate::agent::STOP, "Stop Moody", "agent, assistant, cancel the answer, jobs, enough"),
+    with(
+        crate::jobs::LISTEN,
+        "Listen to what Moody made",
+        "job, agent, hear it, with it, without it, compare, audition",
+        LISTEN_PARAMS,
+    ),
+    with(crate::jobs::NEXT, "Next one of what Moody made", "job, agent, version, idea, another, variant", JOB_PARAMS),
+    with(crate::jobs::KEEP, "Keep what Moody made", "job, agent, accept, apply, use it", JOB_PARAMS),
+    with(crate::jobs::DROP, "Drop what Moody made", "job, agent, discard, reject, no", JOB_PARAMS),
+    with(crate::jobs::STOP, "Stop Moody's jobs", "agent, cancel, enough", STOP_JOB_PARAMS),
     command(
         crate::commentlist::TOGGLE,
         "Show or hide the pins of comments",

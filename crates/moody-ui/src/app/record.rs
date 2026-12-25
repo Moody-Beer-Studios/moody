@@ -230,6 +230,8 @@ impl App {
         if self.mixer.pad_recording.is_some() {
             return self.message = "cannot record while a pad records: stop it first".into();
         }
+        // A result being listened to is no part of the song a take is played to.
+        self.end_hearing(true);
         // An arrangement plays sections out of the timeline's order: a take would not land
         // where it was played. Beer: recording is off while one is chosen.
         if let Some(arrangement) = self.arrangement() {

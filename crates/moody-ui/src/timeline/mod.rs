@@ -24,6 +24,7 @@ pub(crate) mod notes;
 mod overview;
 mod pinned;
 mod proposal;
+pub(crate) use proposal::PROPOSED;
 mod range;
 mod snap;
 mod stretch;

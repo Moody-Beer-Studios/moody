@@ -3,6 +3,9 @@
 //! An item it changes, moves or adds is drawn where it would be, washed and outlined in
 //! the accent with a dashed line, its waveform or notes as they would be; one it removes is
 //! hatched where it is. Each says so in a tag. Nothing takes the pointer.
+//!
+//! What one of the agent's jobs made is shown the same way while it waits to be kept, and
+//! where one is at work the lanes are striped (`jobs.rs`).
 
 use super::draw::Paint;
 use crate::app::App;
@@ -38,6 +41,7 @@ impl App {
 
     /// Over the items and under the playhead.
     pub(super) fn draw_proposal_ghost(&self, d: &Paint) {
+        self.draw_jobs_at_work(d);
         let Some(ghost) = &self.assistant.ghost else { return };
         let (t_left, t_right) = d.times();
         let accent = self.theme.accent;
@@ -58,7 +62,7 @@ impl App {
             let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
             d.lane_clip.extend(Shape::dashed_line(&corners, Stroke::new(1.0, accent), 4.0, 3.0));
             if r.width() >= TAG_ROOM && r.height() >= 16.0 {
-                tags.push((r, if g.gone { REMOVED } else { PROPOSED }));
+                tags.push((r, if g.gone { REMOVED } else { ghost.tag.as_str() }));
             }
         }
         d.lane_clip.add(Shape::mesh(mesh));
@@ -67,10 +71,32 @@ impl App {
         for (r, tag) in tags {
             let clip = d.lane_clip.with_clip_rect(r.intersect(d.f.lanes));
             let at = pos2(r.right().min(d.f.lanes.right()) - 5.0, r.top() + 3.0);
-            let galley = clip.layout_no_wrap(tag.to_string(), font.clone(), accent);
+            let room = (r.right().min(d.f.lanes.right()) - r.left().max(d.f.lanes.left()) - 10.0).max(0.0);
+            let galley = crate::scroll::fitted(&clip, tag, font.clone(), accent, room);
             let back = Rect::from_min_size(at - vec2(galley.size().x, 0.0), galley.size()).expand2(vec2(3.0, 1.0));
             clip.rect_filled(back, 3.0, self.theme.lane);
-            clip.text(at, Align2::RIGHT_TOP, tag, font.clone(), accent);
+            clip.text(at, Align2::RIGHT_TOP, galley.text(), font.clone(), accent);
+        }
+    }
+
+    /// Where jobs are at work: the bars of the track each is about, striped.
+    fn draw_jobs_at_work(&self, d: &Paint) {
+        let accent = self.theme.accent;
+        let tempo = &self.session.project().props.tempo;
+        for job in self.agent.jobs.iter().filter(|j| j.is == crate::jobs::JobIs::AtWork) {
+            let (Some(track), Some((from, to))) = (job.track, job.bars) else { continue };
+            let Some(at) = d.f.rows.iter().position(|(id, _)| *id == track) else { continue };
+            let Some(place) = d.geometry.get(at) else { continue };
+            let lanes = d.f.lanes;
+            let top = lanes.top() + place.top - self.scroll_y;
+            let x = |bar: u32| d.to_x(tempo.bar_start_secs(bar));
+            let r = Rect::from_min_max(pos2(x(from), top + 2.0), pos2(x(to) - 1.0, top + place.h - 3.0));
+            if !r.intersects(lanes) {
+                continue;
+            }
+            crate::mediapanel::stripes(&d.lane_clip, r, accent.gamma_multiply(0.2), 6.0, 16.0);
+            let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+            d.lane_clip.extend(Shape::dashed_line(&corners, Stroke::new(1.0, accent), 4.0, 3.0));
         }
     }
 }

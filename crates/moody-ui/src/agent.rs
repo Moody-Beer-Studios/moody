@@ -12,10 +12,13 @@
 //! - The conversation is kept in `.moody/agent.json`, on this computer; the sentence's
 //!   undo steps are not, as their numbers mean nothing in the next run.
 //!
+//! What takes judgement or many edits it hands to jobs (`jobs.rs`).
+//!
 //! The window it is held in is `agentwindow.rs`.
 
 use crate::app::App;
 use crate::field::TextField;
+use crate::jobs::{self, JobIs};
 use moody_assistant::ask::{self, Said};
 use moody_assistant::tools::{self, Ability, Ran};
 use moody_assistant::{Call, Chat, Connection, Failure, Pending, Reply};
@@ -40,7 +43,7 @@ const TITLE: usize = 48;
 /// What the window can do that the agent may, besides the session's own actions: the
 /// transport, the view, saving.
 const AT_ONCE: &[&str] =
-    &["transport.", "view.", "render.panel", "media.panel", "click.panel", "arrangement.panel", "snap.toggle"];
+    &["transport.", "view.", "render.panel", "media.panel", "click.panel", "arrangement.panel", "snap.toggle", "job."];
 const AT_ONCE_WHOLE: &[&str] = &["project.save", "track.freeze", "track.toggle_freeze", "item.flatten", "item.render_in_place"];
 /// What undo does not bring back: files written over, moved or removed.
 const ASKED: &[&str] =
@@ -68,6 +71,8 @@ pub(crate) struct Line {
     pub steps: Vec<u64>,
     /// What waits for a yes under it.
     pub wishes: Vec<Wish>,
+    /// The job whose result it is, while that is there to hear, keep or drop.
+    pub job: Option<usize>,
     /// Said by the window rather than the model: what went wrong, or was stopped.
     pub note: bool,
 }
@@ -96,6 +101,8 @@ pub(crate) struct Agent {
     queue: VecDeque<usize>,
     /// The hosted connection that has to be agreed to first.
     pub question: Option<String>,
+    pub jobs: Vec<crate::jobs::Job>,
+    pub hearing: Option<crate::jobs::Hearing>,
     pub field: TextField,
     /// The field has the keys.
     pub typing: bool,
@@ -110,7 +117,7 @@ pub(crate) struct Agent {
 impl Agent {
     /// Whether something is on its way or waits to be sent: the window comes round for it.
     pub fn waiting(&self) -> bool {
-        self.work.is_some() || (!self.queue.is_empty() && self.question.is_none())
+        self.at_work_jobs() > 0 || self.work.is_some() || (!self.queue.is_empty() && self.question.is_none())
     }
 
     /// What its line says it does, and what it has done so far of the sentence at work.
@@ -118,7 +125,21 @@ impl Agent {
         self.work.as_ref().map(|w| (w.looking.as_str(), &w.line))
     }
 
-    fn say(&mut self, line: Line) {
+    /// How many jobs are at work or wait for their turn, and how many results to be heard.
+    pub fn at_work_jobs(&self) -> usize {
+        self.jobs.iter().filter(|j| matches!(j.is, JobIs::Waiting | JobIs::AtWork)).count()
+    }
+
+    pub fn to_hear(&self) -> usize {
+        self.jobs.iter().filter(|j| j.is == JobIs::Ready).count()
+    }
+
+    /// The conversation is to be written again.
+    pub fn changed(&mut self) {
+        self.changed = true;
+    }
+
+    pub fn say(&mut self, line: Line) {
         self.lines.push(line);
         self.changed = true;
         self.shown.back = 0.0;
@@ -152,6 +173,10 @@ impl App {
         }
         let mine = Line { mine: true, text: text.into(), at: crate::comments::now_ms(), ..Line::default() };
         self.agent.say(mine);
+        // About a result that waits these few words need no model.
+        if let Some(command) = jobs::said(text).filter(|_| self.job_meant(0).is_some()) {
+            return self.run_command(command, Value::Null);
+        }
         if self.assistant.connections.used().is_none() {
             let said =
                 "Moody has no connection yet. Settings › Assistant makes one: to a model on this computer, or a hosted one.";
@@ -195,6 +220,7 @@ impl App {
     /// while something is dragged, both wait.
     pub(crate) fn poll_agent(&mut self) {
         self.keep_agent();
+        self.poll_jobs();
         if self.recording() || self.session.previewing() || self.hand.holding() || self.agent.question.is_some() {
             return;
         }
@@ -257,6 +283,9 @@ impl App {
             let back = if self.agent_took_back(line) { "; since taken back" } else { "" };
             text.push_str(&format!(" (You did: {}{back}.)", line.did.join("; ")));
         }
+        if let Some(id) = line.job {
+            text.push_str(&format!(" (The result of job {id}.)"));
+        }
         for wish in &line.wishes {
             text.push_str(&format!(" (You asked whether to: {}. Not answered.)", wish.says));
         }
@@ -292,6 +321,7 @@ impl App {
         if let Some((a, b)) = view.range {
             out.push_str(&format!("The time range is {a:.3} to {b:.3} s.\n"));
         }
+        out.push_str(&self.jobs_told());
         out.push_str(&format!("\"This\" is {}.\n", moody_assistant::describe::what(&self.session, on)));
         out
     }
@@ -389,6 +419,16 @@ impl App {
                 },
                 Err(why) => (why, true),
             },
+            "job" | "tell_job" => {
+                let told = match call.name.as_str() {
+                    "job" => self.hand_out(&call.input, &work.connection),
+                    _ => self.tell_job(&call.input),
+                };
+                match told {
+                    Ok(said) => (said, false),
+                    Err(why) => (why, true),
+                }
+            }
             "describe" | "analyse" => tools::run(&self.session, &work.on, call).result(),
             other => Ran::Failed(format!("there is no tool \"{other}\"")).result(),
         }
@@ -561,6 +601,11 @@ impl App {
 
     /// The conversation ends with its project: what was still open is not answered.
     pub(crate) fn forget_agent(&mut self) {
+        let left = self.jobs_left();
+        if !left.is_empty() {
+            let text = format!("Not kept, the project was closed first: {}.", left.join(", "));
+            self.agent.say(note(text));
+        }
         self.keep_agent();
         self.agent = Agent::default();
     }
