@@ -52,6 +52,12 @@ export class Film {
     const dt = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); dt.minFilter = dt.magFilter = THREE.NearestFilter; this.main = rt(w, h, { depthBuffer: true, depthTexture: dt, samples: this.samples }); this.G.tDepth.value = dt;
     this.a0 = rt(w / 2, h / 2); this.a1 = rt(w / 2, h / 2); this.l0 = rt(w, h); this.mips = Array.from({ length: 6 }, (_, i) => rt(w / 2 ** (i + 1), h / 2 ** (i + 1)));
   }
+  /** Asks for every shader the film needs, the scene's too, without waiting for them. */
+  compile(scene, camera) {
+    const r = this.r; r.setRenderTarget(this.main); r.compile(scene, camera);
+    for (const m of [this.air, this.blur, this.lens, this.down, this.up, this.grade]) { quad.material = m; r.setRenderTarget(m === this.grade ? null : this.main); r.compile(quad, cam); }
+    r.setRenderTarget(null);
+  }
   pass(m, to) { quad.material = m; this.r.setRenderTarget(to); this.r.render(quad, cam); }
   render(scene, camera, { lights, time, focus, aperture, smoke, exposure, fade, bright }) {
     const G = this.G, r = this.r, was = r.autoClear; r.autoClear = true; r.setRenderTarget(this.main); r.render(scene, camera);

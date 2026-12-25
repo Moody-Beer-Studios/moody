@@ -28,9 +28,11 @@ export class Sound {
   /** Where the piece is, as heard now. */
   now() {
     if (!this.playing) return this.at; const c = this.ctx, late = c.outputLatency || c.baseLatency || 0;
-    return clamp(this.from + (c.currentTime - late - this.t0) * this.rate, 0, this.secs);
+    // The audio clock goes in steps and its delay wavers: run on the page's clock and lean towards the audio's.
+    const heard = this.from + (c.currentTime - late - this.t0) * this.rate, p = performance.now() / 1000, on = this.run === null ? heard : this.run + (p - this.ran) * this.rate;
+    this.run = Math.abs(heard - on) > 0.12 ? heard : Math.max(this.run ?? heard, on + (heard - on) * 0.04); this.ran = p; return clamp(this.run, 0, this.secs);
   }
-  async play(from = this.at) { await this.wake(); if (this.want === false) return; this.stopSource(); const s = this.src = this.ctx.createBufferSource(); s.buffer = this.buffer; s.playbackRate.value = this.rate; s.connect(this.out); this.from = from; this.t0 = this.ctx.currentTime + 0.05; s.start(this.t0, Math.max(0, from + this.trim)); this.playing = true; }
+  async play(from = this.at) { await this.wake(); if (this.want === false) return; this.stopSource(); const s = this.src = this.ctx.createBufferSource(); s.buffer = this.buffer; s.playbackRate.value = this.rate; s.connect(this.out); this.from = from; this.t0 = this.ctx.currentTime + 0.05; s.start(this.t0, Math.max(0, from + this.trim)); this.run = null; this.playing = true; }
   stopSource() { if (this.src) { try { this.src.stop(); } catch {} this.src.disconnect(); this.src = null; } }
   pause() { this.at = this.now(); this.playing = false; this.stopSource(); }
   seek(t) { t = clamp(t, 0, this.secs); if (this.playing) this.play(t); this.at = t; }

@@ -77,7 +77,9 @@ export function buildAction(P, q) {
 
   // ---- What stands still: rails, flanges, buttons, the frame under the keys.
   const S = (g, mat) => { const x = new THREE.Mesh(g, mat); x.castShadow = x.receiveShadow = true; G.add(x); return x; };
-  const W = 1.226, fixed = (geo, mat, x, n = KEYS) => G.add(many(geo, mat, n, (i, mm) => mm.makeTranslation(x(i), 0, 0)));
+  const W = 1.226, ofKey = (mesh, key) => mesh.geometry.setAttribute('aKey', new THREE.InstancedBufferAttribute(Float32Array.from({ length: mesh.count }, (_, j) => key(j) + 1), 1));   // for the cut (mats.js)
+  const fixed = (geo, mat, x, n = KEYS) => { const x_ = many(geo, mat, n, (i, mm) => mm.makeTranslation(x(i), 0, 0)); ofKey(x_, (j) => j); G.add(x_); };
+  for (const [name, mesh] of Object.entries(parts)) { const s = shapes.get(name) ?? shapes.get(name.slice(1)); ofKey(mesh, s ? (j) => s.list[j] : name === 'black' || name === 'bblack' ? (j) => blacks[j] : (j) => j); }
   const hx = (i) => hammerX(LOW + i), yaw = (i) => COURSES[i].a, px = (i) => hx(i) - 0.130 * Math.sin(yaw(i));
   S(at(rbox(W, 0.020, 0.030, 0.003), 0, 0.1085, -0.3695), m.alu); S(at(rbox(W, 0.016, 0.014, 0.002), 0, 0.0765, -0.3785), m.maple); S(at(rbox(W, 0.020, 0.018, 0.003), 0, 0.022, -0.5315), m.alu);
   fixed(part([[-0.4055, 0.103], [-0.4055, 0.1115], [-0.398, 0.1125], [-0.366, 0.1215], [-0.356, 0.1215], [-0.356, 0.1187], [-0.384, 0.1187], [-0.385, 0.100], [-0.396, 0.100]], 0.0088), m.maple, px);
@@ -132,14 +134,14 @@ export function buildAction(P, q) {
   const api = {
     group: G, parts, keys, pedal, tray, slotOf, shapes, blacks,
     /** A key goes down so that its hammer strikes `lead` seconds from now. */
-    press(i, vel, lead = 0) { const k = keys[i], T = travel(vel); k.T = T; k.V = impact(vel); k.wait = lead > 0 ? lead - T : 0; if (lead <= 0) k.T = Math.min(T, 0.045); k.state = 1; k.p = 0; k.down = true; k.from = k.d; k.vel = vel; },
-    release(i) { const k = keys[i]; k.down = false; if (k.state === 1) k.after = true; else { k.state = 0; } k.hand = null; },
+    press(i, vel, lead = 0) { const k = keys[i]; if (k.hand !== null) return; const T = travel(vel); k.T = T; k.V = impact(vel); k.wait = lead > 0 ? lead - T : 0; if (lead <= 0) k.T = Math.min(T, 0.045); k.state = 1; k.p = 0; k.rise = !k.down; k.after = false; k.down = true; k.from = k.d; k.phi0 = k.phi; k.vel = vel; },
+    release(i) { const k = keys[i]; if (k.state === 1) { if (k.wait > 0) k.rise = true; else k.after = true; } else { k.down = false; k.state = 0; } },
     /** The key under a finger that takes its time (metres); returns the blow's speed when the hammer gets away. */
     hold(i, d, dt) { const k = keys[i], was = k.d, V0 = Math.max(0, d - was) / Math.max(dt, 1e-3) * 5; k.hand = d; k.down = d > 0.002; if (was < LET && d >= LET && !k.escaped) { k.escaped = true; if (V0 > 0.09) { k.V = Math.min(V0, 5); k.state = 2; k.phi = 0; k.fall = k.V * 0.35; k.amp = Math.max(k.amp, k.V); return k.V; } } if (d < 0.005) k.escaped = false; return 0; },
     letGo(i) { const k = keys[i]; k.hand = null; k.down = false; k.state = 0; },
     sostenuto(on) { if (on) sostHeld = new Set(keys.filter((k) => k.lift > 0.001 && k.down).map((k) => k.i)); else sostHeld.clear(); pedal.sostOn = on; },
     onStrike: null,
-    clear() { for (const k of keys) { Object.assign(k, { d: 0, phi: REST, state: 0, down: false, amp: 0, hand: null, after: false }); k.dirty = true; } sostHeld.clear(); },
+    clear() { for (const k of keys) { Object.assign(k, { d: 0, phi: REST, state: 0, down: false, amp: 0, hand: null, after: false, rise: false }); k.dirty = true; } sostHeld.clear(); },
     step(dt) {
       const tl = pedal.sustain * 0.0075; tray.position.y = tl; G.position.x = pedal.soft * 0.0026;
       for (const k of keys) {
@@ -147,9 +149,11 @@ export function buildAction(P, q) {
         if (k.hand !== null) { k.d = k.hand; const sup = k.escaped ? angleAt(k.d * LEVER) - 0.03 : angleAt(k.d * LEVER); if (k.state === 2) fall(k, dt); else k.phi = Math.min(-0.012, sup); }
         else if (k.state === 1) {
           k.wait -= dt;
-          if (k.wait < 0) { k.p += Math.min(dt, -k.wait) / k.T; const go = Math.min(k.p, 1);
-            k.d = k.from < LET ? lerp(k.from, LET, go ** 1.7) : LET; k.phi = Math.max(k.phi, angleAt(Math.min(k.d * LEVER, 0.00504)));
-            if (k.p >= 1) { k.state = 2; k.phi = 0; k.fall = Math.max(0.12, k.V * 0.35); k.d = LET; k.amp = Math.max(k.amp * 0.5, k.V); api.onStrike?.(k.i, k.V); if (k.after) { k.after = false; k.state = 0; k.ghost = true; } } }
+          // Struck again while it is still down: the key comes up first, in time for the blow.
+          if (k.wait >= 0) { if (k.rise || k.wait < 0.09) k.d = Math.max(0, k.d - dt * (0.05 + 9 * k.d)); else k.d = Math.min(DIP, k.d + Math.max(0.05, k.V / 5) * dt); fall(k, dt); k.from = k.d; k.phi0 = k.phi; }
+          else { k.p += Math.min(dt, -k.wait) / k.T; const go = Math.min(k.p, 1) ** 1.7;
+            k.d = lerp(k.from, LET, go); k.phi = lerp(k.phi0, 0, go);
+            if (k.p >= 1) { k.state = 2; k.phi = 0; k.fall = Math.max(0.12, k.V * 0.35); k.d = LET; k.amp = Math.max(k.amp * 0.5, k.V); api.onStrike?.(k.i, k.V); if (k.after) { k.after = false; k.down = false; k.state = 0; } } }
         } else {
           if (k.down) k.d = Math.min(DIP, k.d + Math.max(0.05, k.V / 5) * dt); else k.d = Math.max(0, k.d - dt * (0.05 + 9 * k.d));
           fall(k, dt);
@@ -167,7 +171,8 @@ export function buildAction(P, q) {
     const held = k.d > 0.0066 ? -0.115 : -9, floor = angleAt(Math.min(k.d * LEVER, 0.0046));
     if (k.phi > held) { k.fall += (k.d > 0.0066 ? 0 : 9.8 * 0.8) * dt; k.phi = Math.max(k.phi - k.fall / 0.130 * dt, held); }
     if (k.phi <= held + 1e-6) k.fall = 0;
-    if (k.d <= 0.0066 && k.phi < floor) { k.phi = floor; k.fall = 0; }
+    // Let go by the check, the hammer waits for the wippen to come down to it; its spring lifts it only a little.
+    if (k.d <= 0.0066 && k.phi < floor) { k.phi = Math.min(floor, k.phi + 0.3 * dt); k.fall = 0; }
     if (k.phi < REST) k.phi = REST;
   }
   for (const k of keys) pose(k);
