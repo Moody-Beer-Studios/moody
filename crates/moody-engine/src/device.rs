@@ -3,6 +3,7 @@
 
 use crate::Error;
 use crate::devices::MakeFeed;
+use crate::ear::{Ear, ear};
 use crate::monitor::MonitorIn;
 use crate::processor::Processor;
 use assert_no_alloc::assert_no_alloc;
@@ -273,6 +274,34 @@ impl Input {
         });
         let stream = stream.map_err(Error::from_display)?;
         Ok((Self { _stream: stream, lost, rate, channels }, monitor))
+    }
+}
+
+/// A device that is only listened to (`ear`), while it is open.
+pub(crate) struct EarStream {
+    _stream: cpal::Stream,
+}
+
+impl EarStream {
+    pub fn start(device: &cpal::Device, name: &str) -> Result<(Self, Ear), Error> {
+        let default = device.default_input_config().map_err(Error::from_display)?;
+        if default.sample_format() != cpal::SampleFormat::F32 {
+            return Err(Error(format!(
+                "{name} gives {} samples, and only 32-bit float is supported so far",
+                default.sample_format()
+            )));
+        }
+        let config = default.config();
+        let lost = Arc::new(AtomicBool::new(false));
+        let (mut out, ear) = ear(name, config.sample_rate, config.channels, lost.clone());
+        let data = move |input: &[f32], _: &cpal::InputCallbackInfo| assert_no_alloc(|| out.push(input));
+        let on_error = move |e: cpal::Error| {
+            if e.kind() != cpal::ErrorKind::Xrun {
+                lost.store(true, Relaxed);
+            }
+        };
+        let stream = device.build_input_stream(config, data, on_error, None).and_then(|s| s.play().map(|_| s));
+        Ok((Self { _stream: stream.map_err(Error::from_display)? }, ear))
     }
 }
 

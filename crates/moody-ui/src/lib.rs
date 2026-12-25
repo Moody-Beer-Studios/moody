@@ -92,6 +92,7 @@ mod updates;
 mod versionlist;
 mod viewfile;
 mod visibility;
+mod voice;
 #[cfg(target_os = "macos")]
 mod windowcycle;
 mod windowplace;

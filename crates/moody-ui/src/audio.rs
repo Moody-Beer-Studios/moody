@@ -320,6 +320,12 @@ impl App {
                 }));
                 Some(choices)
             }
+            (crate::voice::MICROPHONE, "value") => {
+                let own = moody_engine::own_microphone(&list.clone().unwrap_or_default().inputs, None).map(|d| d.name.clone());
+                let mut choices = vec![Choice::new("The computer’s own", "").noted(&own.unwrap_or_default())];
+                choices.extend(list.unwrap_or_default().inputs.iter().map(|d| Choice::new(d.name.clone(), d.name.clone())));
+                Some(choices)
+            }
             ("audio.set_rate", "rate") => {
                 let rates = self.output_device().map(|d| d.rates).unwrap_or_default();
                 let mut choices = vec![Choice::new("The device's own", "own")];

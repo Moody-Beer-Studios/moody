@@ -30,8 +30,19 @@ pub(crate) enum Shape {
 
 /// The sections the settings window lists the settings under, in its order. The file is
 /// flat and knows nothing of them.
-pub(crate) const SECTIONS: &[&str] =
-    &["Appearance", "Timeline", "Playback", "Recording", "Trackpad", "Plug-ins", "Files", "Comments", "Reports", "Updates"];
+pub(crate) const SECTIONS: &[&str] = &[
+    "Appearance",
+    "Timeline",
+    "Playback",
+    "Recording",
+    "Voice",
+    "Trackpad",
+    "Plug-ins",
+    "Files",
+    "Comments",
+    "Reports",
+    "Updates",
+];
 
 pub(crate) struct SettingDef {
     /// One of `SECTIONS`.
@@ -224,6 +235,34 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Capture length",
         "Minutes of each armed track's input kept for Capture (shift+R): a mono track takes 11.5 MB a minute at 48 kHz",
         number 0.5 to 60.0, 5.0
+    ),
+    setting!(
+        "Voice",
+        "voice_microphone",
+        "Microphone",
+        "The input that listens for voice commands, beside the one you record from; empty is the computer's own microphone",
+        text ""
+    ),
+    setting!(
+        "Voice",
+        "voice_listen",
+        "Listen",
+        "When voice commands are on: listen while a track is armed, or always",
+        one of &["armed", "always"], "armed"
+    ),
+    setting!(
+        "Voice",
+        "voice_name",
+        "Say “Moody” first",
+        "Whether a command needs “Moody” before it: singing (the default: when an armed track records the microphone that listens, so that a sung “stop” stops nothing), always or never",
+        one of &["singing", "always", "never"], "singing"
+    ),
+    setting!(
+        "Voice",
+        "voice_tone",
+        "A tone when heard",
+        "Whether a soft tone in your headphones says that a voice command was heard; it is never in the recording",
+        one of &["on", "off"], "on"
     ),
     setting!(
         "Trackpad",

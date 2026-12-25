@@ -576,6 +576,10 @@ pub struct App {
     /// for bringing it back (`retry.rs`).
     landed: Option<retry::Landed>,
     dropped: Option<retry::Dropped>,
+    /// Where the playhead was when a recording was last asked for.
+    began_at: Option<f64>,
+    /// Listening for voice commands (`voice.rs`).
+    pub(crate) voice: crate::voice::Voice,
     /// The waveforms of the recording in progress, a take each in the order of its tracks.
     pub(crate) live: Vec<LiveWave>,
     /// What the MIDI recording has heard so far, a take per track, drawn as it comes in.
@@ -820,6 +824,8 @@ impl App {
             recording: None,
             landed: None,
             dropped: None,
+            began_at: None,
+            voice: Default::default(),
             looping: false,
             loop_sent: None,
             route_sent: None,
@@ -1243,6 +1249,11 @@ impl App {
         self.engine.advance_heard(secs)
     }
 
+    /// Says `sound` (mono, 48 kHz) into the simulated microphone that voice commands come by.
+    pub fn sim_say(&mut self, sound: &[f32]) {
+        self.engine.sim_say(sound);
+    }
+
     /// Start-up work that should not delay the first frame.
     fn first_frames(&mut self) {
         if self.frames == 0 {
@@ -1323,6 +1334,10 @@ impl App {
                 None => "the audio input went away".into(),
             },
             Event::InputOpened { device, rate, channels } => format!("input: {device}, {rate} Hz, {channels} ch"),
+            Event::EarFailed(why) => {
+                self.voice_failed();
+                format!("not listening: {why}")
+            }
             Event::Broken => "the audio stopped after an internal error; save and restart Moody".into(),
         };
     }
@@ -1479,6 +1494,7 @@ impl App {
             }
         }
         self.look_up_input();
+        self.follow_voice(ctx);
         self.flash_lit(ctx);
         if self.engine.input().is_some() {
             // The level falls back slowly enough to read.
@@ -1788,6 +1804,7 @@ impl App {
                     crate::inspector::Left::Tracks => self.track_list_ui(ui),
                 });
         }
+        self.voice_ui(ui);
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| {
             self.timeline(ui);
             self.show_tip(ui);

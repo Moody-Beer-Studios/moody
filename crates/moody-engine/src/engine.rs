@@ -11,6 +11,7 @@ use crate::auto::Touches;
 use crate::capture::{CAPTURE_SECS, CaptureSpec, Captured};
 use crate::device::{Load, Stats};
 use crate::devices::{Choice, DeviceInfo, DeviceList, DeviceThread, Done, Job, MakeFeed, pick};
+use crate::ear::Ear;
 use crate::media::Media;
 use crate::monitor::{self, Monitor};
 use crate::plan::Room;
@@ -58,6 +59,8 @@ pub enum Event {
     InputOpened { device: String, rate: u32, channels: u16 },
     /// A real input could not be opened; the engine keeps trying once a second.
     InputFailed(String),
+    /// The microphone to listen to could not be opened (`Engine::listen`).
+    EarFailed(String),
     /// The audio callback panicked and has played silence since; said once.
     Broken,
 }
@@ -77,6 +80,7 @@ struct Real {
     start: u64,
     input_pending: bool,
     input_start: u64,
+    ear_start: u64,
     input_lost: Option<Arc<AtomicBool>>,
     /// The rate of the plan the processor holds on the thread, once it has gone there.
     rate: Option<f64>,
@@ -158,6 +162,8 @@ pub struct Engine {
     recorder: Option<Arc<Recorder>>,
     /// The real input that is open: its device, rate and channels.
     input: Option<(String, u32, u16)>,
+    /// The microphone to listen to, open and not yet handed out (`listen`).
+    ear: Option<Ear>,
     /// Whether an input is wanted: set by `open_input`, cleared by `close_input`. While
     /// it is wanted and not open, `tick` tries again once a second.
     input_wanted: bool,
@@ -203,6 +209,7 @@ impl Engine {
             start: 0,
             input_pending: false,
             input_start: 0,
+            ear_start: 0,
             input_lost: None,
             rate: None,
             changed: false,
@@ -287,6 +294,7 @@ impl Engine {
             wanted: false,
             recorder: None,
             input: None,
+            ear: None,
             input_wanted: false,
             input_retry_at: None,
             recording: false,
@@ -1050,6 +1058,9 @@ impl Engine {
                     }
                     self.input_retry_at = Some(Instant::now() + self.retry_delay());
                 }
+                Done::Ear(start, _) if start != real.ear_start => {}
+                Done::Ear(_, Ok(ear)) => self.ear = Some(ear),
+                Done::Ear(_, Err(e)) => events.push(Event::EarFailed(e.to_string())),
                 Done::Garbage(plan) => drop(plan),
             }
         }
@@ -1460,6 +1471,32 @@ impl Engine {
         real.input_pending = true;
         real.thread.send(Job::OpenInput { name, make, start: real.input_start });
         Ok(())
+    }
+
+    /// Listens to the input `device` beside whatever records, or with none to nothing. The
+    /// sound comes by `take_ear` once the device is open; when it cannot be opened an
+    /// `EarFailed` comes instead.
+    pub fn listen(&mut self, device: Option<&str>) {
+        self.ear = None;
+        if let Some(sim) = &mut self.sim {
+            let spec = sim.specs.iter().find(|s| Some(s.name.as_str()) == device).cloned();
+            self.ear = sim.listen(spec);
+        } else if let Some(real) = &mut self.real {
+            real.ear_start += 1;
+            real.thread.send(Job::Listen { name: device.map(String::from), start: real.ear_start });
+        }
+    }
+
+    /// The microphone `listen` asked for, once it is open: handed out once.
+    pub fn take_ear(&mut self) -> Option<Ear> {
+        self.ear.take()
+    }
+
+    /// Says `sound` (mono at `sim::RATE`) into the simulated microphone that is listened to.
+    pub fn sim_say(&mut self, sound: &[f32]) {
+        if let Some(sim) = &mut self.sim {
+            sim.say(sound);
+        }
     }
 
     /// Closes the input, and stops waiting for one.

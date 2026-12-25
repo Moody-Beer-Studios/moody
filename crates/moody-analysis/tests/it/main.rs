@@ -7,4 +7,5 @@ mod notes;
 mod onsets;
 mod pitch;
 mod polyphony;
+mod spoken;
 mod voice;

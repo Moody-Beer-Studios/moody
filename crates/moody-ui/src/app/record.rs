@@ -93,7 +93,7 @@ impl App {
     }
 
     /// The tracks that record when `R` is pressed, and hear their input.
-    pub(super) fn armed(&self) -> Vec<&Track> {
+    pub(crate) fn armed(&self) -> Vec<&Track> {
         self.session.project().tracks_flat().into_iter().map(|(t, _)| t).filter(|t| records(t)).collect()
     }
 
@@ -307,6 +307,7 @@ impl App {
             punch.to = None;
         }
         let last_pos = punch.start;
+        self.began_at = Some(at);
         self.recording = Some(Recording { punch, tracks, midi, tail: None, looped, wrapped: false, last_pos, at, tried: 1 });
         self.message.clear();
         if !self.playing {

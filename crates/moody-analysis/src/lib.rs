@@ -12,6 +12,7 @@ mod peaks;
 mod pitch;
 mod polyphony;
 pub mod tune;
+pub mod voice;
 
 pub use analysis::{Analysis, AnalysisCache};
 pub use beats::{Beats, FEWEST_BEATS, TEMPO_RANGE, beats};

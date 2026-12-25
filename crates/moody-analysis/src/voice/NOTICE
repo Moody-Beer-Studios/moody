@@ -1,0 +1,10 @@
+weights.i8 holds the numbers of a small network that Moody's makers taught to hear spoken
+commands (tools/voice/). None of the sound it was taught with is in it, or in Moody. That sound:
+
+- Multilingual Spoken Words Corpus (English), MLCommons, CC BY 4.0
+- Speech Commands v0.02, Pete Warden, Google, CC BY 4.0
+- GuitarSet, Q. Xi, R. M. Bittner, J. Pauwels, X. Ye, J. P. Bello, CC BY 4.0
+- phrases spoken by Piper's voices, which were themselves made from LibriTTS-R (CC BY 4.0), VCTK
+  (CC BY 4.0) and CMU ARCTIC, each starting from Piper's "lessac" voice
+
+The clips in crates/moody-analysis/tests/files/voice are spoken by Piper's VCTK voice.

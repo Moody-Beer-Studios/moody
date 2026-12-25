@@ -16,6 +16,7 @@ pub(crate) const STOP: Place = Place(Zone::TopBar, "Stop button");
 pub(crate) const PLAY: Place = Place(Zone::TopBar, "Play button");
 pub(crate) const RECORD: Place = Place(Zone::TopBar, "Record button");
 pub(crate) const LOOP: Place = Place(Zone::TopBar, "Loop button");
+pub(crate) const VOICE: Place = Place(Zone::TopBar, "Voice commands button");
 pub(crate) const PRE_ROLL: Place = Place(Zone::TopBar, "Pre-roll button");
 pub(crate) const POSITION: Place = Place(Zone::TopBar, "Position: the bar or the time");
 pub(crate) const POSITION_FIELD: Place = Place(Zone::TopBar, "The position's value being typed");
@@ -44,6 +45,10 @@ pub(crate) const STATUS_PIECE: Place = Place(Zone::StatusLine, "Audio files load
 pub(crate) const STATUS_MESSAGE: Place = Place(Zone::StatusLine, "The message");
 pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "The line elsewhere");
 pub(crate) const STATUS_UPDATE: Place = Place(Zone::StatusLine, "New version's icon");
+
+// Voice commands: the strip over the foot of the lanes.
+pub(crate) const VOICE_STRIP: Place = Place(Zone::Lanes, "Strip of voice commands");
+pub(crate) const VOICE_ALL: Place = Place(Zone::Lanes, "All words, in the strip of voice commands");
 
 // The palette.
 const P: Zone = Zone::Palette;
@@ -219,6 +224,9 @@ const ACTED: &[Place] = &[
     STOP,
     PLAY,
     RECORD,
+    VOICE,
+    VOICE_STRIP,
+    VOICE_ALL,
     LOOP,
     PRE_ROLL,
     POSITION,
@@ -323,6 +331,9 @@ const LEFT_ONLY: &[Place] = &[
     STOP,
     PLAY,
     RECORD,
+    VOICE,
+    VOICE_STRIP,
+    VOICE_ALL,
     LOOP,
     PRE_ROLL,
     POSITION,
@@ -439,6 +450,10 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Lit in the accent while playing"),
     on(&[RECORD], Click, Keys::ANY, "Starts a recording, or stops one, as R does. On the press.")
         .when("Filled red while it records; outlined red while a range is selected, which R would punch into"),
+    on(&[VOICE], Click, Keys::ANY, "Listens for voice commands, or stops listening, as ⇧⌘V does. On the press.")
+        .when("Lit while it is on, with the microphone's level under it once it is open"),
+    on(&[VOICE_ALL], Click, Keys::ANY, "Opens Settings › Voice: every word, and the microphone. On the press."),
+    nothing(&[VOICE_STRIP], Click, Keys::ANY, "the words are there to be said, and the lanes under them take no press"),
     on(&[LOOP], Click, Keys::ANY, "Loops the range, else the whole song, or stops looping, as L does. On the press.")
         .when("Lit while looping; with no range the song loops from its start to where its last item ends, and a recording is not looped"),
     on(&[PRE_ROLL], Click, Keys::ANY, "Sets the pre-roll to 0 bars, or back to the bars it had before (2 when it had none), written to the settings file. On the press.")
@@ -464,7 +479,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[PALETTE_BUTTON], Click, Keys::ANY, "Opens the palette, as ⌘K does. On the press."),
     on(&[COMMENTS_BUTTON_TOP], Click, Keys::ANY, "Shows or hides every pin of a comment and the Comments lane, as Pins in the Comments window does; the conversation open closes. It does not open the list: ⌘5 does. On the press.")
         .when("Lit while they are shown; a red dot while somebody else wrote in an open one since it was last open, shown or not"),
-    on(&[SECTION_BUTTON, STOP, PLAY, RECORD, LOOP, PRE_ROLL, CLICK, ARRANGEMENT, SNAP, COMMENTS_BUTTON_TOP, PALETTE_BUTTON], Hover, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
+    on(&[SECTION_BUTTON, STOP, PLAY, RECORD, VOICE, LOOP, PRE_ROLL, CLICK, ARRANGEMENT, SNAP, COMMENTS_BUTTON_TOP, PALETTE_BUTTON], Hover, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
     on(&[POSITION, TEMPO, SIGNATURE], Hover, Keys::ANY, "The value lights; after a rest a tooltip says what a press does.").cursor("PointingHand on the tempo"),
     nothing(&[BAR_REST], Click, Keys::ANY, "the room between the groups takes no press"),
     // The status line.
