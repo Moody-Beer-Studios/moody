@@ -17,9 +17,7 @@ use eframe::egui::{self, Rect, Shape};
 use eframe::egui_wgpu;
 use egui_kittest::{LazyRenderer, TestRenderer};
 use image::RgbaImage;
-use std::cell::Cell;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -78,6 +76,9 @@ pub fn renderer() -> LazyRenderer {
 
 #[test]
 fn a_first_picture_that_times_out_is_drawn_again_once_the_renderer_is_idle() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     /// Every frame given up on is in the way of the next until it is waited for.
     struct Slow {
         drawn: u32,
