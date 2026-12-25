@@ -350,10 +350,7 @@ impl App {
     pub(crate) fn answer_ask(&mut self, conversation: ConversationId, button: AskButton) {
         match (button, self.assistant.asks.remove(&conversation)) {
             (AskButton::Send, Some(Ask::Question { connection })) => {
-                change(&mut self.assistant, &connection, |c| c.agreed = true);
-                if let Err(why) = self.assistant.write() {
-                    self.message = why;
-                }
+                self.agree_connection(&connection);
                 if let Some(c) = self.assistant.connections.get(&connection).cloned() {
                     self.start_asking(conversation, c);
                 }
@@ -362,6 +359,20 @@ impl App {
             (_, Some(_)) => {}
             (_, None) => {}
         }
+    }
+
+    /// A hosted connection may be sent text from now on.
+    pub(crate) fn agree_connection(&mut self, id: &str) {
+        change(&mut self.assistant, id, |c| c.agreed = true);
+        if let Err(why) = self.assistant.write() {
+            self.message = why;
+        }
+    }
+
+    /// A service that refused tools is asked without them from now on.
+    pub(crate) fn connection_without_tools(&mut self, id: &str) {
+        change(&mut self.assistant, id, |c| c.no_tools = true);
+        let _ = self.assistant.write();
     }
 
     /// What the asking sends: the conversation and what it is on, described as text, and
@@ -458,10 +469,8 @@ impl App {
         let failed = |why: String| format!("Moody could not answer through {name}: {why}");
         let reply = match outcome {
             Ok((reply, tools)) => {
-                // A service that refused tools is asked without them from now on.
                 if !tools && !work.chat.tools.is_empty() && !work.connection.no_tools {
-                    change(&mut self.assistant, &work.connection.id, |c| c.no_tools = true);
-                    let _ = self.assistant.write();
+                    self.connection_without_tools(&work.connection.id);
                     work.connection.no_tools = true;
                 }
                 reply

@@ -32,8 +32,8 @@ const MIN_W: f32 = 480.0;
 
 /// The windows that hold a panel: the mixer's, the Editor's, then the tasks'.
 pub(crate) const SLOTS: usize = 7;
-/// Those, the Comments window and the sheet of *Notes to MIDI…*.
-const WINDOWS: usize = SLOTS + 2;
+/// Those, the Comments window, the sheet of *Notes to MIDI…* and the one to talk to Moody in.
+const WINDOWS: usize = SLOTS + 3;
 /// The panels that can live in a window, in the order of their slots.
 const PANELS: [Lower; SLOTS] =
     [Lower::Mixer, Lower::Editor, Lower::Render, Lower::Media, Lower::Arrangement, Lower::History, Lower::Controller];
@@ -79,6 +79,8 @@ pub(crate) enum Second {
     Comments,
     /// The sheet of *Notes to MIDI…* (`tomidi.rs`).
     ToMidi,
+    /// The conversation with Moody (`agentwindow.rs`).
+    Agent,
     /// A pedal board's window (`mixer/window.rs`), as a plug-in's editor has one.
     Board(FxId),
 }
@@ -90,12 +92,15 @@ impl Second {
             Second::Panel(lower) => lower.slot().unwrap_or_default(),
             Second::Comments | Second::Board(_) => SLOTS,
             Second::ToMidi => SLOTS + 1,
+            Second::Agent => SLOTS + 2,
         }
     }
 }
 
 /// The Comments window's size the first time it opens.
 pub(crate) const COMMENTS_SIZE: Vec2 = vec2(340.0, 560.0);
+/// And that of the one to talk to Moody in.
+pub(crate) const AGENT_SIZE: Vec2 = vec2(360.0, 600.0);
 
 /// The keys typed in a panel's window, for the main window's next frame.
 pub(crate) struct Away {
@@ -110,6 +115,9 @@ pub(crate) struct Outs {
     pub(crate) comments: Option<Out>,
     /// It is to come to the front.
     pub(crate) raise_comments: bool,
+    /// The window to talk to Moody in, once it was opened, and whether it is to come forward.
+    pub(crate) agent: Option<Out>,
+    pub(crate) raise_agent: bool,
     /// So is the sheet of *Notes to MIDI…*.
     pub(crate) raise_to_midi: bool,
     /// The panel whose window is to come to the front.
@@ -177,14 +185,17 @@ impl Outs {
     pub(crate) fn kept(&self) -> Vec<crate::viewfile::PanelWindow> {
         let panels = PANELS.into_iter();
         let panels = panels.filter_map(|lower| self.of(lower).map(|out| (lower.name().to_string(), *out).into()));
-        panels.chain(self.comments.map(|out| (COMMENTS.to_string(), out).into())).collect()
+        let named = |name: &str, out: Option<Out>| out.map(|out| (name.to_string(), out).into());
+        panels.chain(named(COMMENTS, self.comments)).chain(named(AGENT, self.agent)).collect()
     }
 
     pub(crate) fn restore(&mut self, kept: &[crate::viewfile::PanelWindow]) {
-        (self.panels, self.comments) = ([None; SLOTS], None);
+        (self.panels, self.comments, self.agent) = ([None; SLOTS], None, None);
         for window in kept {
             if window.panel == COMMENTS {
                 self.comments = Some(window.out());
+            } else if window.panel == AGENT {
+                self.agent = Some(window.out());
             } else if let Some(slot) = Lower::named(&window.panel).and_then(Lower::slot) {
                 self.panels[slot] = Some(window.out());
             }
@@ -195,10 +206,16 @@ impl Outs {
     pub(crate) fn comments_open(&self) -> bool {
         self.comments.is_some_and(|out| out.open)
     }
+
+    /// Whether the window to talk to Moody in is shown, there or here.
+    pub(crate) fn agent_open(&self) -> bool {
+        self.agent.is_some_and(|out| out.open)
+    }
 }
 
 /// The Comments window as the view file names it.
 const COMMENTS: &str = "comments";
+const AGENT: &str = "agent";
 
 fn title(lower: Lower) -> &'static str {
     lower.title()
@@ -404,28 +421,42 @@ impl App {
             }
             ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, Second::Panel(lower)));
         }
-        let slot = Second::Comments.slot();
-        match self.out.comments.filter(|out| out.open && self.out.windows) {
-            None => self.out.built[slot] = None,
-            Some(out) => {
-                let (pos, size) = *self.out.built[slot].get_or_insert_with(|| fit(out.pos, out.size, &self.screens));
-                let mut builder = self
-                    .dressed(egui::ViewportBuilder::default())
-                    .with_title("Comments")
-                    .with_inner_size(size)
-                    .with_min_inner_size([crate::commentlist::MIN_W, crate::commentlist::MIN_H]);
-                if let Some(pos) = pos {
-                    builder = builder.with_position(pos);
-                }
-                let id = egui::ViewportId::from_hash_of("comments");
-                if std::mem::take(&mut self.out.raise_comments) {
-                    ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
-                }
-                ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, Second::Comments));
-            }
-        }
+        let comments = (self.out.comments, std::mem::take(&mut self.out.raise_comments));
+        let least = vec2(crate::commentlist::MIN_W, crate::commentlist::MIN_H);
+        self.lone_window_ui(ctx, Second::Comments, comments, "Comments", least);
+        let agent = (self.out.agent, std::mem::take(&mut self.out.raise_agent));
+        let least = vec2(crate::agentwindow::MIN_W, crate::agentwindow::MIN_H);
+        self.lone_window_ui(ctx, Second::Agent, agent, "Talk to Moody", least);
         self.tomidi_window_ui(ctx);
         self.board_windows_ui(ctx);
+    }
+
+    /// A window that is no panel's, while it is shown: the Comments window, and the one to
+    /// talk to Moody in.
+    fn lone_window_ui(
+        &mut self,
+        ctx: &egui::Context,
+        window: Second,
+        (out, raise): (Option<Out>, bool),
+        title: &str,
+        least: Vec2,
+    ) {
+        let slot = window.slot();
+        let Some(out) = out.filter(|out| out.open && self.out.windows) else {
+            self.out.built[slot] = None;
+            return;
+        };
+        let (pos, size) = *self.out.built[slot].get_or_insert_with(|| fit(out.pos, out.size, &self.screens));
+        let mut builder =
+            self.dressed(egui::ViewportBuilder::default()).with_title(title).with_inner_size(size).with_min_inner_size(least);
+        if let Some(pos) = pos {
+            builder = builder.with_position(pos);
+        }
+        let id = egui::ViewportId::from_hash_of(title.to_lowercase());
+        if raise {
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+        }
+        ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, window));
     }
 
     /// The sheet of *Notes to MIDI…* in its window: always as big, where the system puts it.
@@ -543,6 +574,7 @@ impl App {
             let title = match window {
                 Second::Panel(lower) => title(lower).to_string(),
                 Second::Comments => "Comments".to_string(),
+                Second::Agent => "Talk to Moody".to_string(),
                 Second::ToMidi => crate::tomidi::TITLE.to_string(),
                 Second::Board(fx) => self.board_window_title(fx),
             };
@@ -551,6 +583,7 @@ impl App {
         match window {
             Second::Panel(lower) => self.lower_panel(ui, lower),
             Second::Comments => self.comment_window(ui),
+            Second::Agent => self.agent_window(ui),
             Second::ToMidi => self.tomidi_window(ui),
             Second::Board(fx) => self.board_window(ui, fx),
         }
@@ -582,6 +615,7 @@ impl App {
         let out = match window {
             Second::Panel(_) => &mut self.out.panels[slot],
             Second::Comments => &mut self.out.comments,
+            Second::Agent => &mut self.out.agent,
             Second::ToMidi => {
                 if close {
                     self.close_notes_to_midi();

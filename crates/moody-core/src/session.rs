@@ -15,9 +15,11 @@ mod batch;
 mod comments;
 mod going;
 mod limit;
+mod sentence;
 mod settings;
 
 pub use limit::HISTORY_BYTES;
+pub use sentence::StepIs;
 
 pub use comments::{Author, secs_at, ticks_at};
 pub(crate) use comments::{TimeMove, TimeMoves};
