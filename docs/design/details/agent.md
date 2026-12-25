@@ -1,6 +1,6 @@
 # Talk to Moody
 
-Builder details for the design page's `#agent`. A proposal: nothing is built. The mock is `mock/47-agent.js`.
+Builder details for the design page's `#agent`, decided 2026-12-25, built in three steps: the first is built. The mock is `mock/47-agent.js`.
 
 ## The conversation and its jobs
 
@@ -48,18 +48,43 @@ Builder details for the design page's `#agent`. A proposal: nothing is built. Th
   (older parts shortened).
 - The conversation is kept in `.moody/`, with the view: on this computer, not in `comments.jsonl`, not in a project sent on.
 
+## As built (step 1, typed)
+
+- **The window** (`agent.window`, ⌘6, View menu): 360 by 600 points, a window of its own, or drawn at the right of the
+  lanes where the system gives no second one. ⌘6 opens it and gives its field the keys; from the song it gives them again;
+  while typing it hides the window. Return sends, Esc or a press in the song gives the keys back.
+- **A sentence** goes with the song described, *this*, the playhead, the range and the last 40 lines (older ones cut short).
+  The model has four tools: `describe`, `analyse`, `actions` and `run`, 16 rounds at most.
+- **`run`** takes an action, its arguments, the items or tracks it is on (selected meanwhile, then your selection comes
+  back) and a few words saying what it does, which is the line under your sentence. Allowed: the session's actions but
+  those on comments, macros, the transport, the view, saving, freezing. Everything a sentence did is one undo step.
+- **Asked first**, with a button that says what it does and *Leave it*: renders, *Collect files*, removing a track preset,
+  saving a version.
+- ***Undo*** takes back the sentence: as ⌘Z when it is the newest step, else that step alone (`edit.undo_alone`), which may
+  be refused when later edits build on it.
+- **Held** while a take is recorded, a proposal is auditioned or something is dragged; the message line says *Moody answers
+  after this take*.
+- **Kept** in `.moody/agent.json`, the last 400 lines. The undo steps are not: after opening the project again there is
+  no *Undo* under the old lines, though the history still has the steps.
+- **The status line** says *Moody is at work*, and *Moody answered* when an answer came with the window closed.
+- **Differs from the mock:** the sentences to try are there only while the conversation is empty.
+- Bigger work is not a job yet: until step 2 it is done at once too, as one undo step, or the model says what it would do.
+
 ## In the code
 
-What there is to build on: `moody-assistant` (`connection.rs`, `wire.rs`, `tools.rs` with `describe`, `analyse`, `actions`,
-`propose`, `ask.rs` for what the model is told), `Session::fork` and `Session::proposed` (`moody-core/src/session/comments.rs`),
-the asking, the audition and the ghost in `moody-ui/src/assistant.rs` (`Work`, `Audition`, `Ghost`), and `moody mcp`
+- `moody-ui/src/agent.rs` (`Agent`, `Line`, `Wish`; `ask_agent`, `poll_agent`, `agent_does`, `undo_sentence`; `AT_ONCE`,
+  `AT_ONCE_WHOLE` and `ASKED` say what it may do and what is asked first), `agentwindow.rs` (the window, `AgentLayout`),
+  `panelwindow.rs` (`Second::Agent`), `gestures/overlays.rs` (`AGENT_*`, `STATUS_AGENT`), `pointer.rs` (`Part::Agent`).
+- `moody-core/src/session/sentence.rs`: `join_since` makes the steps of a sentence one, `step_is` says what became of it.
+- `moody-assistant`: `ask::sentence` and its system prompt, `tools::agent_tools`.
+- Tests: `moody-ui/tests/it/window/agent.rs`, with a stand-in for the model.
+
+For the jobs: `Session::fork` and `Session::proposed` (`moody-core/src/session/comments.rs`), the asking, the audition and the ghost in `moody-ui/src/assistant.rs` (`Work`, `Audition`, `Ghost`), and `moody mcp`
 (`outside.rs`), whose tools are the same.
 
 ## To build
 
-1. **The conversation, typed**, with what it does at once: the window (`agent.window`, ⌘6), `agent.ask` with `text`, a tool
-   `run` that runs an action as part of the sentence's undo step. The rig, with a stand-in client: *Bass 2 dB down* is one
-   undo step and its *Undo* takes it back; an action that removes files is asked first. (Mock: *The conversation*.)
+1. **The conversation, typed**: built, see above.
 2. **Jobs** on forks, side by side, their place on the lanes, *Listen*, *Keep it*, *Drop it*, variants (`job.listen`,
    `job.next`, `job.keep`, `job.drop`, `job.stop`). The rig: the project is untouched until *Keep it*, which is one undo
    step; a job whose item was deleted meanwhile does not apply. The listening pack: the switch between with and without

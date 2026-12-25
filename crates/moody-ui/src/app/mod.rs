@@ -723,6 +723,10 @@ pub struct App {
     /// The comments' pins and the conversation open at one (`comments.rs`).
     pub(crate) comments: crate::comments::Comments,
     pub(crate) comment_list: crate::commentlist::CommentList,
+    /// The conversation with Moody.
+    pub(crate) agent: crate::agent::Agent,
+    /// Why the last action did nothing, for the agent, which ran it.
+    pub(crate) refused: Option<String>,
     /// The left zone's inspector (`inspector.rs`).
     pub(crate) inspector: crate::inspector::Inspector,
     pub(crate) track_list: crate::tracklist::TrackList,
@@ -850,6 +854,8 @@ impl App {
             colour_picker: Default::default(),
             comments: Default::default(),
             comment_list: Default::default(),
+            agent: Default::default(),
+            refused: None,
             inspector: Default::default(),
             track_list: Default::default(),
             zone: Default::default(),
@@ -1132,6 +1138,9 @@ impl App {
     }
 
     pub(crate) fn settle(&mut self, result: Result<(), Error>, cursor_before: f64) {
+        if let Err(e) = &result {
+            self.refused = Some(e.to_string());
+        }
         match result {
             Ok(()) | Err(Error::Disabled(_)) => {}
             Err(e) => self.message = e.to_string(),
@@ -1700,9 +1709,10 @@ impl App {
         self.share_settings();
         self.share_author();
         self.poll_assistant();
+        self.poll_agent();
         self.poll_reports(ctx);
         self.updates_frame(ctx);
-        if self.assistant.waiting() {
+        if self.assistant.waiting() || self.agent.waiting() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         self.sync(ctx);
@@ -1722,6 +1732,7 @@ impl App {
         self.updates_pointer();
         self.conversation_pointer();
         self.comment_list_pointer();
+        self.agent_pointer();
         self.properties_pointer();
         self.tomidi_pointer();
         self.replace_window_pointer();
@@ -1793,6 +1804,7 @@ impl App {
         self.io_list_ui(ctx);
         self.colour_picker_ui(ctx);
         self.comment_list_ui(ctx);
+        self.agent_ui(ctx);
         self.conversation_ui(ctx);
         // A palette opened from a pedal board's window is drawn there.
         if self.out.palette_in.is_none() {

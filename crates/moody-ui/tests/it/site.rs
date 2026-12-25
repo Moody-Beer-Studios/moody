@@ -256,6 +256,30 @@ fn controller() {
     shoot(&mut rig, "controller", window, 2.0);
 }
 
+/// The conversation beside the song: a sentence done at once, and a question answered.
+#[test]
+#[ignore = "writes the site's pictures: run by tools/site.sh"]
+fn talking() {
+    use crate::window::agent::{answers, connected, layout, run, say, until};
+    let mut rig = open("site-talking");
+    let vocal = id_of(&rig, "Vocal").to_string();
+    let down = run("track.adjust_gain", serde_json::json!({ "db": 2.0 }), &[&vocal], "The Vocal up 2 dB");
+    let left = run("track.set_pan", serde_json::json!({ "pan": -0.15 }), &[&vocal], "And a little to the left");
+    let about = "Mostly. In bars 5 and 6 it comes 15 to 20 ms after the kick, everywhere else within 8 ms. I can \
+        line it up in those two bars.";
+    connected(&mut rig, answers(vec![(vec![vec![down, left]], ""), (vec![], about)]));
+    rig.key(Key::Num0, CMD);
+    say(&mut rig, "The vocal a bit louder, and a little to the left");
+    until(&mut rig, "And a little");
+    say(&mut rig, "Is the bass on time with the kick in the verse?");
+    until(&mut rig, "line it up");
+    rig.move_to(pos2(2.0, 2.0), NONE);
+    rig.wait(2.0);
+    let window = layout(&rig).rect;
+    let at = Rect::from_min_max(pos2(window.left() - 520.0, window.top()), window.max);
+    shoot(&mut rig, "talking", at, 1.5);
+}
+
 /// A key's line: what it does, the Mac's key and the key on Windows and Linux.
 type Row = (String, String, String);
 

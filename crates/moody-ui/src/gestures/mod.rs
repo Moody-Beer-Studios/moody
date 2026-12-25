@@ -89,6 +89,7 @@ pub(crate) enum Zone {
     ColourPicker,
     Conversation,
     CommentsWindow,
+    Agent,
     Projects,
     Window,
 }
@@ -137,6 +138,7 @@ impl Zone {
             Zone::ColourPicker => "Track colour picker",
             Zone::Conversation => "Conversation",
             Zone::CommentsWindow => "Comments window",
+            Zone::Agent => "Talk to Moody",
             Zone::Projects => "Projects",
             Zone::Window => "Window",
         }

@@ -120,6 +120,12 @@ impl App {
             }
             crate::commentlist::WINDOW => self.toggle_comment_window(),
             crate::commentlist::TOGGLE => self.toggle_comments_shown(),
+            crate::agent::WINDOW => self.toggle_agent_window(),
+            crate::agent::ASK => {
+                self.open_agent_window();
+                self.ask_agent(args["text"].as_str().unwrap_or_default());
+            }
+            crate::agent::STOP => self.stop_agent(),
             "click.panel" => self.toggle_click_panel(),
             "arrangement.panel" => self.toggle_lower(crate::panel::Lower::Arrangement),
             crate::controller::TOGGLE => self.toggle_lower(crate::panel::Lower::Controller),
@@ -300,6 +306,19 @@ impl App {
             self.tie_panel_keys(&mut events);
             self.choice_list_keys(&mut events);
             self.controller_keys(&mut events);
+        }
+        // What opened over the window while the field had the keys has them first.
+        let over = news
+            || self.palette.is_some()
+            || self.settings_window.is_some()
+            || self.about.is_some()
+            || self.feedback.is_some()
+            || self.context.is_some()
+            || self.rename.is_some()
+            || self.replace_list.is_some()
+            || self.conversation_typing();
+        if !over {
+            self.agent_keys(&mut events);
         }
         if news {
             self.held.clear();

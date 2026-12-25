@@ -235,6 +235,7 @@ impl App {
             Capture,
             Dropouts,
             Comments,
+            Agent,
             Task(Lower),
             Found,
             Undo,
@@ -280,6 +281,22 @@ impl App {
                     self.key_label(crate::commentlist::WINDOW),
                     crate::commentlist::WINDOW,
                 ),
+            });
+        }
+        // Moody at work, or an answer nobody saw, while its window is closed.
+        let words = match (self.agent.waiting(), self.agent.unseen) {
+            _ if self.out.agent_open() => None,
+            (true, _) => Some("Moody is at work".to_string()),
+            (false, 0) => None,
+            (false, 1) => Some("Moody answered".to_string()),
+            (false, n) => Some(format!("Moody answered · {n}")),
+        };
+        if let Some(words) = words {
+            pieces.push(Piece {
+                id: "agent",
+                parts: vec![Bit::words(words)],
+                act: Act::Agent,
+                tip: ("The conversation with Moody".into(), self.key_label(crate::agent::WINDOW), crate::agent::WINDOW),
             });
         }
         // What a task's window has to say while it is closed; a click opens it.
@@ -455,6 +472,7 @@ impl App {
                     places::STATUS_DROPOUTS
                 }
                 Act::Comments => places::STATUS_COMMENTS,
+                Act::Agent => places::STATUS_AGENT,
                 Act::Task(_) => places::STATUS_TASK,
                 Act::Found => places::STATUS_FOUND,
                 Act::Undo => places::STATUS_UNDO,
@@ -501,6 +519,7 @@ impl App {
                 Act::Capture => self.run_command("transport.capture", Value::Null),
                 Act::Dropouts => self.xruns_seen = load.xruns,
                 Act::Comments => self.open_comment_window(),
+                Act::Agent => self.open_agent_window(),
                 Act::Task(lower) => self.open_task(lower),
                 Act::Found => self.run_command("media.relink_found", Value::Null),
                 Act::Undo => self.open_status_menu("undo", crate::context::Target::UndoHistory),

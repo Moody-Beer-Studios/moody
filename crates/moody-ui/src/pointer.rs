@@ -40,6 +40,9 @@ pub(crate) enum Part {
     /// The list of comments while it is drawn inside the main window (`commentlist.rs`); in
     /// a window of its own it is that window's.
     Comments,
+    /// The window to talk to Moody in while it is drawn inside the main one (`agentwindow.rs`);
+    /// in a window of its own it is that window's.
+    Agent,
     /// The list of a track's fx that its header's chip opens: it covers a part of the window.
     FxList,
     /// The list its io button opens (`iolist.rs`), which lies over the window the same way.

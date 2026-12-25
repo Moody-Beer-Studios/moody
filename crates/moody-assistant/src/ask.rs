@@ -52,3 +52,48 @@ pub fn chat(format: Format, described: &str, messages: &[Said]) -> Chat {
     chat.user(&text);
     chat
 }
+
+/// What the one spoken to in the window is (`#agent`): it does things, where the one in a
+/// comment proposes them.
+pub const AGENT: &str = "You are Moody, the agent inside Moody, a digital audio workstation. One musician talks to \
+you while they play, often with an instrument in their hands, so you act on what they say and answer in few words. \
+You are given text, never audio: a description of the song, and analyses when you call `analyse`. \
+`actions` finds what Moody can do and `run` does it, at once. Everything run for one sentence is one undo step. \
+Run what was asked for in so many words, and nothing besides. When a request needs judgement or many edits (tighten \
+the drums, tune a line, balance the song), do not start on it: say in a sentence or two what you would do and which \
+part you could do now, and do that when they say yes. When it is not clear which track, item or place they mean, \
+ask one short question. \"This\" and \"here\" are what the request says they are. \
+Look an action up with `actions` before you first run it, and give its arguments as it lists them; positions are in \
+seconds there. To set a level by an amount, work it out from the level you are told. When a run fails, say so; never \
+say that something was done that was not. What you ran is shown under your answer with Undo, so do not repeat it: \
+answer with nothing or with what they need to know besides. \
+Do not invent measurements you were not given. Write one or two plain sentences, no headings, lists or tables.";
+
+/// A sentence said to the agent: what the song and the window are like now, what was said
+/// before it, oldest first, and the sentence itself.
+pub fn sentence(format: Format, now: &str, before: &[Said], sentence: &str) -> Chat {
+    let mut chat = Chat::new(format, AGENT);
+    let mut text = now.trim_end().to_string();
+    if !before.is_empty() {
+        text.push_str("\n\nThe conversation before, oldest first:\n");
+        for (n, m) in before.iter().enumerate() {
+            let who = if m.assistant { "You" } else { m.who.as_str() };
+            let most = if n + NEAR < before.len() { FAR_CHARS } else { usize::MAX };
+            text.push_str(&format!("\n{who}: {}\n", shortened(m.text.trim(), most)));
+        }
+    }
+    text.push_str(&format!("\n\nNow they say: {}", sentence.trim()));
+    chat.user(&text);
+    chat
+}
+
+/// How many of the newest messages go along whole, and how much of each older one.
+const NEAR: usize = 8;
+const FAR_CHARS: usize = 160;
+
+fn shortened(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
+        Some((at, _)) => format!("{}…", &text[..at]),
+        None => text.to_string(),
+    }
+}

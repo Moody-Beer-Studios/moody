@@ -12,6 +12,7 @@ use std::time::Instant;
 use crate::rig::*;
 
 mod about;
+pub mod agent;
 mod arrangements;
 mod assistant;
 mod automation;

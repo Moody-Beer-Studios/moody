@@ -2758,6 +2758,18 @@ need nothing else running.) Two rules:
   question waits until the client is told to read the comments. Nothing is rendered through
   it, and no action is run but a proposal's: an assistant's change is a proposal.
 
+- **Talking to it** (the design page's section *Talk to Moody*, `docs/design/details/agent.md`). A
+  conversation of its own beside the comments, one a project, where what is asked for is done.
+  The first rule above has an exception here: what you ask for in so many words is not a proposal
+  but done at once, a sentence one undo step, with *Undo* under it. What undo does not bring back
+  is asked first.
+
+  **As built (step 1, 2026-12-25).** *Talk to Moody* (`agent.window`, `⌘6`) is a window over the
+  connection *@Moody* uses. The model finds an action with `actions` and does it with `run`: an
+  action of the session, or one of the window's (the transport, the view, saving). Nothing is sent
+  and nothing runs while a take is recorded. The conversation is kept in `.moody/agent.json`, on
+  this computer. To come: bigger work as jobs on forks of the session, heard first; and speaking.
+
 ## 17. Look
 
 - Flat, quiet chrome; colour belongs to the content. One accent (amber) for playhead,

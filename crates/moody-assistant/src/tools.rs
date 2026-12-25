@@ -5,8 +5,8 @@
 
 use crate::describe;
 use crate::wire::{Call, Tool};
-use moody_core::{Kind, Lit, Run, Session};
-use moody_model::{ItemId, Proposal, Target};
+use moody_core::{Kind, Lit, Param, Run, Session};
+use moody_model::{ItemId, Proposal, Target, TrackId};
 use serde_json::{Value, json};
 
 /// The most actions `actions` lists with their arguments.
@@ -14,8 +14,50 @@ const LISTED: usize = 30;
 /// The titles of a group's first actions that `actions` shows to say what the group is.
 const EXAMPLES: usize = 2;
 
+fn tool(name: &str, doc: &str, schema: Value) -> Tool {
+    Tool { name: name.into(), doc: doc.into(), schema }
+}
+
+/// The tools of the assistant named in a comment, and of `moody mcp`.
 pub fn tools() -> Vec<Tool> {
-    let tool = |name: &str, doc: &str, schema: Value| Tool { name: name.into(), doc: doc.into(), schema };
+    let mut tools = reading("The actions Moody can apply, which a proposal names", "the conversation is on");
+    tools.push(tool(
+        "propose",
+        "Proposes one change for the people in the conversation to audition and apply: an action by its id with its \
+         arguments, run with the items named selected (by default the items the conversation is on). Nothing changes \
+         until somebody applies it. Propose at most one, and say in your answer what it does.",
+        json!({ "type": "object", "properties": {
+            "action": { "type": "string", "description": "An action's id, from `actions`" },
+            "args": { "type": "object", "description": "Its arguments, by name" },
+            "items": { "type": "array", "items": { "type": "string" }, "description": "The ids of the items it acts on" },
+            "says": { "type": "string", "description": "What it does, in a short line: \"Raise bar 2 by 4 dB\"" }
+        }, "required": ["action", "says"] }),
+    ));
+    tools
+}
+
+/// The tools of the one spoken to in the window (`#agent`): `run` in place of `propose`.
+pub fn agent_tools() -> Vec<Tool> {
+    let mut tools = reading("What Moody can do, which `run` names", "\"this\" is");
+    tools.push(tool(
+        "run",
+        "Does one thing at once: an action by its id with its arguments. An action on items or tracks works on those \
+         named here, else on what is selected. Everything run for one sentence is one undo step. Where the list says the \
+         person is asked first, it runs only when they say yes.",
+        json!({ "type": "object", "properties": {
+            "action": { "type": "string", "description": "An action's id, from `actions`" },
+            "args": { "type": "object", "description": "Its arguments, by name" },
+            "items": { "type": "array", "items": { "type": "string" }, "description": "The ids or names of the items it acts on" },
+            "tracks": { "type": "array", "items": { "type": "string" }, "description": "The names or ids of the tracks it acts on" },
+            "says": { "type": "string", "description": "What was done, in a short line: \"Bass to -8 dB\"" }
+        }, "required": ["action", "says"] }),
+    ));
+    tools
+}
+
+/// The tools that only read: `listing` says what `actions` lists, `rest` what `analyse` takes
+/// with nothing named.
+fn reading(listing: &str, rest: &str) -> Vec<Tool> {
     vec![
         tool(
             "describe",
@@ -24,9 +66,11 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "analyse",
-            "An analysis as text: of an item (by its id or name), or of what plays on a track (by name) from one bar to \
-             another; with nothing named, of what the conversation is on. Loudness by bar, hits against the sixteenth \
-             grid, sung notes with their cents, MIDI notes.",
+            &format!(
+                "An analysis as text: of an item (by its id or name), or of what plays on a track (by name) from one bar to \
+                 another; with nothing named, of what {rest}. Loudness by bar, hits against the sixteenth grid, sung notes \
+                 with their cents, MIDI notes."
+            ),
             json!({ "type": "object", "properties": {
                 "item": { "type": "string", "description": "An item's id or name" },
                 "track": { "type": "string", "description": "A track's name" },
@@ -36,24 +80,14 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "actions",
-            "The actions Moody can apply, which a proposal names: each with its id, title and arguments. Give words to \
-             find (\"gain\", \"quantize\", \"tempo\"), or a group to list its actions; with neither, the groups.",
+            &format!(
+                "{listing}: each with its id, title and arguments. Give words to find (\"gain\", \"quantize\", \
+                 \"tempo\"), or a group to list its actions; with neither, the groups."
+            ),
             json!({ "type": "object", "properties": {
                 "find": { "type": "string", "description": "Words in the actions' ids or titles" },
                 "group": { "type": "string", "description": "A group, from `actions` with neither: \"item\", \"track\"" }
             } }),
-        ),
-        tool(
-            "propose",
-            "Proposes one change for the people in the conversation to audition and apply: an action by its id with its \
-             arguments, run with the items named selected (by default the items the conversation is on). Nothing changes \
-             until somebody applies it. Propose at most one, and say in your answer what it does.",
-            json!({ "type": "object", "properties": {
-                "action": { "type": "string", "description": "An action's id, from `actions`" },
-                "args": { "type": "object", "description": "Its arguments, by name" },
-                "items": { "type": "array", "items": { "type": "string" }, "description": "The ids of the items it acts on" },
-                "says": { "type": "string", "description": "What it does, in a short line: \"Raise bar 2 by 4 dB\"" }
-            }, "required": ["action", "says"] }),
         ),
     ]
 }
@@ -94,6 +128,10 @@ pub fn doing(session: &Session, call: &Call) -> String {
         "analyse" => "is analysing…".into(),
         "actions" => "is looking for what it can do…".into(),
         "propose" => "is writing a proposal…".into(),
+        "run" => match text("says") {
+            says if says.is_empty() => "is at work…".into(),
+            says => format!("{says}…"),
+        },
         _ => "is thinking…".into(),
     }
 }
@@ -105,7 +143,7 @@ pub fn run(session: &Session, on: &Target, call: &Call) -> Ran {
     match call.name.as_str() {
         "describe" => Ran::Said(describe::song(session)),
         "analyse" => analyse(session, on, &text("item"), &text("track"), bar(&input["from_bar"]), bar(&input["to_bar"])),
-        "actions" => Ran::Said(actions(session, &text("find"), &text("group"))),
+        "actions" => Ran::Said(listed(&proposals(session), &text("find"), &text("group"))),
         "propose" => propose(session, on, input),
         other => Ran::Failed(format!("there is no tool \"{other}\"")),
     }
@@ -116,7 +154,7 @@ fn bar(value: &Value) -> Option<u32> {
 }
 
 /// An item by its id, or by its name or its track's.
-fn find_item(session: &Session, named: &str) -> Option<ItemId> {
+pub fn find_item(session: &Session, named: &str) -> Option<ItemId> {
     let project = session.project();
     if let Some(id) = named.parse::<ItemId>().ok().filter(|id| project.item(*id).is_some()) {
         return Some(id);
@@ -128,6 +166,29 @@ fn find_item(session: &Session, named: &str) -> Option<ItemId> {
             (name == named || (name.is_empty() && track.props.name.to_lowercase() == named)).then_some(item.id)
         })
     })
+}
+
+/// A track by its id, or by its name where one track has it: else why not.
+pub fn find_track(session: &Session, named: &str) -> Result<TrackId, String> {
+    let project = session.project();
+    if let Some(id) = named.parse::<TrackId>().ok().filter(|id| project.track(*id).is_some()) {
+        return Ok(id);
+    }
+    let named = named.trim();
+    let found: Vec<TrackId> = project
+        .all_tracks()
+        .into_iter()
+        .filter(|t| t.props.name.trim().to_lowercase() == named.to_lowercase())
+        .map(|t| t.id)
+        .collect();
+    match found.as_slice() {
+        [one] => Ok(*one),
+        [] => Err(format!("there is no track \"{named}\"")),
+        several => {
+            let ids: Vec<String> = several.iter().map(TrackId::to_string).collect();
+            Err(format!("{} tracks are called \"{named}\": name one by its id: {}", several.len(), ids.join(", ")))
+        }
+    }
 }
 
 fn analyse(session: &Session, on: &Target, item: &str, track: &str, from: Option<u32>, to: Option<u32>) -> Ran {
@@ -164,6 +225,22 @@ fn proposable(session: &Session) -> impl Iterator<Item = &moody_core::ActionDef>
     session.actions().iter().filter(|a| matches!(a.run, Run::Edit(_)) && !a.id.starts_with("comment."))
 }
 
+/// Something `actions` lists: an action of the session's, or a command of the window's.
+#[derive(Clone, Copy, Debug)]
+pub struct Ability {
+    pub id: &'static str,
+    pub title: &'static str,
+    /// Other words to find it under.
+    pub also: &'static str,
+    pub params: &'static [Param],
+    /// The person is asked before it runs: undo does not bring back what it does.
+    pub asks: bool,
+}
+
+fn proposals(session: &Session) -> Vec<Ability> {
+    proposable(session).map(|a| Ability { id: a.id, title: a.title, also: a.also, params: a.params, asks: false }).collect()
+}
+
 /// An action's group: what its id has before the dot.
 fn group(id: &str) -> &str {
     id.split_once('.').map_or(id, |(group, _)| group)
@@ -171,12 +248,12 @@ fn group(id: &str) -> &str {
 
 /// With nothing asked, the groups only, so that an assistant outside does not pay for 250
 /// titles before it knows what it looks for.
-fn actions(session: &Session, find: &str, group_named: &str) -> String {
+pub fn listed(abilities: &[Ability], find: &str, group_named: &str) -> String {
     let words: Vec<String> = find.split_whitespace().map(str::to_lowercase).collect();
     let group_named = group_named.trim_end_matches('.').to_lowercase();
     if words.is_empty() && group_named.is_empty() {
         let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
-        for a in proposable(session) {
+        for a in abilities {
             match groups.iter_mut().find(|(g, _)| *g == group(a.id)) {
                 Some((_, titles)) => titles.push(a.title),
                 None => groups.push((group(a.id), vec![a.title])),
@@ -194,7 +271,8 @@ fn actions(session: &Session, find: &str, group_named: &str) -> String {
         }
         return out;
     }
-    let found: Vec<_> = proposable(session)
+    let found: Vec<_> = abilities
+        .iter()
         .filter(|a| group_named.is_empty() || group(a.id) == group_named)
         .filter(|a| {
             let hay = format!("{} {} {}", a.id, a.title, a.also).to_lowercase();
@@ -216,7 +294,7 @@ fn actions(session: &Session, find: &str, group_named: &str) -> String {
     }
     let mut out = String::new();
     for a in found {
-        out.push_str(&format!("- {} \"{}\"", a.id, a.title));
+        out.push_str(&format!("- {} \"{}\"{}", a.id, a.title, if a.asks { " (the person is asked first)" } else { "" }));
         if a.params.is_empty() {
             out.push_str(", no arguments; it acts on the selected items or what is under the cursor\n");
             continue;
