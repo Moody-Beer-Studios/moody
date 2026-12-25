@@ -1,11 +1,13 @@
 use super::{
-    Config, Scale,
+    Config, Scale, Version,
     action::Action,
     voicing::{Response, Voicing},
 };
 use std::f64::consts::{PI, TAU};
 
 const SUB: usize = 4;
+/// Beside the three wires, a mode shared by the whole unison.
+const SHARED: usize = 3;
 const NO_SLOT: u16 = u16::MAX;
 
 /// One sample of a run of modes. The branches are chosen once per run, not per mode, so
@@ -130,10 +132,14 @@ struct Voice {
     send: f64,
     loss_send: f64,
     compliance: f64,
+    /// Fraction of a soft blow's extra loss at this frequency.
+    soft_loss: f64,
     n: u16,
     hz: f64,
     /// Hammer projection without the strike-position factor.
     reach: f64,
+    /// The wire the hammer meets, or SHARED for a part common to all wires.
+    contact: u8,
     lateral: bool,
     wire: u8,
     /// The free step at the wire's rest tension; `Mode::full` is this turned by the stretch.
@@ -178,12 +184,13 @@ const LINE_POWER: f64 = 3.2;
 const MEDIUM_BLOW: f64 = 2.546;
 
 pub(crate) struct Course {
+    version: Version,
     lines: Vec<Line>,
     /// The Phantoms row scales the lines too: most of them are phantoms.
     line_gain: f64,
     /// Version 2: the power of the blow's speed the key answers with; 1 is the action's own.
     touch: f64,
-    /// Version 2: the dB a softer blow loses of the upper partials, for each dB it is slower than a medium one.
+    /// The dB a softer blow loses of the upper partials for each dB it is slower than a medium one.
     soft: f64,
     /// The blow's strength against a medium one, on the sample it lands, for the body's thump;
     /// the model takes it.
@@ -248,7 +255,7 @@ pub(crate) struct Course {
 
 impl Course {
     pub fn new(mut design: Scale, cfg: &Config) -> Self {
-        let fitted = cfg.fitted.then(|| super::fitted::fitted().key(design.midi));
+        let fitted = (cfg.version != Version::First).then(|| super::fitted::fitted().key(design.midi));
         if let Some(key) = fitted.filter(|key| key.inharmonicity > 0.) {
             design.inharmonicity = key.inharmonicity;
         }
@@ -267,7 +274,7 @@ impl Course {
         };
         // Unison spread in cents narrows towards the high treble.
         let width = (1. + 0.13 * (k * 2.39).sin()) * cfg.unison * spread * (310. / f).min(1.38);
-        let voicing = Voicing::new(design.midi, f, cfg.board_thickness_mm, !cfg.fitted);
+        let voicing = Voicing::new(design.midi, f, cfg.board_thickness_mm, fitted.is_none());
         let ratio = design.strike_fraction * (0.968 + 0.026 * (1.73 * k).cos());
         let b = design.inharmonicity;
         // No two wires are drawn exactly alike: a few percent of stiffness each,
@@ -279,6 +286,9 @@ impl Course {
         let ea = 2.05e11 * PI * design.core_m.powi(2) / 4.;
         let tension = design.tension_n;
         let pi_l = PI / design.length_m;
+        // The softest recorded bass notes lose much of the buzz above 500 Hz. Start the
+        // roll-off up to 1.6 octaves lower there, still reaching its full depth at 2.8 kHz.
+        let lower = if cfg.version == Version::Third { 1.6 * ((55. - k) / 12.).clamp(0., 1.) } else { 0. };
         let mut pickups = vec![];
         for n in 1..=144 {
             let freq = design.partial_hz(n);
@@ -327,6 +337,18 @@ impl Course {
             // fade, and each further part one mode at its own distance in pitch.
             let exact = tab.is_some_and(|t| t.exact());
             let parts: Vec<_> = tab.map(|t| t.parts().collect()).unwrap_or_default();
+            // Leave small tuning differences alone. If the fundamental settles more than
+            // five cents out, translate all its parts together so their beat rates survive.
+            let mut centre = freq;
+            if n == 1
+                && cfg.version == Version::Third
+                && let Some(partial) = tab
+            {
+                let offset = partial.sustain_offset();
+                if (1200. * ((freq + offset) / freq).log2()).abs() > 5. {
+                    centre -= offset;
+                }
+            }
             let axes = match tab {
                 Some(_) => 1 + parts.len(),
                 None if n <= 4 => 2,
@@ -384,7 +406,7 @@ impl Course {
                     let stiff = ((1. + b * wire_b * nn) / (1. + b * nn) * (1. + b) / (1. + b * wire_b)).sqrt();
                     let apart = glow.and_then(|g| g.apart_hz).filter(|_| lateral);
                     let split = if apart.is_some() { 0. } else { split };
-                    let hz = freq * stiff * 2f64.powf((unison + split) / 1200.) + apart.unwrap_or(0.);
+                    let hz = centre * stiff * 2f64.powf((unison + split) / 1200.) + apart.unwrap_or(0.);
                     let reach = projection * (-0.5 * (a * footprint).powi(2)).exp() / mass.sqrt();
                     voices.push(Voice {
                         sub: Rotation::new(hz, loss, dt / SUB as f64),
@@ -395,9 +417,23 @@ impl Course {
                         send: 1.,
                         loss_send: 0.,
                         compliance,
+                        // The fundamental already has the key's touch curve. Applying the
+                        // treble roll-off to it as well left little but the knock at the top.
+                        soft_loss: if cfg.version == Version::Third && n == 1 {
+                            0.
+                        } else {
+                            (((hz / 1000.).log2() + lower) / (1.5 + lower)).clamp(0., 1.)
+                        },
                         n: n as u16,
                         hz,
                         reach,
+                        // The first two versions met the modes in rows, even where one fitted
+                        // part stood for all wires and the rest of the row belonged to the next partial.
+                        contact: match cfg.version {
+                            Version::Third if exact && lateral => SHARED,
+                            Version::Third => j,
+                            _ => voices.len() % design.wires,
+                        } as u8,
                         lateral,
                         wire: j as u8,
                         base: Rotation::new(hz, loss, dt),
@@ -418,7 +454,12 @@ impl Course {
                 }
             }
         }
-        let low = modes.len().min(design.wires * 8);
+        let mut low = modes.len().min(design.wires * 8);
+        // Keep a whole partial in the sympathetic set, even when it has just one shared part.
+        if cfg.version == Version::Third {
+            let last = voices[low - 1].n;
+            low = voices.partition_point(|v| v.n <= last);
+        }
         let count = modes.len();
         // Longitudinal modes: wave speed from the steel core's stiffness and the whole wire's mass.
         let fl = (ea / design.kg_per_m).sqrt() / (2. * design.length_m);
@@ -472,6 +513,7 @@ impl Course {
         };
         let lines = fitted.map_or(&[][..], |key| &key.lines[..]);
         Self {
+            version: cfg.version,
             lines: lines
                 .iter()
                 .map(|l| Line {
@@ -529,7 +571,13 @@ impl Course {
             shared: 0.,
             low,
             dt,
-            body_drive: voicing.body_drive,
+            // The fitted thump already carries much of the high keys' impact. With the
+            // full frame response as well, a low knock outlasted the pitch.
+            body_drive: if cfg.version == Version::Third {
+                voicing.body_drive * (1. - 0.6 * ((k - 81.) / 15.).clamp(0., 1.))
+            } else {
+                voicing.body_drive
+            },
             reaction: 0.,
             pan: ((k - 25.) / 78.).clamp(0., 1.),
         }
@@ -636,10 +684,19 @@ impl Course {
         .max(0.);
         // Version 2: a blow softer than the one the partials were measured at leaves more of the highs out than the felt
         // alone does, by as many dB from 2.8 kHz up (rising from 1 kHz) as the recording's softer notes lose there.
-        let dull_db = self.soft * 20. * (super::action::impact(velocity) / MEDIUM_BLOW).log10().min(0.);
+        let speed = super::action::impact(velocity);
+        let dull_db = self.soft * 20. * (speed / MEDIUM_BLOW).log10().min(0.);
+        // On soft blows the upper partials in the middle die back too far.
+        // Leave the fast stage alone and let a little more into the afterglow.
+        let relief = if self.version == Version::Third {
+            let middle = ((k - 42.) / 10.).clamp(0., 1.) * ((79. - k) / 9.).clamp(0., 1.);
+            0.48 * middle * ((92. - f64::from(velocity)) / 24.).clamp(0., 1.)
+        } else {
+            0.
+        };
         for v in &mut self.voices {
-            let rise = ((v.hz / 1000.).log2() / 1.5).clamp(0., 1.);
-            v.send = (-v.compliance * loss).exp() * 10f64.powf(dull_db * rise / 20.);
+            let loss = if v.lateral && v.n > 1 { (loss - relief).max(0.) } else { loss };
+            v.send = (-v.compliance * loss).exp() * 10f64.powf(dull_db * v.soft_loss / 20.);
             v.loss_send = (1. - v.send * v.send).sqrt();
             v.loss_x = 0.;
             v.loss_v = 0.;
@@ -651,8 +708,14 @@ impl Course {
         self.attack_gain = high * (1. - top) * (0.45 - 0.38 * touch.abs()).clamp(0., 0.45);
         self.attack_age = 0.;
         // Version 2: the treble answers the touch more steeply than the action alone gives.
-        let scatter = scatter * (super::action::impact(velocity) / MEDIUM_BLOW).powf(self.touch - 1.);
-        self.hammer.strike(velocity, self.dt, contacts, felt, scatter);
+        let mut response = (speed / MEDIUM_BLOW).powf(self.touch - 1.);
+        // Below the softest blow used for that fit the recorded treble falls off less steeply.
+        // Join the two powers at the same speed, so a crescendo crosses it without a step.
+        if self.version == Version::Third && velocity < 68 {
+            let depth = 0.45 * ((k - 67.) / 19.).clamp(0., 1.);
+            response *= (speed / super::action::impact(68)).powf(-depth);
+        }
+        self.hammer.strike(velocity, self.dt, contacts, felt, scatter * response);
         self.blow_pending = true;
         // Look at the stretch from the first sample of contact.
         self.tick = BEND_EVERY - 1;
@@ -662,8 +725,13 @@ impl Course {
     pub fn set_ceiling(&mut self, hz: f64) {
         let w = self.design.wires;
         let under = self.voices.iter().position(|v| v.hz > hz).unwrap_or(self.voices.len());
-        // Whole rows of wires, so that the contact's rows stay aligned.
-        self.cut = (under / w * w).max(self.low);
+        // The old contact needed whole rows. Now keep the parts of a partial together.
+        let end = if self.version == Version::Third {
+            self.voices.get(under).map_or(under, |v| self.voices.partition_point(|p| p.n < v.n))
+        } else {
+            under / w * w
+        };
+        self.cut = end.max(self.low);
         for (m, v) in self.modes[self.cut..].iter_mut().zip(&mut self.voices[self.cut..]) {
             m.x = 0.;
             m.v = 0.;
@@ -906,16 +974,21 @@ impl Course {
         let h = &mut self.hammer;
         let w = self.design.wires;
         let dt = self.dt / SUB as f64;
-        let mut pos = [0.; 3];
-        let mut vel = [0.; 3];
-        for (row, voices) in self.modes[..self.cut].chunks_exact(w).zip(self.voices.chunks_exact(w)) {
-            for (j, (m, c)) in row.iter().zip(voices).enumerate() {
-                pos[j] += (m.x * c.send + c.loss_x * c.loss_send) * c.at_hammer;
-                vel[j] += (m.v * c.send + c.loss_v * c.loss_send) * c.shape;
-            }
+        // The old contact ignored an incomplete last row.
+        let end = if self.version == Version::Third { self.cut } else { self.cut / w * w };
+        let mut pos = [0.; 4];
+        let mut vel = [0.; 4];
+        for (m, c) in self.modes[..end].iter().zip(&self.voices) {
+            let j = usize::from(c.contact);
+            pos[j] += (m.x * c.send + c.loss_x * c.loss_send) * c.at_hammer;
+            vel[j] += (m.v * c.send + c.loss_v * c.loss_send) * c.shape;
         }
-        let mut impulse = [0.; 3];
+        let mut impulse = [0.; 4];
         for j in 0..h.contacts {
+            // One mode stands for the whole unison. It takes the mean impulse below
+            // and returns the same fraction of its motion to each wire.
+            pos[j] += pos[SHARED] / w as f64;
+            vel[j] += vel[SHARED] / w as f64;
             // Minute wire-height differences keep unisons from being struck in exact lockstep.
             let c = (h.y - pos[j] - self.contact_height[j]) * 2000.;
             if c > 0. {
@@ -926,18 +999,17 @@ impl Course {
         }
         let total = impulse[0] + impulse[1] + impulse[2];
         h.impulse(dt, total, self.design.hammer_kg);
-        for (row, voices) in self.modes[..self.cut].chunks_exact_mut(w).zip(self.voices.chunks_exact_mut(w)) {
-            for (j, (m, c)) in row.iter_mut().zip(voices).enumerate() {
-                let inc = impulse[j] * c.shape;
-                let b = c.loss_v + inc * c.loss_send;
-                let u = c.loss_x;
-                c.loss_x = c.sub.c * u + c.sub.s * b;
-                c.loss_v = c.sub.c * b - c.sub.s * u;
-                let v = m.v + inc * c.send;
-                let x = m.x;
-                m.x = c.sub.c * x + c.sub.s * v;
-                m.v = c.sub.c * v - c.sub.s * x;
-            }
+        impulse[SHARED] = total / w as f64;
+        for (m, c) in self.modes[..end].iter_mut().zip(&mut self.voices) {
+            let inc = impulse[usize::from(c.contact)] * c.shape;
+            let b = c.loss_v + inc * c.loss_send;
+            let u = c.loss_x;
+            c.loss_x = c.sub.c * u + c.sub.s * b;
+            c.loss_v = c.sub.c * b - c.sub.s * u;
+            let v = m.v + inc * c.send;
+            let x = m.x;
+            m.x = c.sub.c * x + c.sub.s * v;
+            m.v = c.sub.c * v - c.sub.s * x;
         }
         total
     }
@@ -952,6 +1024,30 @@ mod tests {
     fn energy(c: &Course) -> f64 {
         c.modes.iter().map(|m| 0.5 * (m.x * m.x + m.v * m.v)).sum()
     }
+    #[test]
+    fn the_soft_pedal_misses_one_wire_but_still_excites_every_shared_part() {
+        for key in 31..=108 {
+            let mut c = Course::new(Scale::grand(key, 440.).unwrap(), &Config::for_version(Version::Third));
+            c.strike(80, true, 1.);
+            // One substep of contact, before the bridge can carry motion to the other wire.
+            c.hammer.y = 0.0001;
+            assert!(c.contact() > 0.);
+            let fit = super::super::fitted::fitted().key(key);
+            for (m, v) in c.modes.iter().zip(&c.voices) {
+                let shared = v.lateral && fit.partials.get(usize::from(v.n) - 1).is_some_and(|p| p.exact());
+                let hit = shared || usize::from(v.wire) < c.design.wires - 1;
+                assert_eq!(m.v != 0., hit, "key {key}, partial {}, wire {}", v.n, v.wire);
+            }
+
+            // Even the cheaper web piano must keep all the wires of its last partial.
+            for hz in [3500., 8000., 16000.] {
+                c.set_ceiling(hz);
+                assert!(c.cut == c.voices.len() || c.voices[c.cut - 1].n < c.voices[c.cut].n);
+            }
+            assert_eq!(c.cut, c.voices.len());
+        }
+    }
+
     #[test]
     fn a_wound_pair_detunes_each_partial_its_own_way_around_a_steady_centre() {
         // D#2, two wires: the offsets cancel, leave the fundamental and differ between partials.

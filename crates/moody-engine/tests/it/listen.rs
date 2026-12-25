@@ -1781,13 +1781,32 @@ fn the_piano_repeats_a_note_and_rings_a_pedalled_chord() {
     hear("listen-instruments", "piano", &out, RATE);
     let peak = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
     assert!(peak < 1.0 && rms_db(&mono(&out)) > -40.0, "peak {peak}");
-    // The same phrase on the first version (0.1.0-alpha.3), to hear the two side by side.
-    let mut first = project.clone();
-    first.tracks[0].props.fx[0].kind = moody_model::FxKind::builtin_at("piano", 1);
-    let plan = moody_engine::compile_in(&first, &media, RATE as f64, moody_engine::Quality::Offline, &mut kernels, rack);
-    let before = moody_engine::render(std::sync::Arc::new(plan), 0.0, secs);
-    hear("listen-instruments", "piano-version-1", &before, RATE);
-    assert!(before != out && rms_db(&mono(&before)) > -40.0);
+    // Keep the same performance on the earlier versions for listening side by side.
+    for version in [1, 2] {
+        let mut earlier = project.clone();
+        earlier.tracks[0].props.fx[0].kind = moody_model::FxKind::builtin_at("piano", version);
+        let plan = moody_engine::compile_in(&earlier, &media, RATE as f64, moody_engine::Quality::Offline, &mut kernels, rack);
+        let before = moody_engine::render(std::sync::Arc::new(plan), 0.0, secs);
+        hear("listen-instruments", &format!("piano-version-{version}"), &before, RATE);
+        assert!(before != out && rms_db(&mono(&before)) > -40.0);
+    }
+}
+
+#[test]
+fn the_pianos_quiet_run_can_be_heard_to_the_top() {
+    // Listen for the last notes above the bass. Leave C7 on its own at the end to measure it.
+    let mut notes = vec![(0, 33, 49, 17), (0, 45, 46, 17)];
+    for (i, key) in [52, 57, 60, 64, 69, 76, 81, 84, 88, 93].into_iter().enumerate() {
+        notes.push((2 + i as i64 * 2, key, 45, 2));
+    }
+    notes.push((28, 96, 45, 4));
+    let out = instrument_song("piano", |_| {}, &notes, 5.);
+    let before = instrument_song("piano", |p| p.fx[0].kind = FxKind::builtin_at("piano", 2), &notes, 5.);
+    hear("listen-instruments", "piano-quiet", &out, RATE);
+    hear("listen-instruments", "piano-quiet-version-2", &before, RATE);
+    let at = (4.24 * RATE as f64) as usize * 2;
+    let last = |x: &[f32]| rms_db(&x[at..at + RATE as usize / 4]);
+    assert!(last(&out) > last(&before) + 4., "C7: {} then {} dB", last(&before), last(&out));
 }
 
 #[test]

@@ -44,7 +44,7 @@ credits them.
 ## Version 2 (2026-12-23): each key's tone from a recorded grand
 
 Made against real recordings by measures alone, with no listening rounds: whether it sounds better is still to be heard.
-Version 1 (0.1.0-alpha.3) stays as it sounds; a new Piano is version 2, an old song keeps the first
+Version 2 became the default in 0.1.0-alpha.6. A song made with version 1 (0.1.0-alpha.3) keeps it
 (`details/soundversions.md`).
 
 What version 2 has that the first has not, all of it numbers in `fitted.txt` (147 kB of text, read once when the first
@@ -161,7 +161,7 @@ the Piano:
   is slower than the blow at 92 (`Course::soft`, in `strike`, on what each partial takes of the blow). Fitted per
   recorded key on strengths 68 and 81, room off, smoothed over the keys. Nothing changes at 92 and above.
 - The recording's two sides have almost nothing in common above 150 Hz and are alike below; the Piano's were half
-  alike everywhere. `acoustics::Pair` (version 2 only) takes what differs between the sides through four sections:
+  alike everywhere. `acoustics::Pair` (from version 2) takes what differs between the sides through four sections:
   9 dB less under 130 Hz, 3.5 more round 520 Hz, 2 less round 2.2 kHz, 6 more from 4.5 kHz. How alike the sides are
   per band, over 25 keys at three strengths: 0.45 from the recording before, 0.34 now. Still narrower than the
   recording in a piece.
@@ -170,6 +170,56 @@ Tried and left out: a place of its own between the sides for each strong partial
 board and the emitters mix the bridge's two sides again, so a place is only reached by cancelling the partial against
 itself, which spoiled the note starts; without that it gave no width.
 
+## Version 3 (2026-12-25)
+
+A new Piano starts here. The first two versions keep their sound, including the second's hammer contact.
+All three use the same controls. The measurements in `fitted.txt` have not changed.
+
+- **Quiet notes.** Version 2 darkens every partial above 1 kHz on a soft strike, even the fundamental. At the top
+  this takes the pitch away twice, once through the key's touch curve and again through the loss of highs.
+  Version 3 leaves the fundamental to the touch curve. Below velocity 68 the exponent of hammer speed eases
+  by up to 0.45, reaching that correction at D6. Above A5 the blow drives the frame less, down to 40% at C7,
+  as the fitted thump already carries much of the knock.
+- **Bass.** Start the extra loss of overtones on soft strikes at 330 Hz up to G2, returning to 1 kHz by G3.
+  The loss still reaches its full depth at 2.8 kHz. A hard blow keeps its bite.
+- **Soft pedal.** The hammer used to read the modes in rows of two or three. A fitted part standing for a whole
+  unison occupies one slot. After it, the rows met the wrong wires and the last incomplete row was skipped.
+  A mode now takes the impulse on its own wire. A shared part takes the mean impulse over all wires, including
+  zero for a missed wire, and returns the same fraction of its motion to each. The ceiling and sympathetic set
+  keep whole partials. On the 17 wound pairs at velocity 92 the pedal changed level by −6.7 to +1.9 dB in
+  version 2 and −3.0 to −0.8 dB in version 3 (stereo RMS from 10 to 450 ms, defaults at 48 kHz).
+- **Held pitch.** The fit matches beating and decay. It can put the strongest remaining part of the
+  fundamental well away from the key's pitch. Moving that part alone caused new cancellations just after
+  the strike. Instead, at construction, find the strongest part at two seconds by its fitted level and fade.
+  Where it lies over five cents out, shift the whole fundamental group by the same number of Hz, preserving
+  the differences between its parts. This affects 18 keys with the present table. It leaves the upper
+  partials and the scale's stretched octaves alone.
+- **Quiet middle register.** The third to fifth partials died away too soon. Ease the hammer's loss on
+  the lingering parts of overtones by up to 0.48. The change rises from F♯2 to E3 and falls from B♭4 to G5.
+  It is strongest at velocity 68 and below, fading to zero by 92. The fast stage keeps its old loss.
+
+**Listening and measurements.** At 48 kHz with the default settings, hold each note at velocity 92. In
+a Hann window from 0.65 to 3.65 s, add the two channels' powers and find the peak near the fundamental.
+Against the Piano's own tuning, D4, E♭4 and E4 went from −10.7, −9.0 and −7.4 cents in version 2 to
++0.4, −0.3 and +0.5 in version 3. The bass has the most audible examples. E♭2 went from 71.39 to
+77.32 Hz and E2 from 76.45 to 81.95 Hz. The recorded E♭2 is at 77.27 Hz.
+
+Against the [Salamander Grand V3](https://sfzinstruments.github.io/pianos/salamander/) on intermediate
+layers 2, 3 and 6 paired by level with velocities 55, 61 and 74, with a Hann window and both channels'
+powers at the default settings, the following checks compare the voicing with the same grand used for the fit.
+
+- On the 13 recorded keys from C5 to C8, RMS error in the level of the fundamental fell from 8.5 to 3.7 dB
+  (18–210 ms, within 5.5% of pitch, 10 dB added to both versions). On the ten recorded bass keys through C3
+  the error in the balance of 530–1750 Hz against 50–270 Hz fell from 3.9 to 2.7 dB (30–350 ms).
+- On the nine recorded keys from C3 to C5, also including layer 10 at velocity 87, compare the power from
+  18 Hz below partial 3 to 18 Hz above partial 5 with the fundamental (±16 Hz) from 0.75 to 2.10 s.
+  Mean absolute error fell from 3.49 to 2.74 dB, or 2.63 to 1.82 dB with Room off.
+  Letting the late parts radiate at different places on the board gave more movement between microphones
+  but upset the balance between partials. That experiment stays out.
+
+For the comparison run `cargo test -p moody-engine --test it listen::the_piano`. In `target/tmp/listen/listen-instruments`
+compare `piano-quiet-version-2.wav` with `piano-quiet.wav`. The top note is played once more on its own at the end.
+
 ## Rows
 
 | Row | Range | Default | What it does |
@@ -177,10 +227,10 @@ itself, which spoiled the note starts; without that it gave no width.
 | Hardness | 25–200 % | 100 % | Felt stiffness: brighter, harder attacks. |
 | Room | 0–100 % | 84 % | The reflections and tail; the direct sound stays. |
 | Sympathetic | 0–100 % | 19 % | How much open strings take up from each other. |
-| Phantoms | 0–200 % | 100 % | The longitudinal partials (0: as v3); in version 2 also the lines between the bass partials. |
+| Phantoms | 0–200 % | 100 % | The longitudinal partials (0: as v3); from version 2 also the lines between the bass partials. |
 | Stretch | 0–200 % | 100 % | The pitch rise of a loud note (0: as v3). |
 | Variation | 0–200 % | 100 % | Differences between strikes (0: every strike alike). |
-| Action noise | 0–300 % | 100 % | Key bed, release and pedal noise; in version 2 also the thump. |
+| Action noise | 0–300 % | 100 % | Key bed, release and pedal noise; from version 2 also the thump. |
 | Level | −24–12 dB | 0 dB | After an 8 dB trim: a loud pedalled chord peaks near −3 dBFS. |
 
 All change while it plays; nothing is rebuilt on the audio thread. The model is made in `prepare` (32–192 kHz).
@@ -211,12 +261,12 @@ another way).
 - `crates/moody-dsp/src/fx/piano/`: the model (`model.rs` the instrument, `strings.rs` the wires, `action.rs` the
   hammer, `scale.rs` the string scale, `voicing.rs` and `regulation.rs` the fitted curves, `acoustics.rs` and
   `wood.rs` the board, microphones and room, `trim.rs` the per-key trim).
-- Version 2: `Config::fitted` (`model.rs`) is the switch, `Piano::first` the first version, the line in
-  `fx/versions.rs`. `fitted.rs` reads `fitted.txt` (or, with the crate's feature `fit`, the table `MOODY_PIANO_FITTED` names: the fit's
+- `fx/versions.rs` lists the versions. `Piano::first`, `Piano::second` and `Piano::default` choose them through
+  `Config::for_version` in `model.rs`. `fitted.rs` reads `fitted.txt` (or, with the crate's feature `fit`, the table `MOODY_PIANO_FITTED` names: the fit's
   way in; lines `b` a thump band, `k` a key, `p` a partial, `x` a line,
   `t` a key's thump in a band). In `strings.rs`: the fitted partial and its afterglow in `Course::new` (`tab`),
-  `Line`, `LINE_POWER`, `touch`; in `acoustics.rs`: `Thump`. The two versions are one code, not two modules as
-  `versions.rs` asks: `moody-engine/tests/it/versions.rs` holds the first to how it sounded.
+  `Line`, `LINE_POWER`, `touch`; in `acoustics.rs`: `Thump`. The versions share one model.
+  `moody-engine/tests/it/versions.rs` holds each one to how it sounded.
 - `track.add_instrument` kind `piano` (`moody_core::drums::PIANO`, `midi.rs`); the choice in
   `moody-ui/src/mixer/mod.rs`.
 - The face: `moody-draw/src/fxview/piano.rs` (the keys, dampers, pedals, presets: `PRESETS`, `key_at`, `draw_keys`,
@@ -228,7 +278,7 @@ another way).
   the trackpad does: `Engine::set_trackpad` makes the track hear it armed or not, the trackpad playing first;
   `Engine::keep_trackpad` (`MidiIo::keep_pad`) adds the track to a running recording, and
   `start_midi_recording` starts one where any track has a Piano.
-- Tests: `moody-dsp/tests/it/instruments.rs` (pitch, velocity, pedal, variation, phantoms, stretch, sleep, readout; version 2's touch, thump and reset),
+- Tests: `moody-dsp/tests/it/instruments.rs` (pitch, velocity, pedal, variation, phantoms, stretch, sleep, readout; touch, thump, reset, quiet bass and treble, soft pedal),
   `moody-ui/tests/it/instruments.rs` (rows, window, keys, glissando, presets, recording), the listening pack's `listen-instruments/piano.wav`, and the
   bridge's ring-down in `acoustics.rs`.
 

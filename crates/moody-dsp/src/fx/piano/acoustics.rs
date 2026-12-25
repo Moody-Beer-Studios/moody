@@ -412,8 +412,8 @@ impl Acoustics {
     pub fn new(cfg: &Config) -> Self {
         let fs = cfg.sample_rate as f64;
         Self {
-            pair: cfg.fitted.then(|| Pair::new(fs)),
-            thump: cfg.fitted.then(|| Thump::new(fs)),
+            pair: (cfg.version != super::Version::First).then(|| Pair::new(fs)),
+            thump: (cfg.version != super::Version::First).then(|| Thump::new(fs)),
             board: Board::new(cfg),
             wood: super::wood::Wood::new(cfg),
             // Approximate impact transmission through the frame into the board.
