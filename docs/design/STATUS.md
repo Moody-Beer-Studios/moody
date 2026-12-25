@@ -41,6 +41,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [An input that is not there](details/inputs.md) | `#inputs` | Built | 344, 348 (design), this PR | Built as drawn (2026-12-22). Nothing left to build. |
 | [Settings › Audio, laid out again](details/audioset.md) | `#audioset` | Built | 349 (design), this PR | Built as drawn (2026-12-22), with the differences in the details. Left: the MIDI ports move to Settings › MIDI with `#velocity`. |
 | [Drop the take, record again](details/retry.md) | `#retry` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
+| [Record with your voice](details/voice.md) | `#voice` | Not built |  | All of it, once Beer decides (proposal 2026-12-25). |
 | [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | 214, 333, 366 |  |
 | [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
 | [Zoom, scroll, follow](details/navigation.md) | `#navigation` | Built |  |  |
