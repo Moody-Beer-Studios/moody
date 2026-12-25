@@ -80,8 +80,12 @@ and threads, so the app is built nearly as it is, and the page gives what a syst
   thread may never wait. Shared memory needs a page its server isolates with two headers
   (`Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`); where the server cannot send them, a
   service worker adds them (`page/isolate.js`).
-- *Files* are a disk in the module's memory (`files.rs`) behind WASI's calls. Nothing is kept once the
-  page is closed, so far. A source is read into memory rather than mapped.
+- *Files* are a disk in the module's memory (`files.rs`) behind WASI's calls. The browser keeps it
+  between visits: about once a second what changed goes to an IndexedDB database, a folder never
+  before the files it names (`page/disk.js`), and the next visit fills the disk from it and opens the
+  last project. Caches, `/tmp` and a large file still being written are left out. One tab at a time
+  has the disk. All of it is in memory, so all songs together have to fit in the module's 2 GB; a
+  source is read into memory rather than mapped.
 - *The window* is `App::frame` with no eframe: egui's meshes go to the page's WebGL
   (`moody_draw::packed`, as moody-web's), the pointer and the keys come in as JSON.
 - *Sound*: the engine runs on a thread (`Drive::Page`) that keeps a ring 1024 frames ahead (21 ms,

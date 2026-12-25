@@ -38,6 +38,8 @@ struct Buffers {
     /// What the page hands in, and what it is told.
     given: Vec<u8>,
     told: Vec<u8>,
+    /// The bytes of the files `page_changes` tells of, one after the other.
+    changed: Vec<u8>,
 }
 
 /// A file dropped on the page, on its disk by now (`page_file`).
@@ -88,6 +90,66 @@ extern "C" fn page_file(path_len: usize) -> bool {
     let mut path = given();
     let data = path.split_off(path_len.min(path.len()));
     std::str::from_utf8(&path).is_ok_and(|path| files::store(path, data).is_ok())
+}
+
+/// Whether there is anything at the path given.
+#[unsafe(no_mangle)]
+extern "C" fn page_there() -> bool {
+    std::str::from_utf8(&given()).is_ok_and(|path| Path::new(path).exists())
+}
+
+/// Puts back a file or folder the browser kept, before Moody opens. Given: `head_len` bytes of
+/// JSON as `page_changes` told of it, then the file's bytes.
+#[unsafe(no_mangle)]
+extern "C" fn page_restore(head_len: usize) {
+    let mut head = given();
+    let data = head.split_off(head_len.min(head.len()));
+    let head: Value = serde_json::from_slice(&head).unwrap_or_default();
+    let (Some(id), Some(changed)) = (head["id"].as_u64(), head["changed"].as_str().and_then(|c| c.parse().ok())) else { return };
+    let names = head["names"].as_object();
+    let names = names.map(|names| names.iter().filter_map(|(name, id)| Some((name.clone(), id.as_u64()?))).collect());
+    files::restore(id, changed, names.map_or(files::Node::File(data), files::Node::Folder));
+}
+
+/// All that was kept is back.
+#[unsafe(no_mangle)]
+extern "C" fn page_restored() {
+    files::restored();
+}
+
+/// What changed on the disk and the browser is to keep (`Disk::changes`): the length of the
+/// JSON at `page_told`; the files' bytes are at `page_changed`, in the same order.
+#[unsafe(no_mangle)]
+extern "C" fn page_changes() -> usize {
+    let changes = files::changes(32 << 20);
+    // A page's numbers are too short for the nanoseconds since 1970: those go as text.
+    let files = changes.files.iter().map(|(id, at, data)| json!({ "id": id, "changed": at.to_string(), "size": data.len() }));
+    let folders = changes.folders.iter().map(|(id, at, names)| json!({ "id": id, "changed": at.to_string(), "names": names }));
+    let nodes: Vec<Value> = files.chain(folders).collect();
+    let told = json!({ "nodes": nodes, "gone": changes.gone, "more": changes.more }).to_string().into_bytes();
+    BUFFERS.with_borrow_mut(|b| {
+        b.changed = changes.files.into_iter().map(|f| f.2).collect::<Vec<_>>().concat();
+        b.told = told;
+        b.told.len()
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn page_changed() -> *const u8 {
+    BUFFERS.with_borrow(|b| b.changed.as_ptr())
+}
+
+/// Whether the browser could keep the last `page_changes`.
+#[unsafe(no_mangle)]
+extern "C" fn page_handed(kept: bool) {
+    BUFFERS.with_borrow_mut(|b| b.changed = Vec::new());
+    files::handed(kept);
+}
+
+/// Whether something would be lost if the page closed now.
+#[unsafe(no_mangle)]
+extern "C" fn page_unkept() -> bool {
+    files::unkept() || with(|w| w.app.session().dirty())
 }
 
 /// Opens Moody for a canvas `width` × `height` points of `scale` pixels each. Given: the paths

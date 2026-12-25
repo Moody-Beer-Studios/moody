@@ -1,7 +1,7 @@
 // Moody's threads: one worker runs the window (`window` below), the others wait to run a
 // thread when Moody starts one (`thread`). All have the one memory.
 
-importScripts('wasi.js', 'moody.js');
+importScripts('wasi.js', 'disk.js', 'moody.js');
 Error.stackTraceLimit = 40;
 
 const failed = (e) => {
@@ -32,7 +32,7 @@ async function thread(given) {
 
 async function window_(given) {
   const w = await instantiate(given);
-  const { memory, canvas, files, open } = given;
+  const { memory, canvas, files } = given;
   const encoder = new TextEncoder(), decoder = new TextDecoder();
   let { width, height, scale } = given;
 
@@ -56,7 +56,31 @@ async function window_(given) {
   self.postMessage({ type: 'ready' });
   await new Promise((go) => { self.onmessage = go; });
 
-  for (const [path, bytes] of files) store(path, new Uint8Array(bytes));
+  const read = (length) => JSON.parse(decoder.decode(new Uint8Array(memory.buffer, w.page_told() >>> 0, length).slice()));
+
+  // The disk as the last visit left it.
+  let disk = await openDisk();
+  try {
+    await disk?.read((id, { changed, names, bytes }) => {
+      const head = encoder.encode(JSON.stringify({ id, changed, names }));
+      give(head, bytes ?? new Uint8Array());
+      w.page_restore(head.length);
+    });
+    w.page_restored();
+  } catch (e) {
+    // Half a disk is not to be written over the whole one.
+    disk = null;
+    console.error(e);
+  }
+  if (!disk) self.postMessage({ type: 'keepsNothing' });
+
+  // The page's song goes on the disk once; from then on Moody opens what was open last.
+  const there = (path) => {
+    give(encoder.encode(path));
+    return w.page_there();
+  };
+  const open = given.open.filter((path) => !there(path));
+  if (open.length) for (const [path, bytes] of files) store(path, new Uint8Array(bytes));
 
   canvas.width = Math.round(width * scale);
   canvas.height = Math.round(height * scale);
@@ -67,6 +91,41 @@ async function window_(given) {
   give(encoder.encode(JSON.stringify(open)));
   w.page_open(width, height, scale);
   self.postMessage({ type: 'opened', ring: w.page_ring(), frames: w.page_ring_frames() });
+
+  // Has the browser keep what changed, a second after it last did or `now`.
+  let keeping = false, again = false, keepAt = 0, unkept = false;
+  async function keep(now) {
+    if (!disk || (!now && performance.now() < keepAt)) return;
+    if (keeping) return void (again ||= now);
+    keeping = true;
+    let wait = 1000;
+    try {
+      for (let more = true; more; ) {
+        const told = read(w.page_changes());
+        let at = w.page_changed() >>> 0;
+        const nodes = told.nodes.map(({ size, ...node }) => {
+          if (size === undefined) return node;
+          at += size;
+          return { ...node, bytes: new Uint8Array(memory.buffer, at - size, size).slice() };
+        });
+        let why = null;
+        if (nodes.length || told.gone.length) await disk.write(nodes, told.gone).catch((e) => { why = e; });
+        w.page_handed(!why);
+        if (why) {
+          self.postMessage({ type: 'notKept', why: String(why) });
+          wait = 10000;
+          break;
+        }
+        more = told.more || again;
+        again = false;
+      }
+    } catch (e) {
+      over = true;
+      failed(e);
+    }
+    keeping = false;
+    keepAt = performance.now() + wait;
+  }
 
   const start = performance.now();
   let asked = 0, timer = 0, drawn = false, over = false, cursor = '';
@@ -83,7 +142,7 @@ async function window_(given) {
     if (over) return;
     try {
       const said = w.page_frame((performance.now() - start) / 1000);
-      const told = JSON.parse(decoder.decode(new Uint8Array(memory.buffer, w.page_told() >>> 0, said).slice()));
+      const told = read(said);
       if (told.textures) paint.setTextures(new Uint8Array(memory.buffer, w.page_textures() >>> 0, told.textures).slice());
       paint.draw(new Uint8Array(memory.buffer, w.page_meshes() >>> 0, told.meshes).slice(), told.count, width, height, scale);
       if (told.freed.length) paint.free(told.freed);
@@ -94,6 +153,8 @@ async function window_(given) {
         drawn = true;
         self.postMessage({ type: 'drawn' });
       }
+      keep(false);
+      if (unkept !== !!w.page_unkept()) self.postMessage({ type: 'unkept', unkept: (unkept = !unkept) });
       next(told.wait ?? 250);
     } catch (e) {
       over = true;
@@ -120,7 +181,11 @@ async function window_(given) {
         w.page_resize(width, height, scale);
         // At once: a canvas is empty once its size is set.
         return frame();
-      } else if (data.type === 'close') w.page_close();
+      } else if (data.type === 'keep') keep(true);
+      else if (data.type === 'close') {
+        w.page_close();
+        return keep(true);
+      }
       next(0);
     } catch (e) {
       over = true;

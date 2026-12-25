@@ -5,6 +5,12 @@
 (async () => {
   const canvas = document.getElementById('window'), note = document.getElementById('note');
   const tell = (text) => { note.textContent = text; note.hidden = !text; };
+  let hiding = 0;
+  function tellBriefly(text) {
+    tell(text);
+    clearTimeout(hiding);
+    hiding = setTimeout(tell, 10000, '');
+  }
 
   // Threads that share memory need a page that is isolated from others, which its server says
   // with two headers. Where it cannot (GitHub Pages), a service worker adds them.
@@ -17,6 +23,12 @@
     return location.reload();
   }
   sessionStorage.removeItem('isolated');
+
+  // Two pages would write over each other's disk (disk.js): the second waits for the first to
+  // close.
+  const waits = setTimeout(() => tell('Moody is open in another tab or window. Close it there to go on here.'), 500);
+  await new Promise((mine) => navigator.locks.request('moody-disk', () => (mine(), new Promise(() => {}))));
+  clearTimeout(waits);
 
   const fetched = async (url) => {
     const answer = await fetch(url);
@@ -61,6 +73,7 @@
 
   function stopped(why) {
     console.error(why);
+    clearTimeout(hiding);
     tell('Moody stopped working. Reload the page to start it again.');
   }
 
@@ -72,13 +85,24 @@
   };
   const cursor = (name) => CURSORS[name] ?? name.replace(/(?<!^)([A-Z])/g, '-$1').toLowerCase();
 
-  let ring = null, ready = null;
+  let ring = null, ready = null, keeps = true, unkept = false, notKept = false;
   function hear({ data }) {
     if (data.type === 'spawned') keepSpare();
     else if (data.type === 'ready') ready();
     else if (data.type === 'failed') stopped(data.why);
     else if (data.type === 'opened') ring = data;
-    else if (data.type === 'drawn') tell('');
+    else if (data.type === 'drawn') {
+      if (keeps) tell('');
+      else tellBriefly('This browser keeps no files for this page: what you make here is gone once you close it.');
+    } else if (data.type === 'keepsNothing') keeps = false;
+    else if (data.type === 'unkept') {
+      unkept = data.unkept;
+      if (!unkept) notKept = false;
+    } else if (data.type === 'notKept') {
+      console.error(data.why);
+      if (!notKept) tellBriefly('The browser could not keep the last changes. It may have no room left.');
+      notKept = true;
+    }
     else if (data.type === 'cursor') canvas.style.cursor = cursor(data.name);
     else if (data.type === 'copy') navigator.clipboard?.writeText(data.text).catch(() => {});
     else if (data.type === 'url') window.open(data.url, '_blank', 'noopener');
@@ -106,6 +130,8 @@
   async function sound() {
     if (!ring) return;
     if (!audio) {
+      // Asked for once the page is used: without it a browser short of room may clear the disk.
+      navigator.storage?.persist?.().catch(() => {});
       audio = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
       await audio.audioWorklet.addModule('sound.js');
       const node = new AudioWorkletNode(audio, 'moody-sound', {
@@ -194,7 +220,10 @@
     send(['move', ...where]);
     moody.postMessage({ type: 'drop', files }, files.map(([, bytes]) => bytes));
   });
-  // The disk is in memory so far: a page that was worked on asks before it goes.
-  window.addEventListener('beforeunload', (e) => { if (navigator.userActivation?.hasBeenActive) e.preventDefault(); });
+  // The browser has the disk a second or two after a change: until then the page asks before it
+  // goes. A phone may end a hidden page without a word.
+  window.addEventListener('beforeunload', (e) => { if (unkept || !keeps) e.preventDefault(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) moody.postMessage({ type: 'keep' }); });
+  window.addEventListener('pagehide', () => moody.postMessage({ type: 'close' }));
   canvas.focus();
 })();
