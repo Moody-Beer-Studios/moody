@@ -14,47 +14,90 @@
 
 use super::{PIXELS_PER_POINT, Rig};
 use eframe::egui::{self, Rect, Shape};
+use eframe::egui_wgpu;
 use egui_kittest::{LazyRenderer, TestRenderer};
 use image::RgbaImage;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Duration;
 
 /// A software renderer on a busy machine (WARP on CI, with every test drawing) can outlast
-/// egui_kittest's 10 s wait for a frame: it gets two more. Inside the lazy renderer, which
-/// forgets how to make its renderer, and the textures, when its first frame fails.
-struct Patient<R>(R);
+/// egui_kittest's 10 s wait for a frame. So one picture is drawn at a time over all tests, with
+/// the machine's cores to itself, and one that still takes too long is drawn again, twice at
+/// most. Before that what was given up on is let finish (`idle`): it would go on in the queue, and
+/// the next try would wait for both. Inside the lazy renderer, which forgets how to make its
+/// renderer, and the textures, when its first frame fails.
+struct Patient<R, I> {
+    renderer: R,
+    idle: I,
+}
 
-impl<R: TestRenderer> TestRenderer for Patient<R> {
+static DRAWING: Mutex<()> = Mutex::new(());
+
+impl<R: TestRenderer, I: Fn()> TestRenderer for Patient<R, I> {
     fn handle_delta(&mut self, delta: &mut egui::TexturesDelta) {
-        self.0.handle_delta(delta);
+        self.renderer.handle_delta(delta);
     }
 
     fn render(&mut self, ctx: &egui::Context, output: &egui::FullOutput) -> Result<RgbaImage, String> {
+        // A test that failed while it drew leaves nothing behind that the next one needs.
+        let _alone = DRAWING.lock().unwrap_or_else(|e| e.into_inner());
         let mut tries = 0;
         loop {
-            match self.0.render(ctx, output) {
-                Err(e) if e.contains("timed out") && tries < 2 => tries += 1,
+            match self.renderer.render(ctx, output) {
+                Err(e) if e.contains("timed out") && tries < 2 => {
+                    tries += 1;
+                    (self.idle)();
+                }
                 rendered => return rendered,
             }
         }
     }
 }
 
+/// How long a frame that was given up on may still take before the next try.
+const IDLE: Duration = Duration::from_secs(60);
+
 /// The rig's renderer, made at the first picture.
 pub fn renderer() -> LazyRenderer {
-    LazyRenderer::new(|| Patient(egui_kittest::wgpu::WgpuTestRenderer::new()))
+    LazyRenderer::new(|| {
+        let state = egui_kittest::wgpu::create_render_state(
+            egui_kittest::wgpu::default_wgpu_setup(),
+            egui_wgpu::RendererOptions::PREDICTABLE,
+        );
+        let device = state.device.clone();
+        // A wait that ends in time or not: the next try says what is wrong.
+        let idle = move || {
+            let _ = device.poll(egui_wgpu::wgpu::PollType::Wait { submission_index: None, timeout: Some(IDLE) });
+        };
+        Patient { renderer: egui_kittest::wgpu::WgpuTestRenderer::from_render_state(state), idle }
+    })
 }
 
 #[test]
-fn a_first_picture_that_times_out_is_drawn_again() {
-    struct Slow(u32);
+fn a_first_picture_that_times_out_is_drawn_again_once_the_renderer_is_idle() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    /// Every frame given up on is in the way of the next until it is waited for.
+    struct Slow {
+        drawn: u32,
+        busy: Rc<Cell<bool>>,
+    }
     impl TestRenderer for Slow {
         fn handle_delta(&mut self, _: &mut egui::TexturesDelta) {}
         fn render(&mut self, _: &egui::Context, _: &egui::FullOutput) -> Result<RgbaImage, String> {
-            self.0 += 1;
-            if self.0 < 3 { Err("PollError: timed out".into()) } else { Ok(RgbaImage::new(1, 1)) }
+            assert!(!self.busy.get(), "drawn again while the last try was still in the queue");
+            self.drawn += 1;
+            self.busy.set(self.drawn < 3);
+            if self.busy.get() { Err("PollError: timed out".into()) } else { Ok(RgbaImage::new(1, 1)) }
         }
     }
-    let mut renderer = LazyRenderer::new(|| Patient(Slow(0)));
+    let mut renderer = LazyRenderer::new(|| {
+        let busy = Rc::new(Cell::new(false));
+        let waited = busy.clone();
+        Patient { renderer: Slow { drawn: 0, busy }, idle: move || waited.set(false) }
+    });
     renderer.render(&egui::Context::default(), &egui::FullOutput::default()).unwrap();
 }
 
