@@ -285,7 +285,7 @@ impl Session {
             return;
         }
         let Some(waiting) = self.free.take() else { return };
-        let result = self.edit("Fit the grid to the take", |t| {
+        let result = self.edit(crate::record::FIT_GRID, |t| {
             let mut best: Option<(String, Beats)> = None;
             for (track, item, _) in &waiting.takes {
                 let Some(found) = t.project().item(*item).map(|p| p.item.clone()) else { continue };

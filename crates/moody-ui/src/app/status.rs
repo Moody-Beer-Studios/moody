@@ -204,6 +204,9 @@ impl App {
             said.push((format!("edit groups suspended{key}"), t.accent));
         }
         said.extend(self.hidden_notices());
+        if let Some(says) = self.recording_says() {
+            said.push((says, t.text));
+        }
         if !self.message.is_empty() {
             said.push((self.message.clone(), t.text));
         }

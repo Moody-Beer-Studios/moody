@@ -8,8 +8,11 @@ mod nav;
 mod project;
 mod query;
 mod record;
+mod retry;
 mod status;
 mod transport;
+
+pub(crate) use retry::{BRING_BACK, RETRY};
 
 use crate::audio::rate_text;
 use crate::commands::{GLIDE, repeats};
@@ -121,6 +124,10 @@ struct Recording {
     /// Whether the loop has gone round, and where the transport was a frame ago.
     wrapped: bool,
     last_pos: f64,
+    /// Where the playhead was when it was asked for: a retry starts from there (`retry.rs`).
+    at: f64,
+    /// Which try at this take it is.
+    tried: u32,
 }
 
 impl Recording {
@@ -565,6 +572,10 @@ pub struct App {
     meters_lit: bool,
     /// Moody or a helper of its plug-ins is the active app (`pace.rs`).
     pub(crate) in_front: bool,
+    /// The recording that landed last, for ⌘. just after it, and the try that was dropped,
+    /// for bringing it back (`retry.rs`).
+    landed: Option<retry::Landed>,
+    dropped: Option<retry::Dropped>,
     /// The waveforms of the recording in progress, a take each in the order of its tracks.
     pub(crate) live: Vec<LiveWave>,
     /// What the MIDI recording has heard so far, a take per track, drawn as it comes in.
@@ -574,6 +585,8 @@ pub struct App {
     heard: (f64, Instant),
     /// After a seek, until when the engine's old position is ignored.
     hold_until: Option<Instant>,
+    /// What the engine reported when it was sought: it says so until its next callback.
+    stale: Option<f64>,
     pub(crate) message: String,
     /// Where crash reports are kept, and those that wait for a yes or no (`reports.rs`).
     pub(crate) reports: Option<crate::Reports>,
@@ -805,6 +818,8 @@ impl App {
             frames: 0,
             playing: false,
             recording: None,
+            landed: None,
+            dropped: None,
             looping: false,
             loop_sent: None,
             route_sent: None,
@@ -935,6 +950,7 @@ impl App {
             live_midi: Vec::new(),
             heard: (0.0, Instant::now()),
             hold_until: None,
+            stale: None,
             play_origin: None,
             returned: None,
             message: String::new(),
@@ -1484,7 +1500,8 @@ impl App {
                 self.hold_until = None;
             }
             let pos = self.engine.pos();
-            if self.hold_until.is_none() && pos != self.heard.0 {
+            self.stale = self.stale.filter(|stale| *stale == pos);
+            if self.hold_until.is_none() && self.stale.is_none() && pos != self.heard.0 {
                 self.heard = (pos, now);
             }
             // Between a device's callbacks the playhead glides on by the clock; a stepped one
@@ -1574,6 +1591,7 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         self.pinch.stop();
         self.finish_recording();
+        self.forget_dropped();
         self.forget_agent();
         if self.session.dirty() {
             self.write();
@@ -1891,6 +1909,8 @@ mod record_mute_tests {
             looped: None,
             wrapped: false,
             last_pos: 0.0,
+            at: 4.0,
+            tried: 1,
         };
         let want = |until| tracks.iter().map(|t| RecordMute { track: *t, from: 4.0, until }).collect::<Vec<_>>();
         assert_eq!(record_mutes(Some(&recording)), want(Some(8.0)));

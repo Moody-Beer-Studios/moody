@@ -247,6 +247,25 @@ fn a_start_and_a_stop_in_the_middle_of_a_sound_do_not_click() {
     println!("start {start:.1} dB, stop {stop:.1} dB above {ABOVE} Hz");
 }
 
+/// A try dropped with ⌘.: a stop, a jump back and a start with nothing in between fades out
+/// and in, however quickly one follows the other.
+#[test]
+fn a_try_dropped_and_started_again_does_not_click() {
+    let mut doc = Doc::of(sine(3.0));
+    doc.track(None, true, |_| {});
+    let mut engine = doc.engine();
+    engine.seek(0.3011);
+    engine.play();
+    let mut heard = engine.advance_heard(0.5);
+    engine.stop();
+    engine.seek(0.3011);
+    engine.play();
+    heard.extend(engine.advance_heard(0.5));
+    hear("listen-transport", "a-try-dropped-and-started-again", &heard, RATE);
+    let click = splatter_db(&mono(&heard)[RATE as usize / 4..], RATE, ABOVE);
+    assert!(click < CLEAN, "{click:.1} dB above {ABOVE} Hz");
+}
+
 /// The same with a latent fx on one of two tracks: the other is read later to wait for it,
 /// and both come in from the place of the start and go out at the place of the stop.
 #[test]

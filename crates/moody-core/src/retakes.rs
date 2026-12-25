@@ -129,7 +129,7 @@ impl Session {
             return;
         }
         self.matching.retain(|m| !ready.contains(m));
-        let _ = self.edit("Match take's level", |t| {
+        let _ = self.edit(crate::record::MATCH_LEVEL, |t| {
             let mut moved = false;
             for m in &ready {
                 moved |= level(t, m)?;

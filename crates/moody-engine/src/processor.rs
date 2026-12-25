@@ -1029,7 +1029,10 @@ impl Processor {
                     Err(_) => break,
                 },
             };
-            if self.must_hold(&cmd) {
+            // A start right after a stop (a take dropped and begun again) lets its fade out be
+            // heard first: 10 ms, where a cut would click.
+            let fading = matches!(cmd, Cmd::Play) && self.stopping.is_some();
+            if fading || self.must_hold(&cmd) {
                 self.held = Some(cmd);
                 break;
             }
@@ -1835,6 +1838,8 @@ impl Processor {
         self.set_modes(n, items);
         let t0 = self.pos();
         let playing = self.playing;
+        // A start that waits for a stop's fade: what is heard of the inputs is as it will be.
+        let starting = matches!(self.held, Some(Cmd::Play));
         let (tap, until) = (self.tap, self.items_until);
         let clock = Clock { anchor: self.anchor, frames: self.frames, rate: self.plan.rate };
         let looping = self.looping;
@@ -1911,7 +1916,23 @@ impl Processor {
             frame: ahead.got,
             cut: ahead.cut,
         });
-        let block = Block { plan, n, items, until, playing, input, edge, clock, step, ringing, tap, stems, idle, mem, rings };
+        let block = Block {
+            plan,
+            n,
+            items,
+            until,
+            playing: playing || starting,
+            input,
+            edge,
+            clock,
+            step,
+            ringing,
+            tap,
+            stems,
+            idle,
+            mem,
+            rings,
+        };
         match pool.as_deref().filter(|w| count >= 2 && w.worth(*work_ns)) {
             Some(workers) => {
                 let graph = &plan.graph;

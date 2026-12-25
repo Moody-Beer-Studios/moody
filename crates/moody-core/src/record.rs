@@ -6,6 +6,12 @@ use crate::retakes::Matching;
 use crate::session::Session;
 use moody_model::{Clip, Control, Item, ItemId, MIN_ITEM_LEN, Note, Op, Source, TempoMap, TrackId};
 
+/// The steps the session makes by itself once a take is analysed: they belong to the
+/// recording they follow (`Session::undos_to`).
+pub(crate) const FIT_TAKE: &str = "Fit take to its attacks";
+pub(crate) const MATCH_LEVEL: &str = "Match take's level";
+pub(crate) const FIT_GRID: &str = "Fit the grid to the take";
+
 /// A file that was recorded for a track.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recorded {

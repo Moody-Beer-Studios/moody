@@ -1,4 +1,4 @@
-// The mock of the window, 46: voice commands (proposal, #voice). A fixed list of words Moody hears while your hands are on the
+// The mock of the window, 46: voice commands (#voice). A fixed list of words Moody hears while your hands are on the
 // guitar. The sign beside record is the switch; a strip at the foot of the lanes has the words that count now, few while
 // recording, and the one just heard, large. Here a word is said by clicking it. #agent (47) takes what starts with "Moody".
 'use strict';
@@ -14,7 +14,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .vtab { width: 100%; border-collapse: collapse; font-size: 12px; } .vtab td { padding: 5px 10px 5px 0; border-top: 1px solid var(--line); vertical-align: top; } .vtab td:first-child { font-weight: 600; white-space: nowrap; width: 190px; } .vtab td:nth-child(2) { color: var(--dim); } .vtab td:last-child { text-align: right; color: var(--armed); font-size: 11px; white-space: nowrap; padding-right: 0; }
 </style>`);
 
-const VO = { on: false, heard: null, start: null, t: 0, timers: [] };
+const VO = { on: false, dropped: null, heard: null, start: null, t: 0, timers: [] };
 const voAt = (ms, f) => VO.timers.push(setTimeout(f, ms));
 // what can be said, what it does, and whether it counts while recording
 const VOWORDS = [
@@ -27,20 +27,20 @@ const VOWORDS = [
   ['next track', 'Arms the track below in place of this one. Also “previous track”', 0],
   ['from 9 to 17', 'Sets the range to record into, by bar numbers. “No range” clears it', 0],
   ['go back', 'To where the last take began', 0],
-  ['take it back', 'Undo', 0],
+  ['take it back', 'Undo. While recording, brings back the try that “again” just dropped', 2],
 ];
 const voStart = () => VO.start ?? (S.retry && S.retry.from) ?? S.pos;
 const voArmed = () => T.filter(t => t.arm && t.kind === 'audio');
 const voBar = b => Math.floor(b) + 1;
 function voRoll(from) { VO.start = from; S.retry.from = from; S.pos = from; S.playFrom = from; S.recFrom = from; S.recTo = from; S.recording = S.playing = S._rec = true; S.range = S.range && { ...S.range, on: false }; }
 function voKeep() { // the recording lands now, not at the next tick
-  S.retry.from = S.retry.from ?? S.recFrom; VO.start = S.retry.from; S.recording = S.playing = S._rec = false; const long = S.recFrom != null && S.recTo - S.recFrom >= .5; finishRecording(); return long;
+  S.retry.from = S.retry.from ?? S.recFrom; VO.start = S.retry.from; S.recording = S.playing = S._rec = false; const long = S.recFrom != null && S.recTo - S.recFrom >= .5; finishRecording(); VO.dropped = null; return long;
 }
 const voTake = () => { const t = voArmed()[0]; return t && LANES[t.id] ? LANES[t.id].length : 1; };
 const VODO = {
   'stop': () => { if (!S.recording) { S.playing = false; return 'Stopped'; } const k = voKeep(), a = VO.start; S.pos = a; return k ? `Take ${voTake()} kept` : 'Too short to keep'; },
   'pause': () => { if (!S.recording) { S.playing = false; return `Stopped at bar ${voBar(S.pos)}`; } const at = S.recTo, k = voKeep(); S.pos = at; return k ? `Take ${voTake()} kept, still at bar ${voBar(at)}` : `Still at bar ${voBar(at)}`; },
-  'again': () => { const a = voStart(); if (S.recording) { S.recFrom = null; S._rec = false; S.recording = false; S.retry.n++; voRoll(a); return `Dropped. Try ${S.retry.n}, from bar ${voBar(a)}`; }
+  'again': () => { const a = voStart(); if (S.recording) { VO.dropped = [a, S.recTo]; S.recFrom = null; S._rec = false; S.recording = false; S.retry.n++; voRoll(a); return `Dropped. Try ${S.retry.n}, from bar ${voBar(a)}`; }
     if (S.retry.after) { retryNow(); voRoll(a); return `Dropped. Try ${S.retry.n}, from bar ${voBar(a)}`; } voRoll(a); return `Recording from bar ${voBar(a)}`; },
   'another take': () => { const a = voStart(); if (S.recording) voKeep(); S.retry.n = 1; S.retry.after = null; voRoll(a); return `Take ${voTake() + (LANES[(voArmed()[0] || {}).id] ? 1 : 0)}, from bar ${voBar(a)}`; },
   'record': () => { if (S.recording) return ''; const r = S.range && S.range.on ? S.range.a : S.pos; S.retry.n = 1; S.retry.after = null; voRoll(r); return `Recording from bar ${voBar(r)}`; },
@@ -49,18 +49,20 @@ const VODO = {
   'from 9 to 17': () => { S.range = { a: 8, b: 16, on: true }; S.pos = 8; VO.start = 8; return 'Bars 9 to 17. Say “record”'; },
   'no range': () => { S.range = { ...S.range, on: false }; return 'No range'; },
   'go back': () => { S.pos = VO.start ?? 0; return `At bar ${voBar(S.pos)}`; },
-  'take it back': () => { if (!S.retry.after) return 'Nothing to take back'; const n = voTake(), a = VO.start; retryNow(); S.recording = S.playing = S._rec = false; S.recFrom = null; S.pos = a; return `Take ${n} taken back`; },
+  'take it back': () => { if (S.recording) { const [a, b] = VO.dropped; VO.dropped = null; S.recFrom = a; S.recTo = b; S.retry.from = a; voKeep(); S.pos = a; return `Take ${voTake()} is the try you dropped`; }
+    if (!S.retry.after) return 'Nothing to take back'; const n = voTake(), a = VO.start; retryNow(); S.recording = S.playing = S._rec = false; S.recFrom = null; S.pos = a; return `Take ${n} taken back`; },
 };
 function voMove(d) { const L = T.filter(t => t.kind === 'audio' && t.input), A = voArmed().filter(t => L.includes(t)), i = L.indexOf(d > 0 ? A[A.length - 1] : A[0]), n = L[clamp(i + d, 0, L.length - 1)]; T.forEach(t => { if (t.kind === 'audio') t.arm = t === n; }); S.sel = new Set([n.id]); return `${n.name} is armed`; }
 
 function voSay(word, sure = true) {
   if (!VO.on) return; const row = VOWORDS.find(r => r[0] === word), was = S.recording;
   if (!sure) { VO.heard = { word, did: 'Say it again?', unsure: true }; return voShow(2600); }
-  if (was && row && !row[2]) { VO.heard = { word, did: 'Not while recording' }; return voShow(1600); }
+  if (was && row && !voCounts(row)) { VO.heard = { word, did: 'Not while recording' }; return voShow(1600); }
   const did = (VODO[word] || (() => ''))(); S.msg = `“${word}”: ${did}`; VO.heard = { word, did }; voShow(was || S.recording ? 2200 : 3200);
 }
 function voShow(ms) { const h = VO.heard; render(); voAt(ms, () => { if (VO.heard === h) { VO.heard = null; voDraw(); } }); }
-function voNow() { return S.recording ? VOWORDS.filter(r => r[2]).map(r => r[0]) : S.playing ? ['stop', 'again', 'another take', 'next track'] : S.retry && S.retry.after ? ['play', 'again', 'another take', 'take it back', 'next track'] : ['record', 'play', 'from 9 to 17', 'next track']; }
+const voCounts = r => r[2] === 1 || (r[2] === 2 && VO.dropped); // take it back: only when there is a dropped try
+function voNow() { return S.recording ? VOWORDS.filter(voCounts).map(r => r[0]) : S.playing ? ['stop', 'again', 'another take', 'next track'] : S.retry && S.retry.after ? ['play', 'again', 'another take', 'take it back', 'next track'] : ['record', 'play', 'from 9 to 17', 'next track']; }
 function voDraw() {
   let el = win.querySelector('.vstrip'); const cap = typeof AG !== 'undefined' && AG.cap; // the conversation's line stands in the same place
   if (!VO.on || cap || S.settings) { if (el) el.remove(); return; }
@@ -76,7 +78,7 @@ function voDraw() {
   const renderWas = render; render = () => { renderWas(); voDraw(); };
   const tickWas = extraTick;
   extraTick = dt => { tickWas(dt); if (!VO.on) return; VO.t += dt; if (S.recording && VO.start == null) VO.start = S.recFrom; const i = win.querySelector('.voicesign u i'); if (i) i.style.width = `${VO.heard ? 60 + 35 * Math.abs(Math.sin(VO.t * 9)) : S.playing ? 12 + 8 * Math.abs(Math.sin(VO.t * 6)) : 4}%`; const el = win.querySelector('.vstrip'); if (el && S.recording !== el.classList.contains('rec')) voDraw(); };
-  const resetWas = resetExtras; resetExtras = () => { resetWas(); VO.timers.forEach(clearTimeout); if (VO.snap) { const [I, L, C, A] = VO.snap; ['gl', 'gr', 'vox'].forEach(k => { [[ITEMS, I], [LANES, L], [COMP, C]].forEach(([to, from]) => { if (from[k]) to[k] = from[k]; else delete to[k]; }); S.lanesOpen.delete(k); }); T.forEach((t, i) => { t.arm = A[i]; }); } Object.assign(VO, { on: false, heard: null, start: null, timers: [], snap: null }); };
+  const resetWas = resetExtras; resetExtras = () => { resetWas(); VO.timers.forEach(clearTimeout); if (VO.snap) { const [I, L, C, A] = VO.snap; ['gl', 'gr', 'vox'].forEach(k => { [[ITEMS, I], [LANES, L], [COMP, C]].forEach(([to, from]) => { if (from[k]) to[k] = from[k]; else delete to[k]; }); S.lanesOpen.delete(k); }); T.forEach((t, i) => { t.arm = A[i]; }); } Object.assign(VO, { on: false, dropped: null, heard: null, start: null, timers: [], snap: null }); };
 }
 Object.assign(ACT2, {
   voice: () => { VO.on = !VO.on; VO.heard = null; S.msg = VO.on ? 'Listening for your voice commands on MacBook Pro Microphone' : 'No longer listening'; render(); },
@@ -94,7 +96,7 @@ win.addEventListener('keydown', e => { if (e.metaKey && e.shiftKey && e.key.toLo
   ]];
   const rest = Object.entries(PLACES); Object.keys(PLACES).forEach(k => delete PLACES[k]); rest.forEach(([k, v]) => { PLACES[k] = v; if (k === 'Recording') PLACES.Voice = V; });
   const setWas = drawSettings;
-  drawSettings = () => { setWas(); if (S.settings !== 'Voice') return; win.querySelector('.setw .main').insertAdjacentHTML('beforeend', `<div class="sgrp">What you can say</div><table class="vtab">${VOWORDS.map(([w, d, r]) => `<tr><td>${esc(w)}</td><td>${esc(d)}</td><td>${r ? 'while recording too' : ''}</td></tr>`).join('')}</table>`); };
+  drawSettings = () => { setWas(); if (S.settings !== 'Voice') return; win.querySelector('.setw .main').insertAdjacentHTML('beforeend', `<div class="sgrp">What you can say</div><table class="vtab">${VOWORDS.map(([w, d, r]) => `<tr><td>${esc(w)}</td><td>${esc(d)}</td><td>${r === 1 ? 'while recording too' : r ? 'after “again”' : ''}</td></tr>`).join('')}</table>`); };
 }
 
 // ---------- its states ----------
