@@ -336,9 +336,19 @@ fn the_conversation_is_kept_on_this_computer_with_the_project() {
 #[test]
 fn an_answer_that_comes_while_the_window_is_closed_is_said_in_the_status_line() {
     let mut rig = Rig::new("agent-status");
-    connected(&mut rig, answers(vec![(vec![], "In E minor.")]));
+    // It answers once the window is closed, not before.
+    let gate = Arc::new(AtomicBool::new(false));
+    let (open, answer) = (gate.clone(), answers(vec![(vec![], "In E minor.")]));
+    connected(&mut rig, move |request| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while request.method == Method::Post && !open.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        answer(request)
+    });
     say(&mut rig, "what key is this?");
     rig.key(Key::Num6, CMD);
+    gate.store(true, Ordering::SeqCst);
     let deadline = Instant::now() + Duration::from_secs(10);
     while rig.app.message() != "In E minor." {
         assert!(Instant::now() < deadline, "it never answered");
