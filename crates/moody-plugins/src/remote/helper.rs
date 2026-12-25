@@ -465,8 +465,8 @@ impl Helper {
                 // SAFETY: for tests, which name a function of this signature in a library the
                 // plug-in already has loaded.
                 let said = unsafe {
-                    let library = libloading::Library::new(&library).map_err(|e| e.to_string())?;
-                    let said: libloading::Symbol<unsafe extern "C" fn(*mut u8, usize) -> usize> =
+                    let library = crate::libloading::Library::new(&library).map_err(|e| e.to_string())?;
+                    let said: crate::libloading::Symbol<unsafe extern "C" fn(*mut u8, usize) -> usize> =
                         library.get(symbol.as_bytes()).map_err(|e| e.to_string())?;
                     let mut buf = vec![0u8; said(std::ptr::null_mut(), 0)];
                     said(buf.as_mut_ptr(), buf.len());

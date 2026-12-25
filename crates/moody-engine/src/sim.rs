@@ -27,6 +27,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub const NAME: &str = "Simulated";
+/// What a page on the web calls its output.
+pub const PAGE: &str = "This browser";
 pub const RATE: u32 = 48_000;
 /// The buffer size unless the engine is asked for another.
 pub const BUFFER: usize = 256;
@@ -105,6 +107,9 @@ pub enum Drive {
     /// engine hands on as a device's (macOS). So that `moody bench` measures what a device
     /// would, plug-in helpers and the pool's workers included.
     Device,
+    /// On a page on the web: on a thread that keeps the ring the page plays from full
+    /// (`page.rs`). It has two outputs and, so far, no input.
+    Page,
 }
 
 /// What input `channel` captured at frame `frame` of the virtual clock (frame 0 is when
@@ -148,6 +153,8 @@ struct Core {
     input_rate: u32,
     /// How far the input's stamps are behind the output's.
     input_behind_ns: u64,
+    /// The output's own latency.
+    latency_ns: u64,
     stats: Arc<Stats>,
     /// Unplugged: no more callbacks until the device is started again.
     gone: Arc<AtomicBool>,
@@ -172,6 +179,7 @@ impl Core {
             inputs,
             input_rate: RATE,
             input_behind_ns: 0,
+            latency_ns: OUTPUT_LATENCY_NS,
             stats,
             gone,
             input_gone,
@@ -195,7 +203,7 @@ impl Core {
         self.midi.release(self.clock, |frame| ns(frame) + behind);
         let at = ns(self.clock);
         let started = Instant::now();
-        processor.stamp(at + behind, OUTPUT_LATENCY_NS);
+        processor.stamp(at + behind, self.latency_ns);
         processor.process(&mut self.out[..frames * self.outputs], self.outputs);
         self.stats.count(frames as u64, started.elapsed().as_nanos() as u64);
         self.midi.take_out();
@@ -221,6 +229,18 @@ impl Core {
         self.clock += frames as u64;
         self.midi.at(self.clock);
         true
+    }
+
+    /// Does what the engine asked of its thread; whether that is to stop.
+    fn hear(&mut self, inbox: &mpsc::Receiver<ToThread>) -> bool {
+        loop {
+            match inbox.try_recv() {
+                // Made off the audio thread, as a real device's buffers are.
+                Ok(ToThread::Feed(feed, inputs, rate, behind)) => self.set_feed(feed, inputs, rate, behind),
+                Ok(ToThread::Stop) | Err(mpsc::TryRecvError::Disconnected) => return true,
+                Err(mpsc::TryRecvError::Empty) => return false,
+            }
+        }
     }
 
     fn set_feed(&mut self, feed: Option<Feed>, inputs: usize, rate: u32, behind_ns: u64) {
@@ -275,18 +295,31 @@ fn run(core: Box<Core>, inbox: mpsc::Receiver<ToThread>, as_device: Option<Optio
     core
 }
 
+/// Keeps the page's ring as far ahead as it wants until told to stop. The clock is the page's:
+/// while the browser holds its audio back (nobody touched the page yet), nothing runs on.
+fn fill(mut core: Box<Core>, inbox: mpsc::Receiver<ToThread>, ring: &crate::page::Ring) -> Box<Core> {
+    loop {
+        if core.hear(&inbox) {
+            return core;
+        }
+        while ring.wants(core.buffer) {
+            core.latency_ns = ring.latency_ns();
+            if !core.step(core.buffer) {
+                break;
+            }
+            ring.write(&core.out, core.outputs);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// `cycles`: the workgroup whose cycles this thread begins and ends with each buffer.
 fn keep_up(mut core: Box<Core>, inbox: &mpsc::Receiver<ToThread>, as_device: bool, cycles: Option<&Workgroup>) -> Box<Core> {
     let began = Instant::now();
     let base = core.clock;
     loop {
-        loop {
-            match inbox.try_recv() {
-                // Made off the audio thread, as a real device's buffers are.
-                Ok(ToThread::Feed(feed, inputs, rate, behind)) => core.set_feed(feed, inputs, rate, behind),
-                Ok(ToThread::Stop) | Err(mpsc::TryRecvError::Disconnected) => return core,
-                Err(mpsc::TryRecvError::Empty) => break,
-            }
+        if core.hear(inbox) {
+            return core;
         }
         let due = base + (began.elapsed().as_secs_f64() * RATE as f64) as u64;
         // More than a second behind (the machine slept): drop it, as a device would.
@@ -360,7 +393,10 @@ impl SimDevice {
             input_lost: Arc::new(AtomicBool::new(false)),
             input_open: false,
             running: false,
-            specs: vec![SimSpec::new(NAME, OUTPUTS, INPUTS)],
+            specs: vec![match drive {
+                Drive::Page => SimSpec::new(PAGE, OUTPUTS, 0),
+                _ => SimSpec::new(NAME, OUTPUTS, INPUTS),
+            }],
             output_on: None,
             input_on: None,
             midi,
@@ -430,10 +466,14 @@ impl SimDevice {
         self.output_on = Some(spec);
         self.state = match self.drive {
             Drive::Stepped => State::Here(core),
-            Drive::RealTime | Drive::Device => {
+            Drive::RealTime | Drive::Device | Drive::Page => {
                 let (tx, inbox) = mpsc::channel();
+                let on_page = self.drive == Drive::Page;
                 let as_device = (self.drive == Drive::Device).then(|| self.workgroup.clone());
-                let thread = std::thread::Builder::new().name("moody-sim".into()).spawn(move || run(core, inbox, as_device));
+                let thread = std::thread::Builder::new().name("moody-sim".into()).spawn(move || match on_page {
+                    true => fill(core, inbox, &crate::page::RING),
+                    false => run(core, inbox, as_device),
+                });
                 match thread {
                     Ok(thread) => State::Away { tx, thread },
                     Err(e) => panic!("cannot start the simulated device: {e}"),

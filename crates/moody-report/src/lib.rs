@@ -87,9 +87,10 @@ pub fn pending(dir: &Path) -> Vec<Report> {
 pub fn send(report: &Report) -> Result<(), String> {
     let body = fs::read(&report.path).map_err(|e| e.to_string())?;
     let dsn: Dsn = DSN.parse().map_err(|e| format!("{e}"))?;
-    let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
-    let agent = ureq::Agent::config_builder()
-        .tls_config(tls)
+    let config = ureq::Agent::config_builder();
+    #[cfg(not(target_family = "wasm"))]
+    let config = config.tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build());
+    let agent = config
         .proxy(ureq::Proxy::try_from_env())
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(60)))

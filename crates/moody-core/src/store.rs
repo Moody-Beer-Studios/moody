@@ -230,7 +230,22 @@ impl Store {
 /// plain one does as well: a file the user chose has none, and would not lie inside a
 /// project folder that had it.
 pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    #[cfg(not(target_family = "wasm"))]
     let path = fs::canonicalize(path)?;
+    // A page's files have no links, and WASI no call to ask: the path itself, made plain.
+    #[cfg(target_family = "wasm")]
+    let path = {
+        fs::metadata(path)?;
+        let mut plain = PathBuf::from("/");
+        for part in path.components() {
+            match part {
+                std::path::Component::Normal(name) => plain.push(name),
+                std::path::Component::ParentDir => _ = plain.pop(),
+                _ => {}
+            }
+        }
+        plain
+    };
     #[cfg(windows)]
     if let Some(plain) = path.to_str().and_then(|p| p.strip_prefix(r"\\?\"))
         // A drive path that fits in MAX_PATH; others (UNC, longer) need the prefix.

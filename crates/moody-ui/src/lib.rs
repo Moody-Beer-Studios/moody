@@ -1,6 +1,15 @@
 //! Moody's window. A frontend to `moody-core`: it draws the session and turns input into
 //! actions, and has no other way to change a project.
 
+// What only the system's window has (its place, its pinch) is not used on a page on the web.
+#![cfg_attr(target_family = "wasm", allow(dead_code))]
+
+// A page has no eframe: `eframe::egui` is then the egui this crate names itself.
+#[cfg(target_family = "wasm")]
+extern crate self as eframe;
+#[cfg(target_family = "wasm")]
+pub use ::egui;
+
 mod about;
 mod agent;
 mod agentwindow;
@@ -155,6 +164,7 @@ pub use trackpad::Layout as PadLayout;
 pub use updates::{Button as UpdateButton, NewsLayout, UpdateLayout, Updates};
 pub use versionlist::VersionListLayout;
 
+#[cfg(not(target_family = "wasm"))]
 use eframe::egui;
 
 /// Fonts beyond egui's own, which the window and the tests' rig both add before the first
@@ -176,7 +186,21 @@ pub fn add_fonts(ctx: &egui::Context) {
     }
 }
 
+/// Moody for a page on the web, which calls `App::frame` itself: a page has no system window
+/// (crates/moody-page).
+#[cfg(target_family = "wasm")]
+pub fn on_page(ctx: &egui::Context, options: Options) -> App {
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
+    add_fonts(ctx);
+    let mut app = App::new(options);
+    app.engine.plan_in_background();
+    // Nothing outside a page can call in.
+    app.set_mcp_enabled(false);
+    app
+}
+
 /// Opens the window and runs until it is closed.
+#[cfg(not(target_family = "wasm"))]
 pub fn run(options: Options) -> Result<(), String> {
     let native = eframe::NativeOptions {
         viewport: windowplace::ask(egui::ViewportBuilder::default(), &options.machine_path)
@@ -212,6 +236,7 @@ pub fn run(options: Options) -> Result<(), String> {
 }
 
 /// The Dock's and the taskbar's icon while Moody runs; `tools/icon.py` writes it.
+#[cfg(not(target_family = "wasm"))]
 fn icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("icon.png")).expect("icon.png is a PNG")
 }

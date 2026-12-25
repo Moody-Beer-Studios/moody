@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moody</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1b1d; color: #ddd; font: 15px system-ui, sans-serif; }
+  #window { display: block; width: 100vw; height: 100vh; height: 100dvh; outline: none; touch-action: none; }
+  #note { position: fixed; inset: 0; margin: auto; width: fit-content; height: fit-content; max-width: 30em; padding: 1em 1.5em; background: #1b1b1dee; border-radius: 8px; }
+  #note[hidden] { display: none; }
+</style>
+<canvas id="window" tabindex="0"></canvas>
+<p id="note" role="status" hidden></p>
+<script src="page.js"></script>
+</html>

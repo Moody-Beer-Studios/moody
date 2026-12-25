@@ -426,7 +426,7 @@ impl AudioCache {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let fail = |e: std::io::Error| Error(format!("{}: {e}", to.display()));
         std::fs::create_dir_all(&self.dir).map_err(fail)?;
-        let scratch = self.dir.join(format!(".audio-{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Relaxed)));
+        let scratch = self.dir.join(format!(".audio-{}-{}.tmp", moody_model::system::process_id(), NEXT.fetch_add(1, Relaxed)));
         let result = (|| {
             let file = std::fs::File::options().read(true).write(true).create_new(true).open(&scratch).map_err(fail)?;
             let samples = count * frames;

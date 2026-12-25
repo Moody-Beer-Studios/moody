@@ -23,12 +23,15 @@ moody-dsp.workspace = true
 moody-engine.workspace = true
 moody-model.workspace = true
 clap-sys.workspace = true
-libloading.workspace = true
 log.workspace = true
 rtrb.workspace = true
 vst3.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+# A page on the web has no libraries to load (`nolib.rs`).
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+libloading.workspace = true
 
 # Editor windows, and the run loop of a helper that hosts a plug-in. All three are in the build
 # already, through winit; libc (in the build too) is for the helper's shared memory.

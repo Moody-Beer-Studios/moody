@@ -18,7 +18,7 @@ pub(crate) struct Bundle {
     pub path: PathBuf,
     entry: *const clap_plugin_entry,
     pub factory: *const clap_plugin_factory,
-    _lib: libloading::Library,
+    _lib: crate::libloading::Library,
 }
 
 // SAFETY: the entry and factory are immutable tables of thread-safe functions (CLAP requires

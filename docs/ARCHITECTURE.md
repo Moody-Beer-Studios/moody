@@ -67,9 +67,27 @@ Revisit only if the M0 spikes fail.
 | `moody-script` | Lua runtime bound to the action registry | core |
 | `moody-draw` | What the window draws with no system behind it: the kit of components, the theme, the built-ins' pictures and panel (`fxview::panel`). Reads no file and starts no thread, so it builds for the web too (`wasm32-unknown-unknown`) | dsp, model |
 | `moody-web` | A built-in's panel and sound on a web page: moody-draw's panel drawn by the page with WebGL, the effect in an AudioWorklet, through a plain C ABI (`tools/web.sh`, the page in `crates/moody-web/page`) | draw, dsp |
+| `moody-page` | The whole of Moody on a web page: the app as it is, on `wasm32-wasip1-threads` (`tools/page.sh`; see below) | draw, engine, ui |
 | `moody-piano-web` | The Piano alone in an AudioWorklet, for the page `site/last-orders`, whose recording its example `last_orders` renders (`tools/last-orders.sh`) | dsp |
 | `moody-ui` | Windows, timeline, mixer, editors, palette; reading themes from disk | core, draw |
 | `moody` | The binary: `moody` (GUI), `moody render`, `moody run`, `moody mcp` | all |
+
+**Moody on a page** (`moody-page`). The target `wasm32-wasip1-threads` has Rust's own files, clocks
+and threads, so the app is built nearly as it is, and the page gives what a system would:
+
+- *Threads* are workers over one shared memory, some always waiting, so that a thread begins while
+  the one that started it waits. The window runs in a worker too (an `OffscreenCanvas`): a page's own
+  thread may never wait. Shared memory needs a page its server isolates with two headers
+  (`Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`); where the server cannot send them, a
+  service worker adds them (`page/isolate.js`).
+- *Files* are a disk in the module's memory (`files.rs`) behind WASI's calls. Nothing is kept once the
+  page is closed, so far. A source is read into memory rather than mapped.
+- *The window* is `App::frame` with no eframe: egui's meshes go to the page's WebGL
+  (`moody_draw::packed`, as moody-web's), the pointer and the keys come in as JSON.
+- *Sound*: the engine runs on a thread (`Drive::Page`) that keeps a ring 1024 frames ahead (21 ms,
+  more once it ran short), and an AudioWorklet plays from it (`moody_engine::page`). No input yet.
+- What a page cannot have is left out by `cfg(target_family = "wasm")`: CLAP and VST3 plug-ins,
+  updates, crash reports, `moody mcp`.
 
 `moody-core` + `moody-engine` run with no window. Everything is tested headless against a
 null audio device.

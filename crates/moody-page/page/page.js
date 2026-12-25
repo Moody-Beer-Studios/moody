@@ -1,0 +1,200 @@
+// The page around Moody: starts its threads (worker.js), gives it the canvas, the pointer, the
+// keys, dropped files and the browser's audio (sound.js). Nothing of Moody runs on this thread,
+// as a page's own thread may never wait.
+
+(async () => {
+  const canvas = document.getElementById('window'), note = document.getElementById('note');
+  const tell = (text) => { note.textContent = text; note.hidden = !text; };
+
+  // Threads that share memory need a page that is isolated from others, which its server says
+  // with two headers. Where it cannot (GitHub Pages), a service worker adds them.
+  if (!window.crossOriginIsolated) {
+    if (!window.isSecureContext || !navigator.serviceWorker) return tell('Moody needs a secure page (https) in a recent browser.');
+    if (sessionStorage.getItem('isolated')) return tell('This browser does not let a page share memory between threads, which Moody needs.');
+    await navigator.serviceWorker.register('isolate.js');
+    await navigator.serviceWorker.ready;
+    sessionStorage.setItem('isolated', '1');
+    return location.reload();
+  }
+  sessionStorage.removeItem('isolated');
+
+  const fetched = async (url) => {
+    const answer = await fetch(url);
+    if (!answer.ok) throw new Error(`${url}: ${answer.status}`);
+    return answer;
+  };
+
+  // The song to open: a folder of files and the list of them (tools/page.sh makes it).
+  const song = async () => {
+    const list = await fetch('song/files.json');
+    if (!list.ok) return { files: [], open: [] };
+    const { open, files } = await list.json();
+    const bytes = await Promise.all(files.map(async (f) =>
+      (await fetched('song/' + f.split('/').map(encodeURIComponent).join('/'))).arrayBuffer()));
+    return { files: files.map((f, k) => ['/home/Music/' + f, bytes[k]]), open: open.map((f) => '/home/Music/' + f) };
+  };
+
+  tell('Loading Moody…');
+  let module, brought;
+  try {
+    [module, brought] = await Promise.all([fetched('moody-page.wasm').then((a) => WebAssembly.compileStreaming(a)), song()]);
+  } catch (e) {
+    return tell(`Moody could not be loaded: ${e.message}`);
+  }
+  // In pages of 64 KB: what tools/page.sh links the module with (64 MB, up to 2 GB).
+  const memory = new WebAssembly.Memory({ initial: 1024, maximum: 32768, shared: true });
+
+  const MOST = 64, SPARE = 6, SLOT = 3, NONE = 0, FREE = 1;
+  const slots = new Int32Array(new SharedArrayBuffer(4 * (1 + SLOT * MOST)));
+  let threads = 0, coming = 0;
+  const state = (n) => Atomics.load(slots, 1 + SLOT * n);
+  function keepSpare() {
+    let spare = 0;
+    for (let n = 0; n < threads; n++) if (state(n) === FREE || state(n) === NONE) spare++;
+    for (; spare < SPARE && threads < MOST; spare++) {
+      const worker = new Worker('worker.js', { name: `Moody thread ${threads}` });
+      worker.onmessage = hear;
+      worker.onerror = (e) => stopped(e.message);
+      worker.postMessage({ type: 'thread', module, memory, slots, slot: threads++ });
+    }
+  }
+
+  function stopped(why) {
+    console.error(why);
+    tell('Moody stopped working. Reload the page to start it again.');
+  }
+
+  const CURSORS = {
+    Default: 'default', None: 'none', PointingHand: 'pointer', ResizeHorizontal: 'ew-resize', ResizeVertical: 'ns-resize',
+    ResizeNeSw: 'nesw-resize', ResizeNwSe: 'nwse-resize', ResizeEast: 'e-resize', ResizeWest: 'w-resize',
+    ResizeNorth: 'n-resize', ResizeSouth: 's-resize', ResizeColumn: 'col-resize', ResizeRow: 'row-resize',
+    ResizeNorthEast: 'ne-resize', ResizeNorthWest: 'nw-resize', ResizeSouthEast: 'se-resize', ResizeSouthWest: 'sw-resize',
+  };
+  const cursor = (name) => CURSORS[name] ?? name.replace(/(?<!^)([A-Z])/g, '-$1').toLowerCase();
+
+  let ring = null, ready = null;
+  function hear({ data }) {
+    if (data.type === 'spawned') keepSpare();
+    else if (data.type === 'ready') ready();
+    else if (data.type === 'failed') stopped(data.why);
+    else if (data.type === 'opened') ring = data;
+    else if (data.type === 'drawn') tell('');
+    else if (data.type === 'cursor') canvas.style.cursor = cursor(data.name);
+    else if (data.type === 'copy') navigator.clipboard?.writeText(data.text).catch(() => {});
+    else if (data.type === 'url') window.open(data.url, '_blank', 'noopener');
+  }
+
+  const size = () => ({ width: canvas.clientWidth, height: canvas.clientHeight, scale: window.devicePixelRatio || 1 });
+  const moody = new Worker('worker.js', { name: 'Moody window' });
+  moody.onmessage = hear;
+  moody.onerror = (e) => stopped(e.message);
+  const offscreen = canvas.transferControlToOffscreen();
+  moody.postMessage({ type: 'window', module, memory, slots, canvas: offscreen, ...brought, ...size() }, [offscreen]);
+
+  // The window's instance sets the memory up; then come the first threads, as Moody starts some
+  // when it opens.
+  await new Promise((done) => { ready = done; });
+  keepSpare();
+  const waiting = () => [...Array(SPARE).keys()].some((n) => state(n) !== FREE);
+  while (waiting()) await new Promise((done) => setTimeout(done, 10));
+  moody.postMessage({ type: 'go' });
+
+  new ResizeObserver(() => moody.postMessage({ type: 'size', ...size() })).observe(canvas);
+
+  // The browser holds audio back until the page is touched.
+  let audio = null;
+  async function sound() {
+    if (!ring) return;
+    if (!audio) {
+      audio = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+      await audio.audioWorklet.addModule('sound.js');
+      const node = new AudioWorkletNode(audio, 'moody-sound', {
+        numberOfInputs: 0, outputChannelCount: [2], processorOptions: { memory, ring: ring.ring, frames: ring.frames },
+      });
+      node.connect(audio.destination);
+      const latency = new Int32Array(memory.buffer, ring.ring + 12, 1);
+      const measure = () => Atomics.store(latency, 0, Math.round(((audio.baseLatency || 0) + (audio.outputLatency || 0)) * 1e6));
+      measure();
+      setInterval(measure, 1000);
+    }
+    if (audio.state !== 'running') await audio.resume();
+  }
+
+  // The keys and the pointer, in the canvas's points.
+  let held = '';
+  const send = (...events) => moody.postMessage({ type: 'events', events });
+  function keys(e) {
+    const now = ['keys', e.altKey, e.ctrlKey, e.shiftKey, e.metaKey];
+    if (String(now) === held) return [];
+    held = String(now);
+    return [now];
+  }
+  const at = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary) return;
+    sound();
+    canvas.focus();
+    canvas.setPointerCapture(e.pointerId);
+    send(...keys(e), ['move', ...at(e)], ['button', ...at(e), e.button, true]);
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!e.isPrimary) return;
+    // A second button pressed or let go while the first is held comes as a move.
+    const more = e.button >= 0 ? [['button', ...at(e), e.button, (e.buttons & [1, 4, 2, 8, 16][e.button]) !== 0]] : [];
+    send(...keys(e), ['move', ...at(e)], ...more);
+  });
+  for (const type of ['pointerup', 'pointercancel']) {
+    canvas.addEventListener(type, (e) => e.isPrimary && send(...keys(e), ['button', ...at(e), Math.max(0, e.button), false],
+      ...(e.pointerType === 'touch' ? [['gone']] : [])));
+  }
+  canvas.addEventListener('pointerleave', () => send(['gone']));
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('wheel', (e) => {
+    const unit = [1, 16, canvas.clientHeight][e.deltaMode];
+    // A pinch on a trackpad comes as a wheel with Ctrl that nobody holds.
+    const pinch = e.ctrlKey && !held.split(',').slice(2, 3).includes('true');
+    if (pinch) send(['zoom', Math.exp(-e.deltaY / 100)]);
+    else send(...keys(e), ['wheel', -e.deltaX * unit, -e.deltaY * unit]);
+    e.preventDefault();
+  }, { passive: false });
+
+  window.addEventListener('keydown', (e) => {
+    sound();
+    const command = e.ctrlKey || e.metaKey, said = keys(e);
+    const letter = command && !e.altKey && !e.shiftKey ? e.key.toLowerCase() : '';
+    if (letter === 'v') return send(...said); // `paste` below has what is to be pasted.
+    if (letter === 'c' || letter === 'x') said.push([letter === 'c' ? 'copy' : 'cut']);
+    else {
+      said.push(['key', e.key, e.code.replace(/^Key/, ''), true, e.repeat]);
+      if (e.key.length === 1 && !command) said.push(['text', e.key]);
+    }
+    send(...said);
+    // The browser's own keys that Moody has no use for: reload, and the developer's tools.
+    if (!(command && 'rRiI'.includes(e.key)) && !/^F(5|11|12)$/.test(e.key)) e.preventDefault();
+  });
+  window.addEventListener('keyup', (e) => send(...keys(e), ['key', e.key, e.code.replace(/^Key/, ''), false, false]));
+  window.addEventListener('paste', (e) => {
+    send(['paste', e.clipboardData?.getData('text/plain') ?? '']);
+    e.preventDefault();
+  });
+  window.addEventListener('focus', () => send(['focus', true]));
+  window.addEventListener('blur', () => { held = ''; send(['keys', false, false, false, false], ['focus', false]); });
+
+  // Files dropped on the window go to Moody's disk, then to Moody where they were dropped.
+  window.addEventListener('dragover', (e) => { send(['move', ...at(e)]); e.preventDefault(); });
+  window.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    const where = at(e);
+    const files = await Promise.all([...e.dataTransfer.files].map(async (f) => [`/home/Dropped/${f.name}`, await f.arrayBuffer()]));
+    if (!files.length) return;
+    send(['move', ...where]);
+    moody.postMessage({ type: 'drop', files }, files.map(([, bytes]) => bytes));
+  });
+  // The disk is in memory so far: a page that was worked on asks before it goes.
+  window.addEventListener('beforeunload', (e) => { if (navigator.userActivation?.hasBeenActive) e.preventDefault(); });
+  canvas.focus();
+})();

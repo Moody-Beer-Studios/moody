@@ -136,9 +136,10 @@ fn fetch(release: &Release, dir: &Path) -> Result<Ready, String> {
 }
 
 fn agent(timeout: Duration) -> ureq::Agent {
-    let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
-    ureq::Agent::config_builder()
-        .tls_config(tls)
+    let config = ureq::Agent::config_builder();
+    #[cfg(not(target_family = "wasm"))]
+    let config = config.tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build());
+    config
         .proxy(ureq::Proxy::try_from_env())
         .timeout_global(Some(timeout))
         .user_agent(concat!("Moody/", env!("CARGO_PKG_VERSION")))

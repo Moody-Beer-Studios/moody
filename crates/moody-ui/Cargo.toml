@@ -26,7 +26,14 @@ serde_json.workspace = true
 toml_edit.workspace = true
 log.workspace = true
 png.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
 eframe.workspace = true
+
+# On a page the window has no eframe behind it (moody-page): `eframe` is then this crate, with
+# the egui it names (`lib.rs`).
+[target.'cfg(target_family = "wasm")'.dependencies]
+egui = { workspace = true, features = ["bytemuck", "monochrome_emoji_fonts"] }
 
 [dev-dependencies]
 # A built-in and a stretching with two versions, to test versions with.

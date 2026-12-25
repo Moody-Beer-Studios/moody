@@ -95,9 +95,11 @@ impl Default for Http {
 impl Http {
     pub fn new() -> Self {
         let agent = |proxy: Option<ureq::Proxy>| {
-            let tls = ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build();
-            ureq::Agent::config_builder()
-                .tls_config(tls)
+            let config = ureq::Agent::config_builder();
+            #[cfg(not(target_family = "wasm"))]
+            let config =
+                config.tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build());
+            config
                 .proxy(proxy)
                 .http_status_as_error(false)
                 .timeout_connect(Some(Duration::from_secs(10)))

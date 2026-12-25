@@ -12,7 +12,12 @@ mod editor;
 mod handle;
 mod host;
 mod info;
+#[cfg(target_family = "wasm")]
+#[path = "nolib.rs"]
+mod libloading;
 mod load;
+#[cfg(not(target_family = "wasm"))]
+use ::libloading;
 mod loaded;
 mod plugin;
 mod plugins;

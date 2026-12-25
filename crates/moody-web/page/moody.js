@@ -354,5 +354,5 @@ const Moody = (() => {
     return imports;
   }
 
-  return { mount, unused };
+  return { mount, painter, unused };
 })();

@@ -59,7 +59,7 @@ impl Lock {
         if ours && fs::read_to_string(&path).ok().and_then(|text| parse(&text)).is_some_and(|(held, _)| mine(&held)) {
             return Ok(Lock::held(path));
         }
-        let line = format!("{}\n", json!({ "pid": std::process::id(), "host": host(), "time": now() }));
+        let line = format!("{}\n", json!({ "pid": moody_model::system::process_id(), "host": host(), "time": now() }));
         // A lock found stale, or our own, is set aside and claimed afresh; another opener
         // may claim it in between, so a few tries.
         for _ in 0..3 {
@@ -92,7 +92,7 @@ fn holder(path: &Path) -> Option<Held> {
 }
 
 fn mine(held: &Held) -> bool {
-    held.pid == std::process::id() && held.host == host()
+    held.pid == moody_model::system::process_id() && held.host == host()
 }
 
 /// Puts `line` at `path` if nothing is there, in one step: written beside it, then linked
@@ -101,7 +101,7 @@ fn mine(held: &Held) -> bool {
 fn claim(path: &Path, line: &str) -> std::io::Result<bool> {
     static CLAIMS: AtomicUsize = AtomicUsize::new(0);
     let n = CLAIMS.fetch_add(1, Relaxed);
-    let beside = path.with_file_name(format!("lock.{}.{n}", std::process::id()));
+    let beside = path.with_file_name(format!("lock.{}.{n}", moody_model::system::process_id()));
     fs::write(&beside, line)?;
     let linked = fs::hard_link(&beside, path);
     let _ = fs::remove_file(&beside);

@@ -23,6 +23,7 @@ mod midi_io;
 mod midi_lanes;
 mod midi_out;
 mod monitor;
+pub mod page;
 mod plan;
 mod pool;
 mod processor;

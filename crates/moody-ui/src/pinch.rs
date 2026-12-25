@@ -49,6 +49,7 @@ impl Zoom {
 
 impl Pinch {
     /// Starts reading pinches over the main window, where the system has them for us.
+    #[cfg(not(target_family = "wasm"))]
     pub fn listen(cc: &eframe::CreationContext<'_>) -> Self {
         #[cfg(target_os = "linux")]
         {

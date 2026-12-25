@@ -15,5 +15,10 @@ serde_json.workspace = true
 sentry.workspace = true
 ureq.workspace = true
 
+# What a page on the web has no system to ask for.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+sentry = { workspace = true, features = ["backtrace", "contexts"] }
+ureq = { workspace = true, features = ["rustls-no-provider", "_ring", "platform-verifier"] }
+
 [dev-dependencies]
 tempfile.workspace = true

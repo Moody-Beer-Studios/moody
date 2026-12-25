@@ -2621,6 +2621,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "moody-page"
+version = "0.1.0-alpha.6"
+dependencies = [
+ "egui",
+ "moody-draw",
+ "moody-engine",
+ "moody-ui",
+ "serde_json",
+]
+
+[[package]]
 name = "moody-piano-web"
 version = "0.1.0-alpha.6"
 dependencies = [
@@ -2696,6 +2707,7 @@ version = "0.1.0-alpha.6"
 dependencies = [
  "block2 0.6.2",
  "eframe",
+ "egui",
  "egui_kittest",
  "egui_system_font_provider",
  "image",

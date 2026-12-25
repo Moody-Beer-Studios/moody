@@ -1,6 +1,6 @@
 #!/bin/bash
 # What runs before every commit: rustfmt, the licences, the tests, clippy, and moody-draw,
-# moody-web and moody-piano-web built for the web, with a short summary.
+# moody-web, moody-piano-web and moody-page built for the web, with a short summary.
 #
 #   tools/check.sh                 the whole workspace
 #   tools/check.sh --quick <crate> one crate's tests and clippy (rustfmt still checks all)
@@ -165,6 +165,23 @@ if rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown;
     fi
 else
     echo "skipped: rustup target add wasm32-unknown-unknown"
+fi
+
+# The whole app on a page.
+echo "== page (moody-page)"
+if rustup target list --installed 2>/dev/null | grep -qx wasm32-wasip1-threads; then
+    step=$SECONDS
+    run "$logs/page.log" cargo check -p moody-page --lib --target wasm32-wasip1-threads --message-format=short
+    page=$?
+    took $step
+    if [ "$page" -ne 0 ]; then
+        grep -E '^[^ ]+:[0-9]+:[0-9]+: error|^error' "$logs/page.log"
+        failed=1
+    else
+        echo "ok"
+    fi
+else
+    echo "skipped: rustup target add wasm32-wasip1-threads"
 fi
 
 if [ "$failed" -ne 0 ]; then

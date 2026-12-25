@@ -56,7 +56,7 @@ impl App {
         let selected = self.session.view().selection.tracks.first().and_then(|id| self.session.project().track(*id));
         let input = selected.or_else(|| self.armed().first().copied()).and_then(|t| t.props.input).unwrap_or(DEFAULT_INPUT);
         let probe = moody_engine::probe(rate);
-        let path = std::env::temp_dir().join(format!("moody-latency-{}.wav", std::process::id()));
+        let path = moody_model::system::temp_dir().join(format!("moody-latency-{}.wav", moody_model::system::process_id()));
         self.engine.set_project(&probe.project, &probe.media);
         // Recorded with no compensation, so that all of the lag is there to be found.
         self.engine.set_round_trip(Some(0.0));
