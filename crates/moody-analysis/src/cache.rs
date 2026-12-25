@@ -65,7 +65,7 @@ impl CacheFiles {
         fs::create_dir_all(&self.dir)?;
         let (scratch, mut file) = loop {
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let scratch = self.dir.join(format!(".cache-{}-{id}.tmp", std::process::id()));
+            let scratch = self.dir.join(format!(".cache-{}-{id}.tmp", moody_model::system::process_id()));
             match fs::File::create_new(&scratch) {
                 Ok(file) => break (scratch, file),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,

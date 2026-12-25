@@ -168,6 +168,7 @@ pub(crate) fn ask(builder: egui::ViewportBuilder, machine: &Path) -> egui::Viewp
 
 /// The screens of the system, in points as a window on each has them. A macro, because the
 /// window's type is winit's, which Moody does not name.
+#[cfg(not(target_family = "wasm"))]
 macro_rules! screens_of {
     ($window:expr) => {
         $window
@@ -183,6 +184,7 @@ macro_rules! screens_of {
 impl App {
     /// The real window is there and not shown yet: it goes where it was, or to the middle
     /// of the first screen when no screen is there any more, and is followed from here on.
+    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn place_main_window(&mut self, cc: &eframe::CreationContext<'_>) {
         self.follow_main_window();
         let Some(window) = cc.winit_window() else { return };
@@ -228,6 +230,7 @@ impl App {
     }
 
     /// Asks the system for its screens again, once a second at most: one can come or go.
+    #[cfg(not(target_family = "wasm"))]
     pub(crate) fn watch_screens(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         let now = ctx.input(|i| i.time);
         if now - self.screens_seen >= 1.0

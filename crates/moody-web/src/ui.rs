@@ -8,6 +8,7 @@ use egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2,
 use moody_draw::fxview::pair::{self, End, Pair};
 use moody_draw::fxview::{self, eqface, grips, panel, rows, window};
 use moody_draw::kit::{State, pick, span};
+use moody_draw::packed::Packed;
 use moody_draw::theme::Theme;
 use moody_dsp::fx::{Builtin, ParamDesc, Readout, Unit, analyser, eq, tuner};
 use moody_dsp::spectrum::Spectrum;
@@ -87,9 +88,7 @@ struct Ui {
     /// Values moved since the page last asked: id and value, in pairs.
     changes: Vec<f64>,
     /// The frame's meshes and textures, for the page.
-    meshes: Vec<u8>,
-    textures: Vec<u8>,
-    freed: Vec<u32>,
+    packed: Packed,
     /// What an EQ or the analyser shows of the sound, and what the tuner heard, followed in
     /// the page's time as the app follows them in the window's.
     spectrum: Spectrum,
@@ -163,11 +162,9 @@ pub extern "C" fn ui_init(n: u32, width: f32, height: f32, scale: f32, light: bo
             big: None,
             grip: None,
             changes: Vec::new(),
-            meshes: Vec::new(),
-            textures: Vec::new(),
+            packed: Packed::default(),
             spectrum: Spectrum::default(),
             tuner: fxview::TunerWatch::default(),
-            freed: Vec::new(),
         })
     });
     true
@@ -731,89 +728,40 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
         });
         #[cfg(test)]
         tests::note_missing(&ctx, &output.shapes);
-        let primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
-        u.textures.clear();
-        for (id, delta) in output.textures_delta.set.iter().flat_map(|(id, deltas)| deltas.iter().map(move |d| (id, d))) {
-            let egui::ImageData::Color(image) = &delta.image;
-            let [x, y] = delta.pos.unwrap_or([0, 0]);
-            for n in [texture_id(*id), x as u32, y as u32, image.size[0] as u32, image.size[1] as u32, delta.pos.is_none() as u32]
-            {
-                u.textures.extend_from_slice(&n.to_le_bytes());
-            }
-            for c in &image.pixels {
-                u.textures.extend_from_slice(&c.to_array());
-            }
-        }
-        u.freed = output.textures_delta.free.iter().map(|id| texture_id(*id)).collect();
-        // Handed to the page above; egui asks that it be said.
-        output.textures_delta.clear();
-        u.meshes.clear();
-        let mut count = 0;
-        for p in primitives {
-            let egui::epaint::Primitive::Mesh(mesh) = p.primitive else { continue };
-            if mesh.indices.is_empty() {
-                continue;
-            }
-            count += 1;
-            let clip = p.clip_rect;
-            for f in [clip.min.x, clip.min.y, clip.max.x, clip.max.y] {
-                u.meshes.extend_from_slice(&f.to_le_bytes());
-            }
-            for n in [texture_id(mesh.texture_id), mesh.vertices.len() as u32, mesh.indices.len() as u32] {
-                u.meshes.extend_from_slice(&n.to_le_bytes());
-            }
-            for v in &mesh.vertices {
-                for f in [v.pos.x, v.pos.y, v.uv.x, v.uv.y] {
-                    u.meshes.extend_from_slice(&f.to_le_bytes());
-                }
-                u.meshes.extend_from_slice(&v.color.to_array());
-            }
-            for i in &mesh.indices {
-                u.meshes.extend_from_slice(&i.to_le_bytes());
-            }
-        }
-        count
+        u.packed.pack(&ctx, &mut output);
+        u.packed.count
     })
     .unwrap_or(0)
 }
 
-/// A texture's number for the page: egui's own (`Managed`) as they are; the page has no
-/// others.
-fn texture_id(id: egui::TextureId) -> u32 {
-    match id {
-        egui::TextureId::Managed(n) => n as u32,
-        egui::TextureId::User(n) => n as u32 | 0x8000_0000,
-    }
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn ui_meshes_ptr() -> *const u8 {
-    with(|u| u.meshes.as_ptr()).unwrap_or(std::ptr::null())
+    with(|u| u.packed.meshes.as_ptr()).unwrap_or(std::ptr::null())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ui_meshes_len() -> u32 {
-    with(|u| u.meshes.len() as u32).unwrap_or(0)
+    with(|u| u.packed.meshes.len() as u32).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ui_textures_ptr() -> *const u8 {
-    with(|u| u.textures.as_ptr()).unwrap_or(std::ptr::null())
+    with(|u| u.packed.textures.as_ptr()).unwrap_or(std::ptr::null())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ui_textures_len() -> u32 {
-    with(|u| u.textures.len() as u32).unwrap_or(0)
+    with(|u| u.packed.textures.len() as u32).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ui_freed_ptr() -> *const u32 {
-    with(|u| u.freed.as_ptr()).unwrap_or(std::ptr::null())
+    with(|u| u.packed.freed.as_ptr()).unwrap_or(std::ptr::null())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ui_freed_len() -> u32 {
-    with(|u| u.freed.len() as u32).unwrap_or(0)
+    with(|u| u.packed.freed.len() as u32).unwrap_or(0)
 }
 
 #[cfg(test)]

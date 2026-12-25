@@ -74,7 +74,7 @@ rtrb = "0.4.1"
 rusty_mp3 = "1.2.2"
 # The panic, its backtrace and the system it happened on, in Sentry's form. No transport of its
 # own: reports are kept on disk and sent by ureq, only when the person says so.
-sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic"] }
+sentry = { version = "0.49", default-features = false, features = ["panic"] }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a number read back is the number written, to the last bit (warp markers,
 # split points). Without it a document could come back one bit off where it was saved.
@@ -84,8 +84,9 @@ toml = "1"
 toml_edit = "0.25"
 # Blocking, on a thread of its own: no async runtime in the window. rustls with ring and the
 # platform's verifier, so the system's certificates are trusted and webpki-roots (CDLA) is
-# not taken.
-ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "_ring", "platform-verifier", "gzip"] }
+# not taken. Each crate adds those (`rustls-no-provider`, `_ring`, `platform-verifier`), but not
+# for a page on the web, which cannot open a connection itself; ring is C there, too.
+ureq = { version = "3", default-features = false, features = ["gzip"] }
 uuid = { version = "1", features = ["v7", "serde"] }
 vst3 = "0.3.0"
 

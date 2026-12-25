@@ -29,6 +29,7 @@ mod section;
 pub mod smf;
 mod steps;
 pub mod stretching;
+pub mod system;
 pub mod takes;
 mod tempo;
 mod visibility;

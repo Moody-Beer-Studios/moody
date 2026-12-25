@@ -1,0 +1,21 @@
+[package]
+name = "moody-page"
+description = "The whole of Moody on a web page: the app itself as threaded WebAssembly, with files in memory, a WebGL canvas and the browser's audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# What runs on the page. On a computer only the files are built, for their tests.
+[target.'cfg(target_family = "wasm")'.dependencies]
+egui.workspace = true
+moody-draw.workspace = true
+moody-engine.workspace = true
+moody-ui.workspace = true
+serde_json.workspace = true

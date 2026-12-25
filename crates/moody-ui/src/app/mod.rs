@@ -1592,6 +1592,7 @@ impl App {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.watch_screens(ui.ctx(), frame);
@@ -1606,6 +1607,13 @@ impl eframe::App for App {
 
     fn on_exit(&mut self) {
         self.pinch.stop();
+        self.close();
+    }
+}
+
+impl App {
+    /// Leaves everything as it is found again: the window is closing, or the page is.
+    pub fn close(&mut self) {
         self.finish_recording();
         self.forget_dropped();
         self.forget_agent();

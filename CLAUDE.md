@@ -227,6 +227,11 @@ as built or a proposal ready to adopt; each file says how to adopt its proposal.
   `crates/moody-web/page`. `tools/web.sh --serve` builds it into `target/web` and serves it;
   `--site` into `site/live` (not committed), for the docs' "Try it live" (`site/docs/try.js`,
   at the settings `try.json` has from the docs' demos).
+- `crates/moody-page` is the whole app on a page (`wasm32-wasip1-threads`, see ARCHITECTURE §3):
+  `tools/page.sh --serve [SONG]` builds and serves it, with a project's folder to open. There
+  `std::process::id()`, `std::env::temp_dir()` and `fs::canonicalize` panic or fail: use
+  `moody_model::system` and `moody_core::canonical`. In moody-ui, `eframe` stands for `egui` alone
+  there, so what needs eframe's window goes behind `cfg(not(target_family = "wasm"))`.
 - `cargo test -p moody-ui --test it kit::` renders the sheet, every component in every
   state, to `target/tmp/look/kit/dark.png` and `light.png`. Look at the row you changed
   (a crop, not the whole sheet).

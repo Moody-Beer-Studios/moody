@@ -87,7 +87,7 @@ impl Listener {
     /// Listens on a free port of 127.0.0.1 and writes the door to `file`.
     pub fn open(file: &Path) -> io::Result<Listener> {
         let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))?;
-        let door = Door { port: listener.local_addr()?.port(), token: token(), pid: std::process::id() };
+        let door = Door { port: listener.local_addr()?.port(), token: token(), pid: moody_model::system::process_id() };
         door.write(file)?;
         let (send, asked) = mpsc::channel();
         let clients = Arc::new(Mutex::new(HashMap::new()));

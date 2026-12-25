@@ -3,7 +3,9 @@
 //! workflow, and only it can sign. A downloaded file whose signature does not verify against
 //! `KEY` is never run.
 
+#[cfg(not(target_family = "wasm"))]
 use ring::rand::SystemRandom;
+#[cfg(not(target_family = "wasm"))]
 use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 
 /// The public key releases are signed with, as `tools/update-key.sh` wrote it: 64 hex digits.
@@ -19,11 +21,19 @@ pub fn key() -> Option<[u8; 32]> {
 }
 
 /// Whether `signature` is `public`'s over `bytes`.
+#[cfg(not(target_family = "wasm"))]
 pub fn verify(public: &[u8; 32], bytes: &[u8], signature: &[u8]) -> bool {
     signature.len() == SIG_LEN && UnparsedPublicKey::new(&ED25519, public).verify(bytes, signature).is_ok()
 }
 
+/// A page on the web is never updated: nothing verifies there.
+#[cfg(target_family = "wasm")]
+pub fn verify(_: &[u8; 32], _: &[u8], _: &[u8]) -> bool {
+    false
+}
+
 /// A new key pair: the private key as PKCS#8 (what `sign` takes), and the public key in hex.
+#[cfg(not(target_family = "wasm"))]
 pub fn generate() -> Result<(Vec<u8>, String), String> {
     let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(|_| "no key could be made".to_string())?;
     let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).map_err(|_| "the new key does not read back".to_string())?;
@@ -31,12 +41,14 @@ pub fn generate() -> Result<(Vec<u8>, String), String> {
 }
 
 /// Signs `bytes` with a PKCS#8 private key.
+#[cfg(not(target_family = "wasm"))]
 pub fn sign(pkcs8: &[u8], bytes: &[u8]) -> Result<Vec<u8>, String> {
     let pair = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| "that is not an ed25519 key in PKCS#8".to_string())?;
     Ok(pair.sign(bytes).as_ref().to_vec())
 }
 
 /// The public key of a PKCS#8 private key, in hex.
+#[cfg(not(target_family = "wasm"))]
 pub fn public_of(pkcs8: &[u8]) -> Result<String, String> {
     let pair = Ed25519KeyPair::from_pkcs8(pkcs8).map_err(|_| "that is not an ed25519 key in PKCS#8".to_string())?;
     Ok(to_hex(pair.public_key().as_ref()))

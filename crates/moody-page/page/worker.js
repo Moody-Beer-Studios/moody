@@ -1,0 +1,131 @@
+// Moody's threads: one worker runs the window (`window` below), the others wait to run a
+// thread when Moody starts one (`thread`). All have the one memory.
+
+importScripts('wasi.js', 'moody.js');
+Error.stackTraceLimit = 40;
+
+const failed = (e) => {
+  if (!(e instanceof Quit)) self.postMessage({ type: 'failed', why: String(e?.stack ?? e) });
+};
+
+onmessage = (e) => {
+  onmessage = null;
+  (e.data.type === 'thread' ? thread : window_)(e.data).catch(failed);
+};
+
+async function instantiate({ module, memory, slots }) {
+  let instance;
+  instance = await WebAssembly.instantiate(module, imports(module, memory, slots, () => instance));
+  return instance.exports;
+}
+
+async function thread(given) {
+  const { slots, slot } = given;
+  const w = await instantiate(given);
+  const at = 1 + SLOT * slot;
+  for (;;) {
+    Atomics.store(slots, at, FREE);
+    for (let now; (now = Atomics.load(slots, at)) !== RUNS; ) Atomics.wait(slots, at, now);
+    w.wasi_thread_start(slots[at + 1], slots[at + 2]);
+  }
+}
+
+async function window_(given) {
+  const w = await instantiate(given);
+  const { memory, canvas, files, open } = given;
+  const encoder = new TextEncoder(), decoder = new TextDecoder();
+  let { width, height, scale } = given;
+
+  const give = (...parts) => {
+    const at = w.page_give(parts.reduce((n, p) => n + p.length, 0));
+    let to = at >>> 0;
+    for (const p of parts) {
+      new Uint8Array(memory.buffer, to, p.length).set(p);
+      to += p.length;
+    }
+  };
+  const store = (path, bytes) => {
+    const name = encoder.encode(path);
+    give(name, bytes);
+    if (!w.page_file(name.length)) throw new Error(`no room for ${path}`);
+  };
+
+  w._initialize();
+  // The first instance over the memory sets it up, and the main thread's part of it is its own:
+  // only now may the threads' workers make theirs.
+  self.postMessage({ type: 'ready' });
+  await new Promise((go) => { self.onmessage = go; });
+
+  for (const [path, bytes] of files) store(path, new Uint8Array(bytes));
+
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false, alpha: false });
+  if (!gl) throw new Error('This browser has no WebGL 2.');
+  const paint = Moody.painter(gl);
+
+  give(encoder.encode(JSON.stringify(open)));
+  w.page_open(width, height, scale);
+  self.postMessage({ type: 'opened', ring: w.page_ring(), frames: w.page_ring_frames() });
+
+  const start = performance.now();
+  let asked = 0, timer = 0, drawn = false, over = false, cursor = '';
+
+  // The next frame: with the screen's next, or after a while; a hidden page has no screen, so
+  // never later than a quarter of a second for it.
+  function next(ms) {
+    clearTimeout(timer);
+    if (ms <= 4 && !asked) asked = requestAnimationFrame(() => { asked = 0; frame(); });
+    timer = setTimeout(frame, ms <= 4 ? 250 : Math.min(ms, 250));
+  }
+
+  function frame() {
+    if (over) return;
+    try {
+      const said = w.page_frame((performance.now() - start) / 1000);
+      const told = JSON.parse(decoder.decode(new Uint8Array(memory.buffer, w.page_told() >>> 0, said).slice()));
+      if (told.textures) paint.setTextures(new Uint8Array(memory.buffer, w.page_textures() >>> 0, told.textures).slice());
+      paint.draw(new Uint8Array(memory.buffer, w.page_meshes() >>> 0, told.meshes).slice(), told.count, width, height, scale);
+      if (told.freed.length) paint.free(told.freed);
+      if (told.cursor !== cursor) self.postMessage({ type: 'cursor', name: (cursor = told.cursor) });
+      if (told.copy !== undefined) self.postMessage({ type: 'copy', text: told.copy });
+      if (told.url) self.postMessage({ type: 'url', url: told.url });
+      if (!drawn) {
+        drawn = true;
+        self.postMessage({ type: 'drawn' });
+      }
+      next(told.wait ?? 250);
+    } catch (e) {
+      over = true;
+      failed(e);
+    }
+  }
+
+  const hear = (event) => {
+    give(encoder.encode(JSON.stringify(event)));
+    w.page_event();
+  };
+  // Whatever fails here has stopped the window as a frame that fails does.
+  self.onmessage = ({ data }) => {
+    if (over) return;
+    try {
+      if (data.type === 'events') data.events.forEach(hear);
+      else if (data.type === 'drop') {
+        for (const [path, bytes] of data.files) store(path, new Uint8Array(bytes));
+        hear(['drop', data.files.map(([path]) => path)]);
+      } else if (data.type === 'size') {
+        ({ width, height, scale } = data);
+        canvas.width = Math.round(width * scale);
+        canvas.height = Math.round(height * scale);
+        w.page_resize(width, height, scale);
+        // At once: a canvas is empty once its size is set.
+        return frame();
+      } else if (data.type === 'close') w.page_close();
+      next(0);
+    } catch (e) {
+      over = true;
+      failed(e);
+    }
+  };
+  frame();
+}

@@ -9,5 +9,6 @@ pub mod fxview;
 pub mod kit;
 pub mod levels;
 pub mod meter;
+pub mod packed;
 pub mod scroll;
 pub mod theme;

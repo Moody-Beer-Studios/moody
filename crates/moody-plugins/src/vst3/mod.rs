@@ -36,7 +36,7 @@ pub(crate) struct Module {
     /// The `CFBundleRef` the entry was given, released after its exit.
     #[cfg(target_os = "macos")]
     cf_bundle: *const c_void,
-    _lib: libloading::Library,
+    _lib: crate::libloading::Library,
 }
 
 // SAFETY: a factory may be called from any thread (VST3 makes it thread-safe), the entry and

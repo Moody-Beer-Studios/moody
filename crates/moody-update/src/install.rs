@@ -385,6 +385,12 @@ fn alive(pid: u32) -> bool {
     }
 }
 
+/// A page on the web starts no other program, so there is none to wait for.
+#[cfg(not(any(unix, windows)))]
+fn alive(_pid: u32) -> bool {
+    false
+}
+
 // Every test here is of a Linux install.
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
