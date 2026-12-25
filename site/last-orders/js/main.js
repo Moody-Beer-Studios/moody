@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { V, clamp, lerp, smooth } from './geom.js';
-import { makeNoise, noise } from './mats.js';
+import { makeNoise, noise, cuttable, cutX as plane, cutKey } from './mats.js';
 import { buildPiano } from './piano.js';
 import { buildAction, impact, travel, swing } from './action.js';
 import { buildRoom } from './room.js';
@@ -22,7 +22,7 @@ async function start() {
   const score = JSON.parse(new TextDecoder().decode(await load('score.json')));
   await Promise.race([Promise.all(['56px "Nothing You Could Do"', '500 100px "Playfair Display"', 'italic 40px "Playfair Display"'].map((f) => document.fonts.load(f).catch(() => {}))), new Promise((r) => setTimeout(r, 2500))]);
   const canvas = $('c'), renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.localClippingEnabled = true; renderer.info.autoReset = false;
+  renderer.toneMapping = THREE.NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.info.autoReset = false; renderer.debug.checkShaderErrors = false;   // asking for them makes the page wait for each program by itself
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(35, 1, 0.02, 40); scene.background = new THREE.Color(0.0012, 0.0016, 0.0015);
   noise.value = makeNoise(small ? 256 : 512);
   say('Finding the light switch', 0.2); await breath(); const room = buildRoom(scene, {});
@@ -46,10 +46,16 @@ async function start() {
   const mirrored = mirror.onBeforeRender; mirror.onBeforeRender = function (r, s, c) { if (c !== camera) return; const bg = s.background; s.background = null; mirrored.call(this, r, s, c); s.background = bg; };
 
   // ---- What the black lacquer and the brass see: the room itself, taken from where the piano stands.
-  const film = new Film(renderer, { samples: small ? 2 : 4, steps: small ? 16 : 26 }), pm = new THREE.PMREMGenerator(renderer), take = (p, hide) => { const t = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), c = new THREE.CubeCamera(0.03, 30, t); c.position.copy(p); hide.forEach((o) => (o.visible = false)); mirror.visible = false; c.update(renderer, scene); mirror.visible = true; hide.forEach((o) => (o.visible = true)); const e = pm.fromCubemap(t.texture).texture; t.dispose(); return e; };
-  say('Letting the eyes adjust', 0.85); await breath();
+  const film = new Film(renderer, { samples: small ? 2 : 4, steps: small ? 16 : 26 }), pm = new THREE.PMREMGenerator(renderer), take = (p, hide) => { const t = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), c = new THREE.CubeCamera(0.03, 30, t); c.position.copy(p); if (!hide) { c.update(renderer, new THREE.Scene()); const e = pm.fromCubemap(t.texture).texture; t.dispose(); return e; } hide.forEach((o) => (o.visible = false)); mirror.visible = false; c.update(renderer, scene); mirror.visible = true; hide.forEach((o) => (o.visible = true)); const e = pm.fromCubemap(t.texture).texture; t.dispose(); return e; };
+  let q = small ? 0.8 : 1;
+  function size() { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, small ? 1.6 : 1.75) * q; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); camera.aspect = w / h; film.size(Math.floor(w * pr), Math.floor(h * pr)); }
+  // Most of the wait is the graphics driver making the shaders. Ask for all of them at once, in the form they are used in (with
+  // something to reflect, into the film's buffer), so that it can make them side by side.
+  for (const c of U.cut) cuttable(c); const dark = take(V(0, 1, 0)); scene.environment = U.mats.lid.envMap = dark; size();
+  say('Letting the eyes adjust', 0.75); await breath(); film.compile(scene, camera);
+  for (const all = renderer.info.programs, t0 = performance.now(); performance.now() - t0 < 30000;) { const n = all.filter((p) => p.isReady()).length; say('Letting the eyes adjust', 0.75 + 0.2 * n / all.length); if (n === all.length) break; await new Promise((r) => setTimeout(r, 30)); }
   scene.environment = take(V(0.25, 1.35, 0.35), []); scene.environmentIntensity = 0.75; { const e = take(V(-0.05, 1.12, -1.25), [U.lid]); U.mats.lid.envMap = e; U.mats.lid.envMapIntensity = 1.0; } scene.environment = take(V(0.25, 1.35, 0.35), []);
-  const plane = new THREE.Plane(V(-1, 0, 0), 9); for (const m of U.cut) { m.clippingPlanes = [plane]; m.clipShadows = false; }
+  dark.dispose();
 
   // ---- Playing.
   const sound = new Sound(files, score), held = new Map(), ped = { live: { 64: 0, 66: 0, 67: 0 }, piece: { 64: 0, 66: 0, 67: 0 } }; let sostWas = false, lastKey = 60, slow = 1, view = 'room', filmOn = true, cutAt = 60, cutX = 9, lastMove = performance.now(), lampUp = 1;
@@ -88,9 +94,9 @@ async function start() {
   const ctl = new OrbitControls(camera, canvas); Object.assign(ctl, { enableDamping: true, dampingFactor: 0.06, minDistance: 0.12, maxDistance: 5.5, maxPolarAngle: 1.62, rotateSpeed: 0.55, zoomSpeed: 0.6, panSpeed: 0.6 });
   const cam = { p: V(...VIEWS.room.p), t: V(...VIEWS.room.t), fov: 33, ap: 0.010, from: null, k: 1 }; camera.position.copy(cam.p); ctl.target.copy(cam.t);
   const wide = (fov) => { const a = camera.aspect; return a >= 1.45 ? fov : 2 * Math.atan(Math.tan(fov * Math.PI / 360) * Math.min(1.75, 1.45 / a)) * 180 / Math.PI; };
-  function goTo(name, quick = false) { view = name; filmOn = false; const v = VIEWS[name]; cam.from = { p: camera.position.clone(), t: ctl.target.clone(), fov: cam.fov, ap: cam.ap }; cam.k = quick ? 0.9999 : 0; cam.v = v; if (name === 'action') { cutAt = lastKey; note('Press any part of the mechanism and pull down slowly: the key follows your hand.'); } ui(); }
+  function goTo(name, quick = false) { view = name; filmOn = false; const v = VIEWS[name]; cam.from = { p: camera.position.clone(), t: ctl.target.clone(), fov: cam.fov, ap: cam.ap }; cam.k = quick ? 0.9999 : 0; cam.v = v; if (name === 'action') { cutAt = sound.playing ? busiest(pieceT, 12) : lastKey; note('Press any part of the mechanism and pull down slowly: the key follows your hand.'); } ui(); }
   let shot = 0, shotAt = 0, shotLen = 12, shotT = 0, cutFade = 1;
-  const nextShot = (time) => { shot = (shot + 1) % SHOTS.length; shotAt = time; const bar = sound.playing ? score.bars : null; shotLen = bar ? clamp((bar.find((b) => b > pieceT + 9.5) ?? pieceT + 12) - pieceT, 7, 15) / slow : 14; if (SHOTS[shot].act) cutAt = lastKey; };
+  const nextShot = (time) => { shot = (shot + 1) % SHOTS.length; shotAt = time; const bar = sound.playing ? score.bars : null; shotLen = bar ? clamp((bar.find((b) => b > pieceT + 9.5) ?? pieceT + 12) - pieceT, 7, 15) / slow : 14; if (SHOTS[shot].act) cutAt = bar ? busiest(pieceT, shotLen * slow) : lastKey; };
 
   // ---- Hands on it: a pointer on the keys or pedals plays; anywhere else it looks around.
   const ray = new THREE.Raycaster(), pt = new THREE.Vector2(), fingers = new Map(); const local = V(0, 0, 0);
@@ -132,9 +138,21 @@ async function start() {
   function ui() { for (const k of Object.keys(VIEWS)) $('v-' + k).setAttribute('aria-pressed', !filmOn && view === k); $('film').setAttribute('aria-pressed', filmOn); $('ghost').setAttribute('aria-pressed', hands.on); $('slow').setAttribute('aria-pressed', slow < 1); const on = $('play').dataset.on === '1'; $('play').textContent = on ? 'Stop' : sound.at > 1 ? 'Go on' : 'Play'; $('play').setAttribute('aria-label', on ? 'Stop the piece' : 'Play Last orders'); }
   $('play').onclick = toggle; $('start').onclick = toggle; $('film').onclick = () => { filmOn = !filmOn; if (filmOn) nextShot(shotT); else view = 'free'; ui(); }; $('ghost').onclick = () => { hands.on = !hands.on; ui(); }; $('slow').onclick = () => { slow = slow < 1 ? 1 : 0.2; sound.setRate(slow); ui(); if (slow < 1) note('A fifth of the speed: the tape slows down with it.'); }; $('midi').onclick = listen;
   $('lamp').oninput = (e) => { lampUp = +e.target.value; }; const seek = $('seek'); seek.max = score.secs; seek.oninput = () => { sound.seek(+seek.value); rewind(+seek.value); };
-  addEventListener('resize', size); let q = small ? 0.8 : 1, slowFrames = 0;
-  function size() { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, small ? 1.6 : 1.75) * q; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); camera.aspect = w / h; film.size(Math.floor(w * pr), Math.floor(h * pr)); }
+  addEventListener('resize', size); let slowFrames = 0;
   size(); ui();
+
+  // ---- The cut through the piano stays at one key long enough to watch it, then goes to the one with the most to do next.
+  let cutFrom = 0, cutTo = 0, cutK = 1, cutLen = 1, cutStay = 0; const HOLD = 9;
+  /** The key within reach that plays most in the seconds after `t`; a near one rather than a far one. */
+  const busiest = (t, secs) => { const n = new Map(); for (const [on, , p, v] of score.notes) if (on > t + 0.3 && on < t + secs) n.set(p, (n.get(p) ?? 0) + 0.6 + v / 127); let best = cutAt, most = 1.2 * (n.get(cutAt) ?? 0); for (const [p, w] of n) { const s = w - 0.03 * Math.abs(p - cutAt); if (s > most) { most = s; best = p; } } return best; };
+  function followCut(dt, on, t) {
+    const held_ = [...fingers.values()].some((f) => f.kind === 'slow'), was = cutX;
+    if (cutX > 2) { if (filmOn || cam.k > 0.45) { cutX = hammerX(cutAt) + 0.0064; cutK = 1; cutStay = time + (on ? HOLD : 1); } return; }
+    if (cutK < 1) { cutK = Math.min(1, cutK + dt / cutLen); cutX = lerp(cutFrom, cutTo, cutK * cutK * cutK * (cutK * (6 * cutK - 15) + 10)); }
+    else if (held_) cutStay = time + HOLD;
+    else if (!filmOn && time > cutStay && action.keys[cutAt - LOW].state !== 1) { const to = on ? busiest(t, HOLD + 2) : held.size ? lastKey : cutAt; cutStay = time + (on ? HOLD : 2.4); if (to !== cutAt) { cutAt = to; cutFrom = cutX; cutTo = hammerX(to) + 0.0064; cutK = 0; cutLen = clamp(0.9 + 3 * Math.abs(cutTo - cutFrom), 1, 2.4); cutStay += cutLen; } }
+    if (!filmOn && cam.k >= 1) { camera.position.x += cutX - was; ctl.target.x += cutX - was; }
+  }
 
   // ---- One frame.
   let last = performance.now(), time = 0, fade = 0, focus = 3; const right = V(0, 0, 0);
@@ -144,7 +162,7 @@ async function start() {
     else if (wasPlaying) { for (const [, p] of ends) if (!held.has(p)) action.release(p - LOW); ends = []; ped.piece = { 64: 0, 66: 0, 67: 0 }; }
     if (on !== wasPlaying) wasPlaying = on;
     for (const f of fingers.values()) if (f.kind === 'slow') { const want = f.want ?? 0, d = f.d + clamp(want - f.d, -0.5 * dt, 0.5 * dt); const V0 = action.hold(f.m - LOW, d, dt); f.d = d; if (V0 > 0) { const v = 127 * (Math.max(0, V0 - 0.07) / 5) ** (1 / 2.18); if (v >= 3) { sound.midi(0x90, f.m, Math.round(v)); f.on = true; $('note').textContent = `${noteName(f.m)}  ${Math.round(v)}`; } } if (d < 0.003 && f.on) { sound.midi(0x80, f.m, 64); f.on = false; } }
-    const pd = action.pedal; pd.sustain = Math.max(ped.live[64], ped.piece[64]); pd.soft = Math.max(ped.live[67], ped.piece[67]); pd.sost = Math.max(ped.live[66], ped.piece[66]); if (pd.sost > 0.5 !== sostWas) { sostWas = !sostWas; action.sostenuto(sostWas); }
+    const pd = action.pedal; for (const [k, cc] of [['sustain', 64], ['soft', 67]]) { const to = Math.max(ped.live[cc], ped.piece[cc]); pd[k] += clamp(to - pd[k], -14 * sdt, 14 * sdt); } pd.sost = Math.max(ped.live[66], ped.piece[66]); if (pd.sost > 0.5 !== sostWas) { sostWas = !sostWas; action.sostenuto(sostWas); }
     const n = clamp(Math.ceil(sdt / 0.004), 1, 12); for (let i = 0; i < n; i++) action.step(sdt / n);
     [pd.soft, pd.sost, pd.sustain].forEach((v, i) => { const p = U.pedals[i]; p.v = (p.v ?? 0) + (v - (p.v ?? 0)) * (1 - Math.exp(-sdt * 40)); p.group.rotation.x = p.v * 0.115; p.rod.position.y = p.v * 0.008; });
     // The shoes rest on the outer pedals and go down with them; the left one waits on the floor until it is wanted.
@@ -158,9 +176,8 @@ async function start() {
       if (act) { const x = cutX < 2 ? cutX : hammerX(cutAt); camera.position.set(x + lerp(0.44, 0.34, e), 0.915 - 0.02 * e, lerp(-0.26, -0.40, e)); ctl.target.set(x, 0.805, lerp(-0.40, -0.47, e)); } else { camera.position.set(...s.p[0]).lerp(right.set(...s.p[1]), e); ctl.target.set(...s.t[0]).lerp(right.set(...s.t[1]), e); }
       cam.fov = s.fov; ap = cam.ap = s.ap; camera.lookAt(ctl.target); cutFade = smooth(0, 0.5, shotT - shotAt) * smooth(0, 0.35, shotLen - (shotT - shotAt)); }
     else { cutFade = 1; act = view === 'action'; if (cam.k < 1 && cam.v) { cam.k = Math.min(1, cam.k + dt / 1.9); const e = smooth(0, 1, cam.k), x = act ? hammerX(cutAt) : 0; camera.position.lerpVectors(cam.from.p, right.set(...cam.v.p).add(V(x, 0, 0)), e); camera.position.y += Math.sin(e * Math.PI) * 0.12; ctl.target.lerpVectors(cam.from.t, right.set(...cam.v.t).add(V(x, 0, 0)), e); cam.fov = lerp(cam.from.fov, cam.v.fov, e); cam.ap = lerp(cam.from.ap, cam.v.ap, e); camera.lookAt(ctl.target); } else ctl.update(); ap = cam.ap; }
-    // The cut through the piano follows the melody, a key at a time and not too often.
-    if (act) { if (on || held.size) { if (lastKey !== cutAt && time - (frame.moved ?? -9) > 2.4 / Math.max(slow, 0.5) && ![...fingers.values()].some((f) => f.kind === 'slow')) { cutAt = lastKey; frame.moved = time; } } const x = hammerX(cutAt) + 0.0064, was = cutX; if (cutX > 2) cutX = filmOn || cam.k > 0.45 ? x : cutX; else cutX += (x - cutX) * (1 - Math.exp(-dt * 5)); if (was < 2 && !filmOn && cam.k >= 1) { camera.position.x += cutX - was; ctl.target.x += cutX - was; } } else cutX = 9;
-    plane.constant = cutX; mirror.visible = cutX > 2; const near = cutX < 2 ? 1 : 0; torch.userData.k = (torch.userData.k ?? 0) + (near - (torch.userData.k ?? 0)) * (near ? 0.2 : 1); torch.intensity = 1.5 * torch.userData.k; torch.position.set(cutX < 2 ? cutX + 0.62 : 1, 1.12, -0.30); torch.target.position.set(cutX < 2 ? cutX - 0.02 : 0, 0.80, -0.44);
+    if (act) followCut(dt, on, t); else cutX = 9;
+    plane.value = cutX + action.group.position.x; cutKey.value = 0; for (let i = 0; i < KEYS && hammerX(LOW + i) + 0.0060 <= cutX; i++) cutKey.value = i + 1; mirror.visible = cutX > 2; const near = cutX < 2 ? 1 : 0; torch.userData.k = (torch.userData.k ?? 0) + (near - (torch.userData.k ?? 0)) * (near ? 0.2 : 1); torch.intensity = 1.5 * torch.userData.k; torch.position.set(cutX < 2 ? cutX + 0.62 : 1, 1.12, -0.30); torch.target.position.set(cutX < 2 ? cutX - 0.02 : 0, 0.80, -0.44);
     const fl = 1 - 0.035 * Math.max(0, Math.sin(time * 41) * Math.sin(time * 1.3) * Math.sin(time * 0.37)) ; lampL.intensity = 30 * lampUp * fl; bounce.intensity = 0.75 * lampUp; camera.fov = wide(cam.fov); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     const f = camera.position.distanceTo(ctl.target); focus += (f - focus) * (filmOn && shotT - shotAt < 0.1 ? 1 : 1 - Math.exp(-dt * 6)); U.strings.uniforms.uPx.value = Math.tan(camera.fov * Math.PI / 360) / film.h * 0.62; fade = Math.min(1, fade + dt * 0.55); room.shoes.forEach((s) => (s.visible = true));
     if (draw) { renderer.info.reset(); film.render(scene, camera, { lights: [lampL, street], time, focus, aperture: ap, smoke: act ? 0.25 : 1, exposure: act ? 1.35 : 1.25, fade: fade * (filmOn ? 0.08 + 0.92 * cutFade : 1), bright: 1 }); }

@@ -23,10 +23,11 @@ export const noise = { value: null };
  *  end: the colour of a cut through it (the section view). */
 export function grit(mat, { scale = 1, smear = 0.15, dust = 0, stain = 0, scratch = 0, bump = 0, end = null, local = false, extra = '' } = {}) {
   const before = mat.onBeforeCompile;
+  // Numbers, not text, in the shader: materials that only differ in them share one program, and a program takes long to make.
+  const wear = { uEnd: { value: new THREE.Color(end ?? 0) }, uWear: { value: new THREE.Vector4(scale, smear, stain, scratch) }, uDust: { value: dust }, uBump: { value: bump } };
   mat.onBeforeCompile = (s, r) => {
     before?.call(mat, s, r);
-    s.uniforms.tNoise = noise;
-    s.uniforms.uEnd = { value: new THREE.Color(end ?? 0) };
+    s.uniforms.tNoise = noise; Object.assign(s.uniforms, wear);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN;')
       .replace('#include <project_vertex>', `#include <project_vertex>
       { vec4 w = vec4(transformed, 1.); vec3 n = objectNormal;
@@ -35,25 +36,43 @@ export function grit(mat, { scale = 1, smear = 0.15, dust = 0, stain = 0, scratc
       #endif
         vW = ${local ? 'w.xyz' : '(modelMatrix * w).xyz'}; vWN = mat3(modelMatrix) * n; }`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vW; varying vec3 vWN; uniform sampler2D tNoise; uniform vec3 uEnd;
+      varying vec3 vW; varying vec3 vWN; uniform sampler2D tNoise; uniform vec3 uEnd; uniform vec4 uWear; uniform float uDust, uBump;
       vec4 tri(vec3 p, vec3 n) { vec3 b = pow(abs(n), vec3(4.)); b /= (b.x + b.y + b.z); return texture2D(tNoise, p.zy) * b.x + texture2D(tNoise, p.xz) * b.y + texture2D(tNoise, p.xy) * b.z; }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-      vec3 gN = normalize(vWN); vec4 gA = tri(vW * ${(scale).toFixed(3)}, gN), gB = tri(vW * ${(scale * 4.7).toFixed(3)} + .37, gN);
+      vec3 gN = normalize(vWN); vec4 gA = tri(vW * uWear.x, gN), gB = tri(vW * uWear.x * 4.7 + .37, gN);
       float gUp = smoothstep(.35, .95, gN.y);
-      roughnessFactor = clamp(roughnessFactor + ${smear.toFixed(3)} * ((gA.r - .45) * 1.4 + (gB.g - .5) * .8) + ${scratch.toFixed(3)} * gB.b, .03, 1.);
-      diffuseColor.rgb *= 1. - ${stain.toFixed(3)} * smoothstep(.45, .8, gA.r * .7 + gB.g * .3);
-      { float d = ${dust.toFixed(3)} * gUp * (.35 + .9 * gA.g) + ${(dust * 1.5).toFixed(3)} * gUp * gB.a;
+      roughnessFactor = clamp(roughnessFactor + uWear.y * ((gA.r - .45) * 1.4 + (gB.g - .5) * .8) + uWear.w * gB.b, .03, 1.);
+      diffuseColor.rgb *= 1. - uWear.z * smoothstep(.45, .8, gA.r * .7 + gB.g * .3);
+      { float d = uDust * gUp * (.35 + .9 * gA.g) + uDust * 1.5 * gUp * gB.a;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.33, .30, .26), clamp(d * .55, 0., .8)); roughnessFactor = mix(roughnessFactor, .95, clamp(d, 0., 1.)); }
       ${extra}
       ${end !== null ? 'if (!gl_FrontFacing) { diffuseColor.rgb = uEnd * (.8 + .4 * gB.g); roughnessFactor = .85; }' : ''}`);
     if (bump) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      { vec3 q = -vViewPosition; float h = (gB.g * .7 + gA.g * .3) * ${bump.toFixed(5)}; vec3 dx = dFdx(q), dy = dFdy(q); vec3 r1 = cross(dy, normal), r2 = cross(normal, dx); float det = dot(dx, r1);
+      { vec3 q = -vViewPosition; float h = (gB.g * .7 + gA.g * .3) * uBump; vec3 dx = dFdx(q), dy = dFdy(q); vec3 r1 = cross(dy, normal), r2 = cross(normal, dx); float det = dot(dx, r1);
         vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); normal = normalize(abs(det) * normal - g); }`);
-    if (end !== null) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n if (!gl_FrontFacing) gl_FragColor.rgb = uEnd * (.20 + .05 * sin(vW.y * 2600. + 6. * gA.r) * step(uEnd.b, uEnd.r * .7));').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (!gl_FrontFacing) metalnessFactor = 0.;');
+    if (end !== null) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\n if (!gl_FrontFacing) { float q = vW.y * 2600. + 6. * gA.r; gl_FragColor.rgb = uEnd * (.20 + .05 * sin(q) * clamp(1.6 - .8 * fwidth(q), 0., 1.) * step(uEnd.b, uEnd.r * .7)); }').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (!gl_FrontFacing) metalnessFactor = 0.;');
   };
-  mat.customProgramCacheKey = () => JSON.stringify([scale, smear, dust, stain, scratch, bump, end !== null, local, extra]);
+  mat.customProgramCacheKey = () => JSON.stringify([bump > 0, end !== null, local, extra]);
   if (end !== null) mat.side = THREE.DoubleSide;
   return mat;
+}
+/** Where the piano is cut through for a look inside: what lies beyond this x, in metres, is left out,
+ *  and of what belongs to a key (`aKey`, from 1) all of it or nothing: the mechanism is not sliced. */
+export const cutX = { value: 9 }, cutKey = { value: 99 };
+/** Lets a material be cut. By hand rather than with three's clipping planes, which its `compile` does not know of. */
+export function cuttable(mat) {
+  const before = mat.onBeforeCompile, key = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (s, r) => {
+    before?.call(mat, s, r); s.uniforms.uCutX = cutX; s.uniforms.uCutKey = cutKey;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aKey; uniform float uCutKey; varying float vCutX;').replace('#include <project_vertex>', `#include <project_vertex>
+      { vec4 w = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        w = instanceMatrix * w;
+      #endif
+        vCutX = aKey > .5 ? (aKey > uCutKey + .5 ? 99. : -99.) : (modelMatrix * w).x; }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCutX; uniform float uCutX;').replace('#include <clipping_planes_fragment>', 'if (vCutX > uCutX) discard;');
+  };
+  mat.customProgramCacheKey = () => 'cut ' + key; return mat;
 }
 export const std = (color, roughness, metalness = 0, more = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...more });
 

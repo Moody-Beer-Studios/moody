@@ -183,7 +183,7 @@ function buildStrings(P, seg, cut, q) {
   g.setAttribute('aA', new THREE.InstancedBufferAttribute(A, 3)); g.setAttribute('aB', new THREE.InstancedBufferAttribute(B, 3)); g.setAttribute('aI', new THREE.InstancedBufferAttribute(I, 4));
   const amp = new THREE.DataTexture(new Float32Array(KEYS * 4), KEYS, 1, THREE.RGBAFormat, THREE.FloatType); amp.needsUpdate = true;
   const u = { tAmp: { value: amp }, uPx: { value: 0.001 } };
-  const m = std('#ffffff', 0.27, 1, { transparent: true, side: THREE.DoubleSide, envMapIntensity: 1.3 });
+  const m = std('#ffffff', 0.27, 1, { transparent: true, forceSinglePass: true, side: THREE.DoubleSide, envMapIntensity: 1.3 });
   m.onBeforeCompile = (s) => { Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute vec3 aA, aB; attribute vec4 aI; uniform sampler2D tAmp; uniform float uPx; varying float vS, vAl, vLen, vWound; varying vec3 vSide, vOut;`)
