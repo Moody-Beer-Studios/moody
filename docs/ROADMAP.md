@@ -1386,6 +1386,8 @@ Designed on the design page (section *Comments*), built in its steps.
   connection of the window's own says it waits for that client; with no window, `moody mcp`
   works on the files and `apply` saves. Not tried with a real client (Claude Code, Claude
   Desktop): the protocol is tested against the built binary and the window in the rig.
+- Done (2026-12-25): talking to it, typed (step 1; DESIGN §16): *Talk to Moody* (`⌘6`) does what
+  a sentence asks for at once, as one undo step. Next: jobs on forks, heard first; then spoken.
 
 ### From hands-on use
 

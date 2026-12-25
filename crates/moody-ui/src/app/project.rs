@@ -49,6 +49,7 @@ impl App {
     /// folder, no files loaded, no undo steps, nothing pressed or half-done. What is
     /// scrolled goes back to the start; the zoom and the lower zone stay.
     pub(crate) fn forget_project(&mut self, project: Project) {
+        self.forget_agent();
         self.lock = None;
         self.other = None;
         self.journal = None;
@@ -213,6 +214,7 @@ impl App {
         }
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
+        self.read_agent(&store.view_file());
         match store.read_comments() {
             Ok(comments) => self.session.set_comments(comments),
             Err(e) => self.message = format!("comments: {e}"),

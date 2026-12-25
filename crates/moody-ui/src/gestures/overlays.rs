@@ -33,6 +33,7 @@ pub(crate) const STATUS_LOAD: Place = Place(Zone::StatusLine, "DSP load");
 pub(crate) const STATUS_CAPTURE: Place = Place(Zone::StatusLine, "Capture");
 pub(crate) const STATUS_DROPOUTS: Place = Place(Zone::StatusLine, "Dropouts");
 pub(crate) const STATUS_COMMENTS: Place = Place(Zone::StatusLine, "New comments");
+pub(crate) const STATUS_AGENT: Place = Place(Zone::StatusLine, "Moody at work, or its answer");
 pub(crate) const STATUS_TASK: Place = Place(Zone::StatusLine, "Rendering and offline files");
 pub(crate) const STATUS_FOUND: Place = Place(Zone::StatusLine, "Missing files found");
 pub(crate) const STATUS_LAYOUT: Place = Place(Zone::StatusLine, "Layout chip");
@@ -193,6 +194,13 @@ pub(crate) const COMMENTS_BUTTON: Place = Place(L, "Add comment, On the song or 
 pub(crate) const COMMENTS_LIST: Place = Place(L, "Anywhere over the list");
 pub(crate) const COMMENTS_REST: Place = Place(L, "Comments window elsewhere");
 
+// The window to talk to Moody in (`agentwindow.rs`).
+const G: Zone = Zone::Agent;
+pub(crate) const AGENT_BUTTON: Place = Place(G, "Undo, Stop, an answer, or a sentence to try");
+pub(crate) const AGENT_FIELD: Place = Place(G, "The field");
+pub(crate) const AGENT_MESSAGES: Place = Place(G, "Anywhere over the conversation");
+pub(crate) const AGENT_REST: Place = Place(G, "Talk to Moody elsewhere");
+
 // The window.
 pub(crate) const MENU_BAR: Place = Place(Zone::Window, "Menu bar of the system");
 pub(crate) const TITLE_BAR: Place = Place(Zone::Window, "Title bar");
@@ -229,6 +237,7 @@ const ACTED: &[Place] = &[
     STATUS_CAPTURE,
     STATUS_DROPOUTS,
     STATUS_COMMENTS,
+    STATUS_AGENT,
     STATUS_TASK,
     STATUS_FOUND,
     STATUS_LAYOUT,
@@ -301,6 +310,9 @@ const ACTED: &[Place] = &[
     COMMENTS_ROW,
     COMMENTS_BUTTON,
     COMMENTS_REST,
+    AGENT_BUTTON,
+    AGENT_FIELD,
+    AGENT_REST,
 ];
 /// The left button only is read there.
 const LEFT_ONLY: &[Place] = &[
@@ -326,6 +338,7 @@ const LEFT_ONLY: &[Place] = &[
     STATUS_CAPTURE,
     STATUS_DROPOUTS,
     STATUS_COMMENTS,
+    STATUS_AGENT,
     STATUS_TASK,
     STATUS_FOUND,
     STATUS_LAYOUT,
@@ -408,6 +421,9 @@ const LEFT_ONLY: &[Place] = &[
     COMMENTS_ROW,
     COMMENTS_BUTTON,
     COMMENTS_REST,
+    AGENT_BUTTON,
+    AGENT_FIELD,
+    AGENT_REST,
 ];
 
 pub(crate) const LINES: &[Gesture] = &[
@@ -467,6 +483,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STATUS_DROPOUTS], Click, Keys::ANY, "Sets the count back to none; the settings window's Audio still counts them all. On the press.")
         .when("Drawn, in the record colour, only while there are dropouts")
         .cursor("PointingHand"),
+    on(&[STATUS_AGENT], Click, Keys::ANY, "Opens the window to talk to Moody in and brings it forward, as ⌘6 does. On the press.")
+        .when("Shown while that window is closed and Moody is at work or has answered"),
     on(&[STATUS_COMMENTS], Click, Keys::ANY, "Opens the Comments window and brings it forward, as ⌘5 does. On the press.")
         .when("Somebody else wrote in an open conversation since it was last open, and the comments are shown")
         .cursor("PointingHand"),
@@ -485,7 +503,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STATUS_MESSAGE], Click, Keys::ANY, "Lists the last twenty messages, the newest first, each cut to the menu's width; while tracks' MIDI is silent, first a line for each to give it an instrument and one to hide that word until another goes silent. On the press."),
     on(&[STATUS_UPDATE], Click, Keys::ANY, "Opens the new version's card over it, or folds it: Skip this version, What's new and Restart now (or Download… for a copy that can't replace itself). On the press.")
         .when("A new version is downloaded and waits, or is out"),
-    on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING, STATUS_UPDATE], Hover, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+    on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_AGENT, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING, STATUS_UPDATE], Hover, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
         .cursor("PointingHand"),
     on(&[STATUS_PIECE], Hover, Keys::ANY, "After a rest a tooltip names it."),
     nothing(&[STATUS_PIECE], Click, Keys::ANY, "the files load by themselves and there is nothing to choose"),
@@ -645,6 +663,13 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("PointingHand"),
     on(&[COMMENTS_LIST], Wheel, Keys::ANY, "Scrolls the rows, no further than the last."),
     nothing(&[COMMENTS_REST], Click, Keys::ANY, "the hint and the room round the rows take no press; in a window of its own, its title moves it and its cross closes it as any window's do"),
+    // The window to talk to Moody in.
+    on(&[AGENT_BUTTON], Click, Keys::ANY, "Undo takes back what Moody did for that sentence, and only that. An answer to what it asks first does it or leaves it. Stop lets go of the answer on its way. Send agrees to the hosted connection for good, Not now sends nothing. A sentence to try is said. On the press.")
+        .cursor("PointingHand"),
+    on(&[AGENT_FIELD], Click, Keys::ANY, "Gives the field the keys, as ⌘6 does: Enter says what is typed, Escape or a press outside the window gives the keys back to the song. On the press.")
+        .cursor("Text"),
+    on(&[AGENT_MESSAGES], Wheel, Keys::ANY, "Scrolls the conversation back to the older lines, and forward no further than the newest."),
+    nothing(&[AGENT_REST], Click, Keys::ANY, "it only gives the field the keys, as a press anywhere in the window does"),
     // The Properties window.
     on(&[PROPS_USED], Click, Keys::ANY, "Selects the items that play the file and puts the playhead on the first. On the press."),
     on(&[PROPS_REVEAL], Click, Keys::ANY, "Shows the file in the Finder (media.reveal). On the press.")

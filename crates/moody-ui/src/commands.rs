@@ -226,6 +226,7 @@ const MONITOR_LEVEL_PARAMS: &[Param] = &[Param::num("db", "The monitor level in 
 const fn with(id: &'static str, title: &'static str, also: &'static str, params: &'static [Param]) -> Command {
     Command { id, title, also, params, listed: true }
 }
+const ASK_PARAMS: &[Param] = &[Param::text("text", "What to say to Moody", None)];
 /// Where to look for the missing files: a folder, or one of them, whose folder is then
 /// looked through for the rest (S-7).
 const RELINK_PARAMS: &[Param] = &[
@@ -434,6 +435,9 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Show or hide the comments",
         "comments window, list of comments, notes, remarks, feedback, review, conversations, open comments, resolved",
     ),
+    command(crate::agent::WINDOW, "Talk to Moody", "agent, assistant, ai, llm, chat, ask, conversation, help me, do it for me"),
+    with(crate::agent::ASK, "Ask Moody", "agent, assistant, ai, tell, say, chat, do", ASK_PARAMS),
+    command(crate::agent::STOP, "Stop Moody", "agent, assistant, cancel the answer, enough"),
     command(
         crate::commentlist::TOGGLE,
         "Show or hide the pins of comments",

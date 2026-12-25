@@ -1,7 +1,7 @@
 //! The history as the History window shows it: every step, where the project stands among
 //! them and where it was saved, and going to any of them.
 
-use moody_core::Session;
+use moody_core::{Session, StepIs};
 use moody_model::*;
 use serde_json::json;
 
@@ -221,4 +221,32 @@ fn a_macro_and_a_step_taken_back_alone_are_whole_when_the_limit_is_tight() {
     assert_eq!(s.history_len(), (1, 1));
     assert!(s.undo());
     assert_eq!(pan(&s, id), 0.4);
+}
+
+#[test]
+fn the_steps_of_one_sentence_are_joined_and_go_back_as_one() {
+    let mut s = Session::new(Project::new());
+    s.run("track.add", json!({ "name": "Bass" })).unwrap();
+    let start = s.newest_step();
+    let selected = s.view().selection.clone();
+    s.run("track.set_gain", json!({ "db": -2.0 })).unwrap();
+    s.run("track.set_pan", json!({ "pan": 0.5 })).unwrap();
+    s.run("track.rename", json!({ "name": "Low" })).unwrap();
+    let step = s.join_since(start, "Bass down, right, called Low", Some(selected)).unwrap();
+    assert_eq!((s.undo_len(), s.undo_title()), (2, Some("Bass down, right, called Low")));
+    assert_eq!(s.step_is(step), StepIs::Done(0));
+    assert_eq!(s.join_since(step, "nothing was made since", None), None);
+    s.undo();
+    let props = &s.project().tracks[0].props;
+    assert_eq!((props.gain_db, props.pan, props.name.as_str()), (0.0, 0.0, "Bass"));
+    assert_eq!(s.step_is(step), StepIs::TakenBack);
+    s.redo();
+    let props = &s.project().tracks[0].props;
+    assert_eq!((props.gain_db, props.pan, props.name.as_str()), (-2.0, 0.5, "Low"));
+    s.undo_alone(1, false).unwrap();
+    assert_eq!(s.step_is(step), StepIs::TakenBack, "taken back alone counts too");
+    s.undo();
+    s.undo();
+    s.run("track.set_gain", json!({ "db": 1.0 })).unwrap();
+    assert_eq!(s.step_is(step), StepIs::Gone, "an edit after undo drops it");
 }

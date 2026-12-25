@@ -590,6 +590,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "comment.previous",
                 "‹",
             ],
+            &[crate::agent::ASK, crate::agent::STOP],
             &[
                 "›Assistant",
                 "assistant.panel",
@@ -667,7 +668,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "View",
         &[
             &["view.toggle_mixer", "view.toggle_editor", crate::commands::MIXER_SHOWS, crate::commands::SHOW_PATH],
-            &[crate::inspector::COMMAND, crate::tracklist::COMMAND, crate::commentlist::WINDOW],
+            &[crate::inspector::COMMAND, crate::tracklist::COMMAND, crate::commentlist::WINDOW, crate::agent::WINDOW],
             &[
                 "›MIDI controller",
                 crate::controller::TOGGLE,
