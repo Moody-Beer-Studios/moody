@@ -497,7 +497,9 @@ fn edits_made_while_it_renders_do_not_change_the_render_and_saving_does_not_wait
     let before = wrote(&rig, 0);
 
     // Again, and while it renders: an item moved, a fader down, the master muted, one of
-    // them undone, the project saved.
+    // them undone, the project saved. It has what it renders from the click on, and is held
+    // until all that is done.
+    rig.app.hold_renders(true);
     rig.click(rig.panel().render.center(), NONE);
     rig.frame(vec![], NONE);
     assert!(rig.app.rendering());
@@ -511,6 +513,7 @@ fn edits_made_while_it_renders_do_not_change_the_render_and_saving_does_not_wait
     rig.frame(vec![], NONE);
     rig.app.write();
     assert!(rig.app.rendering(), "the render still runs: nothing waited for it");
+    rig.app.hold_renders(false);
     rig.rendered();
     let after = wrote(&rig, 1);
     assert_eq!(after.len(), before.len());

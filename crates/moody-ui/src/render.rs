@@ -160,6 +160,8 @@ pub(crate) struct RenderPanel {
     kept: Option<(BTreeSet<(Source, Range)>, Settings)>,
     /// A quit was held back once because a render was running: the next one goes through.
     quit_held: bool,
+    /// The jobs stand still: for the tests (`App::hold_renders`).
+    held: bool,
     /// An export of MIDI waiting for the chooser: its label and cells, and where the chosen
     /// folder is handed over.
     export: Option<(String, Vec<(Source, Range)>)>,
@@ -192,6 +194,7 @@ impl Default for RenderPanel {
             kept_for: None,
             kept: None,
             quit_held: false,
+            held: false,
             export: None,
             picked: Default::default(),
             ctx: None,
@@ -535,6 +538,12 @@ impl App {
     /// How the panel makes its files now.
     pub fn render_settings(&self) -> &Settings {
         &self.render.settings
+    }
+
+    /// Keeps the renders where they are, or lets them go on: for a test of what happens while
+    /// one runs, which would else be over before the test gets to it on a fast machine.
+    pub fn hold_renders(&mut self, held: bool) {
+        self.render.held = held;
     }
 
     /// Whether a render is running.
@@ -1037,6 +1046,9 @@ impl App {
             return;
         }
         self.hold_quit_for_render(ctx);
+        if self.render.held {
+            return;
+        }
         let may_load = self.plugins.loading().is_none();
         let mut active = false;
         for job in &mut self.render.jobs {
