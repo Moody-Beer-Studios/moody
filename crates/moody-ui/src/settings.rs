@@ -73,7 +73,7 @@ macro_rules! setting {
             params: &[Param::text("value", $doc, Some($default))],
         }
     };
-    ($section:literal, $key:literal, $title:literal, $doc:literal, one of $choices:expr, $default:literal) => {
+    ($section:literal, $key:literal, $title:literal, $doc:literal, one of $choices:expr, $default:expr) => {
         SettingDef {
             section: $section,
             key: $key,
@@ -121,7 +121,9 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "A start without a project",
         "What Moody opens when started without a project: a new idea, the project open last time, the recent projects \
          to choose from over a new idea, or a new song from a template",
-        one of &["idea", "last", "recent", "template"], "idea"
+        one of &["idea", "last", "recent", "template"],
+        // A page loaded again shows what it showed.
+        if cfg!(target_family = "wasm") { "last" } else { "idea" }
     ),
     setting!(
         "Files",

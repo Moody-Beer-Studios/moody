@@ -4,8 +4,12 @@
 //!
 //! There are no links and no permissions. A file removed or replaced while it is open goes on
 //! being read by who has it open, as on a real disk.
+//!
+//! The browser keeps the disk between visits: about once a second the page asks what changed
+//! (`Disk::changes`) and writes that to its own store (`page/disk.js`), from which the disk is
+//! filled again before Moody opens (`Disk::restore`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(target_family = "wasm")]
 use std::sync::{Mutex, MutexGuard};
 
@@ -25,12 +29,18 @@ pub const DIRECTORY: i32 = 2;
 pub const EXCLUSIVE: i32 = 4;
 pub const TRUNCATE: i32 = 8;
 
-type Id = u64;
+/// What the browser need not keep: scratch files, and what is computed again.
+const PASSING: [&str; 2] = ["/tmp", "/home/.cache"];
+/// A file larger than this that is being written to is kept once it is closed, or a recording
+/// would be written whole every second.
+const LARGE: usize = 1 << 20;
+
+pub type Id = u64;
 const ROOT: Id = 1;
 /// The one folder WASI hands a program at its start, `/`, after its three standard streams.
 pub const ROOT_FD: i32 = 3;
 
-enum Node {
+pub enum Node {
     File(Vec<u8>),
     Folder(BTreeMap<String, Id>),
 }
@@ -45,6 +55,19 @@ struct Open {
     id: Id,
     at: u64,
     append: bool,
+    /// Whether it has been written to.
+    written: bool,
+}
+
+/// What the browser is to keep now, in one go: a folder comes with or after the files it
+/// names, so that what is kept is whole at any moment.
+#[derive(Debug, Default)]
+pub struct Changes {
+    pub files: Vec<(Id, u64, Vec<u8>)>,
+    pub folders: Vec<(Id, u64, BTreeMap<String, Id>)>,
+    pub gone: Vec<Id>,
+    /// There was more than was asked for: ask again.
+    pub more: bool,
 }
 
 /// What a file or folder is, for `stat`.
@@ -62,13 +85,26 @@ pub struct Disk {
     open: BTreeMap<i32, Open>,
     /// What time it is: the page's clock, a test's own.
     now: fn() -> u64,
+    /// What the browser keeps, and what of all there is changed since it was handed over.
+    kept: HashSet<Id>,
+    touched: HashSet<Id>,
+    /// What was handed over last, until the browser has it (`kept`).
+    handed: (Vec<Id>, Vec<Id>),
 }
 
 impl Disk {
     pub fn new(now: fn() -> u64) -> Self {
         let root = Entry { node: Node::Folder(BTreeMap::new()), changed: now() };
-        let open = BTreeMap::from([(ROOT_FD, Open { id: ROOT, at: 0, append: false })]);
-        Self { entries: HashMap::from([(ROOT, root)]), next: ROOT + 1, open, now }
+        let open = BTreeMap::from([(ROOT_FD, Open { id: ROOT, at: 0, append: false, written: false })]);
+        Self {
+            entries: HashMap::from([(ROOT, root)]),
+            next: ROOT + 1,
+            open,
+            now,
+            kept: HashSet::new(),
+            touched: HashSet::from([ROOT]),
+            handed: Default::default(),
+        }
     }
 
     fn opened(&self, fd: i32) -> Result<&Open, Errno> {
@@ -96,6 +132,7 @@ impl Disk {
         match &mut entry.node {
             Node::Folder(names) => {
                 entry.changed = now;
+                self.touched.insert(id);
                 Ok(names)
             }
             Node::File(_) => Err(NOTDIR),
@@ -108,6 +145,7 @@ impl Disk {
         match &mut entry.node {
             Node::File(data) => {
                 entry.changed = now;
+                self.touched.insert(id);
                 Ok(data)
             }
             Node::Folder(_) => Err(ISDIR),
@@ -186,7 +224,7 @@ impl Disk {
             self.file_mut(id)?.clear();
         }
         let new = (ROOT_FD + 1..).find(|n| !self.open.contains_key(n)).expect("numbers do not run out");
-        self.open.insert(new, Open { id, at: 0, append });
+        self.open.insert(new, Open { id, at: 0, append, written: false });
         Ok(new)
     }
 
@@ -212,7 +250,7 @@ impl Disk {
     /// Writes `what` at `at`, or where the file is written to (its end when it was opened to
     /// append), which then moves on.
     pub fn write(&mut self, fd: i32, at: Option<u64>, what: &[u8]) -> Result<usize, Errno> {
-        let &Open { id, at: own, append } = self.opened(fd)?;
+        let &Open { id, at: own, append, .. } = self.opened(fd)?;
         let data = self.file_mut(id)?;
         let from = match at {
             Some(at) => at,
@@ -225,8 +263,10 @@ impl Disk {
             data.resize(end, 0);
         }
         data[from..end].copy_from_slice(what);
+        let open = self.open.get_mut(&fd).ok_or(BADF)?;
+        open.written = true;
         if at.is_none() {
-            self.open.get_mut(&fd).ok_or(BADF)?.at = end as u64;
+            open.at = end as u64;
         }
         Ok(what.len())
     }
@@ -273,6 +313,7 @@ impl Disk {
         let id = path.map_or_else(|| Ok(self.opened(fd)?.id), |path| self.find(fd, path))?;
         let time = time.unwrap_or_else(self.now);
         self.entries.get_mut(&id).ok_or(NOENT)?.changed = time;
+        self.touched.insert(id);
         Ok(())
     }
 
@@ -352,6 +393,102 @@ impl Disk {
         *self.file_mut(id)? = data;
         self.close(fd)
     }
+
+    /// All a folder leads to and that is worth keeping, from the root.
+    fn lasting(&self) -> HashSet<Id> {
+        let passing: Vec<Id> = PASSING.iter().filter_map(|path| self.find(ROOT_FD, path).ok()).collect();
+        let (mut found, mut ahead) = (HashSet::new(), vec![ROOT]);
+        while let Some(id) = ahead.pop() {
+            if !passing.contains(&id) && self.entries.contains_key(&id) && found.insert(id) {
+                ahead.extend(self.folder(id).into_iter().flat_map(|names| names.values()));
+            }
+        }
+        found
+    }
+
+    /// What changed since it was last asked, `most` bytes of files or a single larger one. The
+    /// browser says with `handed` whether it could keep it, before the next is asked for.
+    pub fn changes(&mut self, most: usize) -> Changes {
+        let mut changes = Changes::default();
+        if self.touched.is_empty() {
+            return changes;
+        }
+        let lasting = self.lasting();
+        self.touched.retain(|id| lasting.contains(id));
+        let mut ids: Vec<Id> =
+            lasting.iter().copied().filter(|id| !self.kept.contains(id) || self.touched.contains(id)).collect();
+        ids.sort_unstable();
+        let mut size = 0;
+        for id in &ids {
+            let Some(Entry { node: Node::File(data), changed }) = self.entries.get(id) else { continue };
+            if data.len() > LARGE && self.open.values().any(|o| o.id == *id && o.written) {
+                continue;
+            }
+            if size > 0 && size + data.len() > most {
+                changes.more = true;
+                break;
+            }
+            size += data.len();
+            changes.files.push((*id, *changed, data.clone()));
+        }
+        if !changes.more {
+            for id in &ids {
+                if let Some(Entry { node: Node::Folder(names), changed }) = self.entries.get(id) {
+                    changes.folders.push((*id, *changed, names.clone()));
+                }
+            }
+            changes.gone = self.kept.difference(&lasting).copied().collect();
+        }
+        let given = changes.files.iter().map(|f| f.0).chain(changes.folders.iter().map(|f| f.0)).collect();
+        self.handed = (given, changes.gone.clone());
+        for id in &self.handed.0 {
+            self.touched.remove(id);
+            self.kept.insert(*id);
+        }
+        for id in &self.handed.1 {
+            self.kept.remove(id);
+        }
+        changes
+    }
+
+    /// Whether the browser could keep the last `changes`: what it could not is changed still.
+    pub fn handed(&mut self, kept: bool) {
+        let (given, gone) = std::mem::take(&mut self.handed);
+        if !kept {
+            self.touched.extend(given);
+            self.kept.extend(gone);
+            self.touched.insert(ROOT);
+        }
+    }
+
+    /// Whether anything changed that the browser does not have yet.
+    pub fn unkept(&self) -> bool {
+        !self.touched.is_empty()
+    }
+
+    /// Puts back what the browser kept, on a disk nobody has used yet; `restored` after the last.
+    pub fn restore(&mut self, id: Id, changed: u64, node: Node) {
+        if id != ROOT || matches!(node, Node::Folder(_)) {
+            self.entries.insert(id, Entry { node, changed });
+        }
+        self.kept.insert(id);
+        self.next = self.next.max(id + 1);
+    }
+
+    /// Lets go of names without a file (it was still being written, or need not be kept) and of
+    /// files without a name.
+    pub fn restored(&mut self) {
+        let there: HashSet<Id> = self.entries.keys().copied().collect();
+        for entry in self.entries.values_mut() {
+            if let Node::Folder(names) = &mut entry.node {
+                names.retain(|_, id| there.contains(id));
+            }
+        }
+        let lasting = self.lasting();
+        self.entries.retain(|id, _| lasting.contains(id));
+        // Told to the browser with the next changes.
+        self.touched.insert(ROOT);
+    }
 }
 
 #[cfg(target_family = "wasm")]
@@ -367,6 +504,32 @@ fn with<T>(f: impl FnOnce(&mut Disk) -> T) -> T {
             since.map_or(0, |d| d.as_nanos() as u64)
         })
     }))
+}
+
+/// As `Disk::changes` and the others below it.
+#[cfg(target_family = "wasm")]
+pub fn changes(most: usize) -> Changes {
+    with(|disk| disk.changes(most))
+}
+
+#[cfg(target_family = "wasm")]
+pub fn handed(kept: bool) {
+    with(|disk| disk.handed(kept));
+}
+
+#[cfg(target_family = "wasm")]
+pub fn unkept() -> bool {
+    with(|disk| disk.unkept())
+}
+
+#[cfg(target_family = "wasm")]
+pub fn restore(id: Id, changed: u64, node: Node) {
+    with(|disk| disk.restore(id, changed, node));
+}
+
+#[cfg(target_family = "wasm")]
+pub fn restored() {
+    with(Disk::restored);
 }
 
 /// Puts a file on the page's disk (`Disk::store`).
@@ -774,5 +937,111 @@ mod tests {
         assert_eq!(d.entries.len(), 1);
         assert_eq!(d.open(ROOT_FD, "b", CREATE | EXCLUSIVE, false).map(|_| ()), Ok(()));
         assert_eq!(d.open(ROOT_FD, "b", CREATE | EXCLUSIVE, false).unwrap_err(), EXIST);
+    }
+
+    /// Hands the changes over to `browser`, as `page/disk.js` keeps them; how many files and
+    /// folders were written.
+    fn keep(d: &mut Disk, browser: &mut BTreeMap<Id, (u64, Node)>) -> usize {
+        let mut written = 0;
+        loop {
+            let c = d.changes(100);
+            written += c.files.len() + c.folders.len();
+            browser.extend(c.files.into_iter().map(|(id, changed, data)| (id, (changed, Node::File(data)))));
+            browser.extend(c.folders.into_iter().map(|(id, changed, names)| (id, (changed, Node::Folder(names)))));
+            browser.retain(|id, _| !c.gone.contains(id));
+            d.handed(true);
+            if !c.more {
+                return written;
+            }
+        }
+    }
+
+    fn visit(browser: BTreeMap<Id, (u64, Node)>) -> Disk {
+        let mut d = disk();
+        for (id, (changed, node)) in browser {
+            d.restore(id, changed, node);
+        }
+        d.restored();
+        d
+    }
+
+    #[test]
+    fn the_next_visit_finds_the_disk_as_it_was_kept() {
+        let (mut d, mut browser) = (disk(), BTreeMap::new());
+        d.store("/home/song/take.wav", vec![5; 80]).unwrap();
+        d.store("/home/song/other.wav", vec![6; 80]).unwrap();
+        d.store("/home/song/old", vec![1]).unwrap();
+        d.store("/home/.cache/moody/peaks", vec![2]).unwrap();
+        d.store("/tmp/part", vec![3]).unwrap();
+        d.touch(ROOT_FD, Some("home/song/take.wav"), Some(12)).unwrap();
+        // The root, home, song and its three files.
+        assert_eq!(keep(&mut d, &mut browser), 6);
+        assert!(!d.unkept());
+        assert_eq!(keep(&mut d, &mut browser), 0, "nothing changed");
+        // Only what changed is written again; what is moved goes on as it is.
+        d.store("/home/song/new", vec![4]).unwrap();
+        d.rename((ROOT_FD, "home/song/new"), (ROOT_FD, "home/song/old")).unwrap();
+        d.rename((ROOT_FD, "home/song"), (ROOT_FD, "home/tune")).unwrap();
+        d.rename((ROOT_FD, "tmp/part"), (ROOT_FD, "home/part")).unwrap();
+        assert_eq!(keep(&mut d, &mut browser), 4, "two files and the two folders they went to");
+
+        let mut d = visit(browser);
+        assert_eq!(read_all(&mut d, "home/tune/take.wav").unwrap(), [5; 80]);
+        assert_eq!(d.stat(ROOT_FD, "home/tune/take.wav").unwrap().changed, 12);
+        assert_eq!(read_all(&mut d, "home/tune/old").unwrap(), [4]);
+        assert_eq!(read_all(&mut d, "home/part").unwrap(), [3]);
+        assert_eq!(d.list(ROOT_FD).unwrap().len(), 1, "no tmp");
+        assert_eq!(d.stat(ROOT_FD, "home/.cache").unwrap_err(), NOENT);
+        // A new file takes no number of an old one.
+        d.store("/home/tune/more", vec![9]).unwrap();
+        assert_eq!(read_all(&mut d, "home/tune/take.wav").unwrap(), [5; 80]);
+    }
+
+    #[test]
+    fn a_large_file_is_kept_once_it_is_written() {
+        let (mut d, mut browser) = (disk(), BTreeMap::new());
+        let fd = d.open(ROOT_FD, "take.wav", CREATE, false).unwrap();
+        d.write(fd, None, &vec![1; LARGE + 1]).unwrap();
+        keep(&mut d, &mut browser);
+        assert!(d.unkept());
+        assert_eq!(browser.len(), 1, "the root alone");
+        d.close(fd).unwrap();
+        // Reading it holds nothing up.
+        d.open(ROOT_FD, "take.wav", 0, false).unwrap();
+        keep(&mut d, &mut browser);
+        assert!(!d.unkept());
+        assert_eq!(visit(browser).stat(ROOT_FD, "take.wav").unwrap().size, LARGE as u64 + 1);
+    }
+
+    #[test]
+    fn a_folder_waits_for_its_files_and_what_could_not_be_kept_comes_again() {
+        let mut d = disk();
+        d.store("/a", vec![1; 80]).unwrap();
+        d.store("/b", vec![2; 80]).unwrap();
+        let first = d.changes(100);
+        assert!(first.more && first.folders.is_empty() && first.files.len() == 1);
+        d.handed(false);
+        let (mut browser, a) = (BTreeMap::new(), first.files[0].0);
+        assert_eq!(keep(&mut d, &mut browser), 3);
+        d.remove(ROOT_FD, "a", false).unwrap();
+        assert_eq!(d.changes(100).gone, [a]);
+        d.handed(false);
+        keep(&mut d, &mut browser);
+        assert_eq!(browser.len(), 2);
+    }
+
+    #[test]
+    fn a_visit_cut_short_leaves_no_name_without_a_file_and_no_file_without_a_name() {
+        let (mut d, mut browser) = (disk(), BTreeMap::new());
+        d.store("/a", vec![1]).unwrap();
+        d.store("/b", vec![2]).unwrap();
+        keep(&mut d, &mut browser);
+        let a = d.stat(ROOT_FD, "a").unwrap().id;
+        browser.remove(&a);
+        browser.insert(50, (7, Node::File(vec![3])));
+        let mut d = visit(browser);
+        assert_eq!(d.stat(ROOT_FD, "a").unwrap_err(), NOENT);
+        assert_eq!(read_all(&mut d, "b").unwrap(), [2]);
+        assert_eq!(d.changes(100).gone, [50]);
     }
 }
