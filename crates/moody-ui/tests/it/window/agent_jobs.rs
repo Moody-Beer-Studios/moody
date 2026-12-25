@@ -1,7 +1,7 @@
 //! The jobs Moody hands out (the design page's `agent`, step 2): on copies of the song, heard,
 //! then kept or dropped.
 
-use super::agent::{connected, connected_at, drawn, layout, name, press, run, say, says, until};
+use super::agent::{connected, connected_at, drawn, layout, name, press, run, say, says, until, until_button};
 use crate::rig::*;
 use eframe::egui::Key;
 use moody_assistant::{Failure, Method, Request, StandIn};
@@ -197,11 +197,7 @@ fn a_result_goes_along_with_edits_beside_it_and_is_done_again_when_its_place_cha
     press(&mut rig, AgentButton::Keep(1));
     assert_eq!((gain(&rig, 0), gain(&rig, 1)), (1.0, 2.0), "nothing is merged");
     assert!(says(&rig, "I do it again"), "{:?}", drawn(&rig));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !layout(&rig).buttons.iter().any(|(b, _)| *b == AgentButton::Keep(1)) {
-        assert!(Instant::now() < deadline);
-        rig.wait(0.02);
-    }
+    until_button(&mut rig, AgentButton::Keep(1));
     assert!(posts(&service, "Softer").last().unwrap().contains("+1.0 dB"), "it was told the song as it is now");
     rig.on_track(1, "track.set_pan", json!({ "pan": 0.25 }));
     press(&mut rig, AgentButton::Keep(1));
@@ -228,6 +224,11 @@ fn hosted_jobs_work_side_by_side_and_local_ones_in_turn() {
         rig.wait(0.1);
         let lines = rig.texts_in(layout(&rig).jobs);
         assert_eq!(lines.iter().any(|t| t == "waits for its turn"), !both, "{at}: {lines:?}");
+        // Both ask at once, each on a thread of its own; the second of the local ones does not.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while both && posts(&service, "Two").is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(posts(&service, "Two").len(), both as usize);
         held.store(false, Ordering::SeqCst);
         until(&mut rig, "One is done.");
