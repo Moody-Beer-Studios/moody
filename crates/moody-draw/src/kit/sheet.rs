@@ -9,7 +9,9 @@ use super::knob::{self, Knob};
 use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
-use super::{Icon, comment, control, icon, level, menu, meter, pad, param, pick, span, swatch, tag, trackpad, value, voice};
+use super::{
+    Icon, comment, control, icon, level, menu, meter, pad, param, pick, span, spoken, swatch, tag, trackpad, value, voice,
+};
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
@@ -1077,6 +1079,22 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         let size = voice::size(p, strip);
         voice::strip(p, &t, Rect::from_min_size(pos2(x, y), size), strip, *recording, None);
         (x, y) = if n == 0 { (x, y + size.y + 10.0) } else { (x + size.x + 16.0, y) };
+    }
+    // Spoken to Moody: heard so far; held during a take; an answer with words to say.
+    let at = rows.row("spoken::lay, paint", "kit/spoken.rs", 250.0);
+    let some = |you: &str, say: &str, more: &str, words: &[&str]| spoken::Spoken {
+        you: you.into(),
+        say: say.into(),
+        more: more.into(),
+        words: words.iter().map(|w| w.to_string()).collect(),
+    };
+    let heard = some("Moody, tighten the drums in", "", "", &[]);
+    let held = some("Moody, was I early at the end?", "", "Answered after this take", &[]);
+    let ready =
+        some("Moody, ideas for a fill", "Three fills into Riffage.", "The first is the plainest.", &["Listen", "Keep it"]);
+    for (n, (what, x, bottom)) in [(&heard, 0.0, 48.0), (&held, 330.0, 74.0), (&ready, 0.0, 240.0)].into_iter().enumerate() {
+        let laid = spoken::lay(p, &t, what, pos2(at.x + x, at.y + bottom), 560.0);
+        spoken::paint(p, &t, what, &laid, (n == 2).then(|| laid.words[0].center()));
     }
     // The trackpad's pads: still; one lit by a hit, one empty; chosen in Set pads.
     let at = rows.row("trackpad::pads", "kit/trackpad.rs", 164.0);

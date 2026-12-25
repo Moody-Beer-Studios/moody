@@ -73,7 +73,7 @@ fn free() -> Arc<AtomicBool> {
     Arc::new(AtomicBool::new(false))
 }
 
-fn job(name: &str, track: &str) -> (&'static str, Value) {
+pub(crate) fn job(name: &str, track: &str) -> (&'static str, Value) {
     ("job", json!({ "name": name, "task": "do it", "track": track, "from_bar": 2, "to_bar": 3 }))
 }
 
@@ -81,7 +81,7 @@ fn gain(rig: &Rig, row: usize) -> f64 {
     rig.app.session().project().tracks[row].props.gain_db
 }
 
-fn louder(track: &str, db: f64) -> Turn {
+pub(crate) fn louder(track: &str, db: f64) -> Turn {
     Does(vec![run("track.set_gain", json!({ "db": db }), &[track], "The level")])
 }
 

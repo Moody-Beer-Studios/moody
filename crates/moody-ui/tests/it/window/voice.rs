@@ -3,7 +3,7 @@
 
 use super::*;
 /// One armed track with an item from 0 to 3 s, stopped at 1 s, listening.
-fn listening(test: &str) -> Rig {
+pub(crate) fn listening(test: &str) -> Rig {
     listening_with(test, "never")
 }
 
@@ -23,17 +23,21 @@ fn listening_with(test: &str, name: &str) -> Rig {
     rig
 }
 
-/// Says a clip and gives it the time to be heard.
-fn say(rig: &mut Rig, name: &str) {
+/// A clip as the simulated microphone hears it.
+pub(crate) fn sound_of(name: &str) -> Vec<f32> {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../moody-analysis/tests/files/voice").join(format!("{name}.wav"));
     let bytes = std::fs::read(path).expect("the clip is there");
     let clip: Vec<f32> = bytes[44..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b) as f32 / 32_768.0).collect();
     // From the clip's 16 kHz to the device's 48.
-    let up: Vec<f32> =
-        (0..(clip.len() - 1) * 3).map(|i| clip[i / 3] + (clip[i / 3 + 1] - clip[i / 3]) * (i % 3) as f32 / 3.0).collect();
-    rig.app.sim_say(&up);
-    let secs = clip.len() as f64 / 16_000.0 + 0.9;
+    (0..(clip.len() - 1) * 3).map(|i| clip[i / 3] + (clip[i / 3 + 1] - clip[i / 3]) * (i % 3) as f32 / 3.0).collect()
+}
+
+/// Says a clip and gives it the time to be heard.
+fn say(rig: &mut Rig, name: &str) {
+    let sound = sound_of(name);
+    rig.app.sim_say(&sound);
+    let secs = sound.len() as f64 / 48_000.0 + 0.9;
     run(rig, secs);
 }
 
@@ -43,7 +47,7 @@ fn run(rig: &mut Rig, secs: f64) {
     }
 }
 
-fn says(rig: &mut Rig, text: &str) -> bool {
+pub(crate) fn says(rig: &mut Rig, text: &str) -> bool {
     rig.texts().iter().any(|(_, t)| t == text)
 }
 

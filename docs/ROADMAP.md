@@ -1389,7 +1389,9 @@ Designed on the design page (section *Comments*), built in its steps.
 - Done (2026-12-25): talking to it, typed (step 1; DESIGN §16): *Talk to Moody* (`⌘6`) does what
   a sentence asks for at once, as one undo step.
 - Done (2026-12-25): bigger work as jobs (step 2; DESIGN §16): on copies of the song, side by
-  side, heard first, then kept as one undo step or dropped. Next: spoken.
+  side, heard first, then kept as one undo step or dropped.
+- Done (2026-12-25): talking to it aloud (step 3; DESIGN §16): what follows "Moody" is written out by
+  the Mac's own speech recognition, on the Mac. Not tried with a real voice yet; Linux and Windows have none.
 
 ### From hands-on use
 

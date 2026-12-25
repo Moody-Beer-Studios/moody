@@ -41,7 +41,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [An input that is not there](details/inputs.md) | `#inputs` | Built | 344, 348 (design), this PR | Built as drawn (2026-12-22). Nothing left to build. |
 | [Settings › Audio, laid out again](details/audioset.md) | `#audioset` | Built | 349 (design), this PR | Built as drawn (2026-12-22), with the differences in the details. Left: the MIDI ports move to Settings › MIDI with `#velocity`. |
 | [Drop the take, record again](details/retry.md) | `#retry` | Built | 405 |  |
-| [Record with your voice](details/voice.md) | `#voice` | Part built | 407 | “Moody, …” with a sentence, to `#agent`. Not tried with a real microphone. |
+| [Record with your voice](details/voice.md) | `#voice` | Built, waiting for Beer to try it | 407 | Not tried with a real microphone. |
 | [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | 214, 333, 366 |  |
 | [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
 | [Zoom, scroll, follow](details/navigation.md) | `#navigation` | Built |  |  |
@@ -57,7 +57,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [A pitch for each click](details/clickpitch.md) | `#clickpitch` | Built | 327 (design), this PR | Built as drawn (2026-12-21): the pitch lane over the levels of the click's bars, *Every bar like this one* (`click.spread_bar`), `click.reset_pitches`. Nothing left to build. |
 | [Coming from REAPER](details/reaper.md) | `#reaper` | Built | 90–97 | Built (2026-12-19): *Open…* takes a REAPER project (chooser, palette, a drop, the command line), made into a Moody project beside it on REAPER's own audio. To build: *Import tracks from a REAPER project…* (a proposal first). |
 | [Comments and the assistant](details/comments.md) | `#comments` | Built, a proposed part not |  | Reading a conversation in the Comments window, and what the assistant is sent of it (proposed). |
-| [Talk to Moody](details/agent.md) | `#agent` | Part built | 404, 406 | Built (2026-12-25): the conversation, typed (step 1); jobs on copies of the song, heard, then kept or dropped (step 2). To build: spoken, with the voice commands (3). |
+| [Talk to Moody](details/agent.md) | `#agent` | Built, waiting for Beer to try it | 404, 406, this PR | Built (2026-12-25): the conversation, typed (step 1); jobs on copies of the song, heard, then kept or dropped (step 2); spoken, on a Mac (step 3). Not tried with a real model, nor the Mac’s recognition with a real voice. |
 | [Feedback and crash reports](details/feedback.md) | `#feedback` | Built | 115, 116 |  |
 | [New versions of Moody](details/updates.md) | `#updates` | Decided; built | 314 | Pictures in the notes built into the app (a picture is a frame that opens it on the website); the key pair (`tools/update-key.sh`) and a real update tried on Windows and from a Linux release (the macOS build tries one on the signed app). |
 | [Project templates](details/templates.md) | `#templates` | Built, waiting for Beer to try it | 169, 187, 235 | The templates folder as a setting (always ~/Music/Moody/Templates now).<br>An imported song keeps items in seconds, not bars. |

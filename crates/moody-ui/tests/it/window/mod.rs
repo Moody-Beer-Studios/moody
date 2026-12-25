@@ -14,6 +14,7 @@ use crate::rig::*;
 mod about;
 pub mod agent;
 pub(crate) mod agent_jobs;
+pub(crate) mod aloud;
 mod arrangements;
 mod assistant;
 mod automation;

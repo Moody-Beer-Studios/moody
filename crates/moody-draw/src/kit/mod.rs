@@ -60,6 +60,7 @@
 //! | a colour swatch to choose, ringed when in force or under the pointer | `swatch.rs` | `info` | as built |
 //! | the trackpad cut into pads, a pad lit by a hit, one chosen, one empty | `trackpad.rs` | `trackpad` | as built |
 //! | the sign that listens for voice commands, and the strip with its words | `voice.rs` | `voice` | as built |
+//! | what is said to Moody, the answer and the words to say next, at the foot of the lanes | `spoken.rs` | `agent` | as built |
 
 pub mod button;
 pub mod comment;
@@ -78,6 +79,7 @@ pub mod pencil;
 pub mod pick;
 pub mod sheet;
 pub mod span;
+pub mod spoken;
 pub mod state;
 pub mod status;
 pub mod swatch;

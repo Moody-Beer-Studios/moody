@@ -584,3 +584,48 @@ fn shown(key: &moody_ui::WrittenKey) -> (String, String) {
 fn esc(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
+
+/// Said aloud, and ready to be heard, for "Talking to Moody".
+#[test]
+#[ignore = "writes site/img: tools/site.sh"]
+fn aloud() {
+    use crate::window::agent::{connected, run};
+    use crate::window::agent_jobs::Turn::{Does, Says};
+    use crate::window::agent_jobs::{crew, job};
+    use crate::window::aloud::{say, until, written_out};
+    use serde_json::json;
+    let mut rig = open("site-aloud");
+    only(&mut rig, &["Kick", "Snare", "Guitar L", "Bass", "Vocal"]);
+    let bass = id_of(&rig, "Bass");
+    let item = rig.tracks().iter().find(|t| t.id == bass).unwrap().items().next().unwrap().id.to_string();
+    let made = |action: &'static str, args: serde_json::Value| {
+        let mut call = run(action, args, &[], "It");
+        call.1["items"] = json!([item]);
+        Does(vec![call])
+    };
+    let version = |name: &str| Does(vec![("version", json!({ "name": name }))]);
+    let turns = vec![
+        made("item.trim_by", json!({ "end": -8.5 })),
+        version("Shorter, with room for the kick"),
+        made("item.move_by", json!({ "seconds": 0.02 })),
+        version("A little later"),
+        Says("Two ideas for the bass."),
+    ];
+    let asked = "Two ideas for the bass in the chorus";
+    let parts = vec![(asked, vec![Does(vec![job("The bass", "Bass")]), Says("On it.")]), ("The bass", turns)];
+    connected(&mut rig, crew(parts, Default::default()));
+    rig.app.session_mut().set_armed(&[(bass, true)]);
+    rig.key(Key::V, CMD | SHIFT);
+    rig.wait(0.1);
+    rig.wait(0.1);
+    let desk = written_out(&mut rig);
+    say(&mut rig, &desk, "two ideas for the bass in the chorus");
+    until(&mut rig, "On it.");
+    rig.key(Key::Escape, NONE);
+    until(&mut rig, "Two ideas for the bass.");
+    rig.move_to(pos2(2.0, 2.0), NONE);
+    rig.wait(0.5);
+    let shown = rig.app.spoken_layout().expect("it is shown").0;
+    let at = Rect::from_min_size(pos2(shown.left() - 30.0, shown.bottom() + 14.0 - 414.0), eframe::egui::vec2(880.0, 414.0));
+    shoot(&mut rig, "aloud", at, 1.5);
+}
