@@ -1,0 +1,27 @@
+<article data-area="Playing" data-status="proposal" data-date="">
+<h1>Record with your voice</h1>
+<p class="line">Say “stop”, “again” or “another take” and keep both hands on the guitar.</p>
+<div class="tries"><button class="chipbtn" data-demo="voice">Hands free</button><button class="chipbtn" data-demo="voicerec">While recording</button><button class="chipbtn" data-demo="voicestop">After “stop”</button><button class="chipbtn" data-demo="voicerange">“From 9 to 17”</button><button class="chipbtn" data-demo="voiceunsure">Not sure it heard you</button><button class="chipbtn" data-demo="voiceset">Every word, and the microphone</button></div>
+<div class="waiting"><b>Waiting on you:</b> Build it as drawn, or change the words.</div>
+<div class="what"><p>In the mock, click a word in the strip to say it.</p><ul>
+<li><b>The microphone beside record</b> turns it on (<kbd>⇧⌘V</kbd>). It listens while a track is armed.</li>
+<li><b>The strip at the foot of the lanes</b> shows the words that count now. The word it heard stands there large, with what it did, so you can read it from your chair.</li>
+<li><b>While recording there are four words.</b> <i>Stop</i> and <i>pause</i> keep the take; <i>pause</i> stays where you are. <i>Another take</i> keeps it and records the next one over it. <i>Again</i> (or <i>redo</i>) drops it and starts over, which is <a href="#retry">Drop the take, record again</a>. Fewer words means fewer mistakes.</li>
+<li><b>Stopped, there are more:</b> <i>record</i>, <i>play</i>, <i>next track</i>, <i>from 9 to 17</i>, <i>go back</i>, <i>take it back</i>.</li>
+<li><b>The word is not in your take.</b> The take ends just before you spoke. The sound behind its edge is kept, so you can drag it out again.</li>
+<li><b>A mistake costs nothing.</b> If Moody heard <i>again</i> and you said something else, <i>take it back</i> returns the dropped try as a take. When it is not sure, it asks and does nothing.</li>
+<li><b>It listens through a second microphone,</b> such as the Mac’s own, while the guitar comes in through the interface. When you sing into the microphone that listens, a command needs <i>“Moody”</i> first.</li>
+<li><b>It stays on this computer.</b> The sound is not kept and not sent. A longer sentence that starts with <i>“Moody, …”</i> goes to <a href="#agent">the conversation</a> as text.</li>
+</ul></div>
+<h2>Does it hear you over a guitar?</h2>
+<div class="what"><p>I taught a small network (under 1 MB, no extra library) twelve commands with guitar playing over them, then tried it on voices and guitar it had never heard. The guitar was as loud as the voice.</p>
+<table><tr><th></th><th>Ready-made recogniser, 5 MB</th><th>The small one</th></tr>
+<tr><td>12 commands, computer voices</td><td>not quite half (11 commands)</td><td>98 of 100</td></tr>
+<tr><td>“Stop”, 200 real people</td><td>29 of 100</td><td>72 of 100</td></tr></table>
+<p>In an hour of guitar with nobody speaking it heard one of the four recording words three times by mistake. It also takes other spoken words for commands far too often. So it works in principle but is not good enough yet: it has only been taught with computer voices, and real recorded ones come next. With headphones and a guitar straight into the interface, it has much less to hear through. Bar numbers and “Moody” are not tried yet.</p></div>
+<h2>Open questions</h2><ul class="todo">
+<li>English words only, or Dutch too?</li>
+<li>Should you say each word a few times once, so that it learns your voice?</li>
+<li>Does “from 9 to 17” end where bar 17 starts, as drawn, or include bar 17?</li>
+</ul>
+</article>
