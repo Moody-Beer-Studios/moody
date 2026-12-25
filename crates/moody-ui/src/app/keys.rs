@@ -248,6 +248,7 @@ impl App {
             || self.input_menu.take().is_some()
             || self.cancel_section_drag()
             || self.pinned_escape()
+            || (!self.hand.holding() && self.drop_spoken())
             || (!self.hand.holding() && self.to_midi.take().is_some())
         {
         } else if self.session.previewing() {

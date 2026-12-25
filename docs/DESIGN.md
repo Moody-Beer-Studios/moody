@@ -2776,7 +2776,12 @@ need nothing else running.) Two rules:
   changed (`Work`), waiting: *Listen* (`job.listen`) gives the engine the song with it and once more
   without it, the document untouched, *Keep it* (`job.keep`) puts it in as one undo step, *Drop it*
   forgets it. Where the song was changed since in the same place it is not merged but done again.
-  To come: speaking.
+
+  **As built (step 3, 2026-12-25).** While voice commands listen, a "Moody" that no command follows
+  begins a sentence: its sound goes to the system's speech recognition (`Dictation`; on a Mac
+  `SFSpeechRecognizer`, held to the Mac itself, elsewhere none), and what that writes, when it does
+  begin with the name, is said to the agent as if typed. It and the answer stand at the foot of the
+  lanes, large, with the words to say next.
 
 ## 17. Look
 

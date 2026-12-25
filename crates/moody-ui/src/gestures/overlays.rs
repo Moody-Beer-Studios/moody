@@ -49,6 +49,9 @@ pub(crate) const STATUS_UPDATE: Place = Place(Zone::StatusLine, "New version's i
 // Voice commands: the strip over the foot of the lanes.
 pub(crate) const VOICE_STRIP: Place = Place(Zone::Lanes, "Strip of voice commands");
 pub(crate) const VOICE_ALL: Place = Place(Zone::Lanes, "All words, in the strip of voice commands");
+pub(crate) const SPOKEN: Place = Place(Zone::Lanes, "What is said to Moody, at the foot of the lanes");
+pub(crate) const SPOKEN_WORD: Place = Place(Zone::Lanes, "A word to say to Moody");
+pub(crate) const SPOKEN_CLOSE: Place = Place(Zone::Lanes, "Cross of what is said to Moody");
 
 // The palette.
 const P: Zone = Zone::Palette;
@@ -227,6 +230,9 @@ const ACTED: &[Place] = &[
     VOICE,
     VOICE_STRIP,
     VOICE_ALL,
+    SPOKEN,
+    SPOKEN_WORD,
+    SPOKEN_CLOSE,
     LOOP,
     PRE_ROLL,
     POSITION,
@@ -334,6 +340,9 @@ const LEFT_ONLY: &[Place] = &[
     VOICE,
     VOICE_STRIP,
     VOICE_ALL,
+    SPOKEN,
+    SPOKEN_WORD,
+    SPOKEN_CLOSE,
     LOOP,
     PRE_ROLL,
     POSITION,
@@ -453,6 +462,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[VOICE], Click, Keys::ANY, "Listens for voice commands, or stops listening, as ⇧⌘V does. On the press.")
         .when("Lit while it is on, with the microphone's level under it once it is open"),
     on(&[VOICE_ALL], Click, Keys::ANY, "Opens Settings › Voice: every word, and the microphone. On the press."),
+    on(&[SPOKEN_WORD], Click, Keys::ANY, "Does what saying it does: hears Moody's result, the next of them, keeps it or drops it, or answers what Moody asks first. On the press."),
+    on(&[SPOKEN_CLOSE], Click, Keys::ANY, "Away with it, as Escape does; it stays in the conversation (⌘6). On the press."),
+    on(&[SPOKEN], Click, Keys::ANY, "Opens the conversation with Moody. On the press."),
     nothing(&[VOICE_STRIP], Click, Keys::ANY, "the words are there to be said, and the lanes under them take no press"),
     on(&[LOOP], Click, Keys::ANY, "Loops the range, else the whole song, or stops looping, as L does. On the press.")
         .when("Lit while looping; with no range the song loops from its start to where its last item ends, and a recording is not looped"),

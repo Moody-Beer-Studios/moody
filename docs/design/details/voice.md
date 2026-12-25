@@ -1,6 +1,6 @@
 # Record with your voice
 
-Builder details for the design page's `#voice`. Decided and built 2026-12-25, but for sentences to `#agent`. The mock is
+Builder details for the design page's `#voice`. Decided and built 2026-12-25. The mock is
 `mock/46-voice.js`.
 
 ## The commands
@@ -22,8 +22,8 @@ A fixed list, each an action there is. The sound goes nowhere.
 
 - "Redo" is the musician's: do it again. It never means Redo of the undo history.
 - *Listen*, *next one*, *keep it* and *drop it* count while a result of `#agent` waits (`jobs.rs`), and not while recording.
-- *Moody* before a command is always allowed. A sentence after *Moody* that is no command is not understood yet: it will go
-  to `#agent` as text, held during a recording until it stops.
+- *Moody* before a command is always allowed. A sentence after *Moody* that is no command goes
+  to `#agent` as text, held during a recording until it stops (`details/agent.md`, step 3).
 - The range goes up to where the second bar starts: *from 9 to 17* is eight bars.
 - A command is its words alone: 0.7 s without other speech before it and 0.24 s of quiet after it, 0.6 s when more could
   follow (*from nine to twenty …*), 1 s after half of one (*from nine to …*). A *from* or a *to* that was not heard is
@@ -111,5 +111,4 @@ Commands (CC BY 4.0). Threshold 0.85 for the taught one, 0.1 for the ready-made 
 
 ## To build
 
-- *Moody, …* to `#agent` as text (`agent.ask`): it needs a recogniser of whole sentences, which this one is not.
 - Not measured: Dutch, Beer's voice, a real room, the Mac's microphone.

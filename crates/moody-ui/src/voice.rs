@@ -10,6 +10,7 @@ use crate::jobs;
 use crate::kit;
 use crate::kit::voice::Strip;
 use crate::pointer::Part;
+use crate::spoken::{Said, Spoken};
 use eframe::egui::{self, Rect, pos2, vec2};
 use moody_analysis::voice::{Command, Heard, Listener};
 use moody_engine::Ear;
@@ -36,6 +37,7 @@ pub(crate) const SAID: &[(&str, &str, &str)] = &[
     ("from 9 to 17", "Sets the range to record into, by bar numbers. “No range” clears it", ""),
     ("go back", "To where the last take began", ""),
     ("listen, next one, keep it, drop it", "Answers a result of Moody’s that waits to be heard", ""),
+    ("Moody, …", "Anything else, in your own words: Moody does it or answers. On a Mac", "answered after the take"),
 ];
 
 /// How long what was heard stays: while recording, stopped, when it is only asked about, and
@@ -48,9 +50,13 @@ const NOT_NOW_MS: u64 = 1600;
 const BEFORE: f64 = 0.05;
 /// How often the listening thread looks for sound.
 const LOOK: Duration = Duration::from_millis(20);
+/// The sound kept for a sentence that turns out to have begun, and how much of it from before
+/// its first word, in seconds.
+const KEPT: f64 = 3.0;
+const LEAD: f64 = 0.25;
 
 /// What the strip says for a moment.
-struct Shown {
+pub(crate) struct Shown {
     words: String,
     did: String,
     asked: bool,
@@ -58,11 +64,57 @@ struct Shown {
 }
 
 /// A microphone that is open, and who listens to it.
-enum Hearing {
+pub(crate) enum Hearing {
     /// A thread of its own: what it heard, and when it had heard it.
-    Thread { heard: mpsc::Receiver<(Heard, Instant)>, level: Arc<AtomicU32>, stop: Arc<AtomicBool>, lost: Arc<AtomicBool> },
+    Thread { heard: mpsc::Receiver<(Said, Instant)>, level: Arc<AtomicU32>, stop: Arc<AtomicBool>, lost: Arc<AtomicBool> },
     /// On the simulated devices that a test steps: heard in the frame.
-    Here { ear: Ear, listener: Box<Listener>, level: f32 },
+    Here { ear: Ear, ears: Box<Ears>, level: f32 },
+}
+
+/// What to do with a sentence after "Moody", told to the listener by the window.
+#[derive(Clone, Default)]
+pub(crate) struct Writes {
+    /// There is something that writes it out.
+    pub able: Arc<AtomicBool>,
+    /// One is being written out: its sound is handed on.
+    pub open: Arc<AtomicBool>,
+}
+
+/// Listens for the commands, and for a "Moody" that a sentence follows.
+pub(crate) struct Ears {
+    listener: Listener,
+    rate: f64,
+    /// The last `KEPT` seconds, as a sentence begins before its "Moody" is known for one.
+    kept: Vec<f32>,
+    writes: Writes,
+}
+
+impl Ears {
+    fn new(rate: f64, writes: Writes) -> Self {
+        writes.open.store(false, Relaxed);
+        Self { listener: Listener::new(rate), rate, kept: Vec::new(), writes }
+    }
+
+    fn hear(&mut self, sound: &[f32]) -> Vec<Said> {
+        let mut said: Vec<Said> = self.listener.hear(sound).into_iter().map(Said::Command).collect();
+        let called = self.listener.called();
+        if self.writes.open.load(Relaxed) {
+            if !sound.is_empty() {
+                said.push(Said::Sound(sound.to_vec()));
+            }
+            self.kept.clear();
+            return said;
+        }
+        self.kept.extend_from_slice(sound);
+        let most = (KEPT * self.rate) as usize;
+        self.kept.drain(..self.kept.len().saturating_sub(most));
+        if let Some(ago) = called.filter(|_| self.writes.able.load(Relaxed)) {
+            let from = self.kept.len().saturating_sub(((ago + LEAD) * self.rate) as usize);
+            said.push(Said::Called { sound: self.kept[from..].to_vec(), rate: self.rate });
+            self.writes.open.store(true, Relaxed);
+        }
+        said
+    }
 }
 
 impl Drop for Hearing {
@@ -77,29 +129,32 @@ impl Drop for Hearing {
 pub(crate) struct Voice {
     pub on: bool,
     /// The input asked to listen, and once it is open what hears it.
-    device: Option<String>,
-    hearing: Option<Hearing>,
+    pub device: Option<String>,
+    pub hearing: Option<Hearing>,
     /// When it is asked for again after it went away or did not open.
     again: Option<Instant>,
-    shown: Option<Shown>,
+    pub shown: Option<Shown>,
     /// The microphone's level, falling slowly enough to see.
     level: f32,
     /// Where the strip and its *All words* were drawn.
     pub strip: Option<(Rect, Option<Rect>)>,
+    pub writes: Writes,
+    /// The sentence being said to Moody, and its answer.
+    pub spoken: Spoken,
 }
 
-fn hear(mut ear: Ear, ctx: egui::Context) -> Hearing {
+fn hear(mut ear: Ear, ctx: egui::Context, writes: Writes) -> Hearing {
     let (tx, heard) = mpsc::channel();
     let (level, stop, lost): (Arc<AtomicU32>, Arc<AtomicBool>, Arc<AtomicBool>) = Default::default();
     let (its_level, its_stop, its_lost) = (level.clone(), stop.clone(), lost.clone());
     let listen = move || {
-        let mut listener = Listener::new(ear.rate as f64);
+        let mut ears = Ears::new(ear.rate as f64, writes);
         let mut sound = Vec::new();
         while !its_stop.load(Relaxed) {
             sound.clear();
             ear.take(&mut sound);
             its_level.store(peak(&sound).to_bits(), Relaxed);
-            for heard in listener.hear(&sound) {
+            for heard in ears.hear(&sound) {
                 if tx.send((heard, Instant::now())).is_err() {
                     return;
                 }
@@ -129,6 +184,7 @@ impl App {
         self.voice.on = !self.voice.on;
         self.voice.shown = None;
         self.voice.again = None;
+        self.may_write_out();
         self.message = match (self.voice.on, self.voice_microphone()) {
             (false, _) => "no longer listening for your voice".into(),
             (true, _) if !self.audio => "cannot listen: audio is off".into(),
@@ -180,25 +236,28 @@ impl App {
         if let Some(ear) = self.engine.take_ear() {
             self.voice.hearing = Some(match self.engine.stepped() {
                 true => {
-                    let listener = Box::new(Listener::new(ear.rate as f64));
-                    Hearing::Here { ear, listener, level: 0.0 }
+                    let ears = Box::new(Ears::new(ear.rate as f64, self.voice.writes.clone()));
+                    Hearing::Here { ear, ears, level: 0.0 }
                 }
-                false => hear(ear, ctx.clone()),
+                false => hear(ear, ctx.clone(), self.voice.writes.clone()),
             });
         }
-        let mut said: Vec<Heard> = Vec::new();
+        let mut said: Vec<Said> = Vec::new();
         let level = match &mut self.voice.hearing {
             None => 0.0,
             Some(Hearing::Thread { heard, level, .. }) => {
                 // As long ago as it was, and the time it waited for this frame.
-                let late = |(heard, at): (Heard, Instant)| Heard { ago: heard.ago + at.elapsed().as_secs_f64(), ..heard };
+                let late = |(said, at): (Said, Instant)| match said {
+                    Said::Command(heard) => Said::Command(Heard { ago: heard.ago + at.elapsed().as_secs_f64(), ..heard }),
+                    said => said,
+                };
                 said.extend(heard.try_iter().map(late));
                 f32::from_bits(level.load(Relaxed))
             }
-            Some(Hearing::Here { ear, listener, level }) => {
+            Some(Hearing::Here { ear, ears, level }) => {
                 let mut sound = Vec::new();
                 ear.take(&mut sound);
-                said = listener.hear(&sound);
+                said = ears.hear(&sound);
                 *level = peak(&sound);
                 *level
             }
@@ -208,9 +267,19 @@ impl App {
         if self.voice.device.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
-        for heard in said {
-            self.voice_said(heard);
+        for said in said {
+            match said {
+                Said::Command(heard) => {
+                    // "Moody, stop" is no sentence to write out.
+                    if heard.named || self.voice.spoken.only_called() {
+                        self.drop_sentence();
+                    }
+                    self.voice_said(heard);
+                }
+                said => self.spoken_sound(said),
+            }
         }
+        self.follow_spoken(ctx);
         if let Some(shown) = &self.voice.shown {
             match shown.until.checked_duration_since(Instant::now()) {
                 Some(left) => ctx.request_repaint_after(left),
@@ -267,6 +336,10 @@ impl App {
                 self.engine.try_click(moody_model::ClickSound::default(), Some(7), 0.5, -12.0);
             }
             self.message = format!("“{}”: {did}", command.said());
+            // About a result that is shown: its line says what came of it.
+            if self.spoken_answered(command) {
+                return;
+            }
             (did, false, if recording || self.recording() { RECORDING_MS } else { STOPPED_MS })
         };
         let until = Instant::now() + Duration::from_millis(ms);
@@ -409,7 +482,8 @@ impl App {
     /// The strip over the foot of the lanes, while it listens.
     pub(crate) fn voice_ui(&mut self, ui: &egui::Ui) {
         self.voice.strip = None;
-        if !self.voice.on || self.voice.hearing.is_none() || self.above(Part::Timeline).is_some() {
+        let foot = self.spoken_ui(ui);
+        if !self.voice.on || self.voice.hearing.is_none() || foot || self.above(Part::Timeline).is_some() {
             return;
         }
         let words = self.voice_words();
@@ -456,7 +530,7 @@ mod tests {
         engine.open().expect("the simulated device opens");
         let name = engine.devices().unwrap_or_default().inputs[0].name.clone();
         engine.listen(Some(&name));
-        let hearing = hear(engine.take_ear().expect("it is open"), egui::Context::default());
+        let hearing = hear(engine.take_ear().expect("it is open"), egui::Context::default(), Writes::default());
         let Hearing::Thread { heard, lost, .. } = &hearing else { panic!("not in a thread") };
         let clip = concat!(env!("CARGO_MANIFEST_DIR"), "/../moody-analysis/tests/files/voice/next-track.wav");
         let bytes = std::fs::read(clip).expect("the clip is there");
@@ -465,6 +539,7 @@ mod tests {
         engine.sim_say(&said.flat_map(|x| [x; 3]).collect::<Vec<_>>());
         engine.advance(1.9);
         let (heard, _) = heard.recv_timeout(Duration::from_secs(20)).expect("something is heard");
+        let Said::Command(heard) = heard else { panic!("not a command") };
         assert_eq!((heard.command, heard.sure), (Command::NextTrack, true));
         engine.listen(None);
         let until = Instant::now() + Duration::from_secs(20);

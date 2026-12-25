@@ -55,12 +55,15 @@ wayland-protocols.workspace = true
 x11rb.workspace = true
 libc.workspace = true
 
-# The menu bar. All four are in the build already, through winit.
+# The menu bar. These four are in the build already, through winit.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
 block2.workspace = true
 objc2-app-kit = { workspace = true, features = ["block2", "NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSGraphics", "NSGraphicsContext", "NSResponder", "NSView", "NSWindow", "NSPanel", "NSSavePanel", "NSOpenPanel"] }
-objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSURL", "NSArray"] }
+objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString", "NSURL", "NSArray", "NSBundle", "NSDictionary", "NSError", "NSLocale", "NSOperation", "NSSet"] }
+# The Mac's own speech recognition, and the buffers it takes sound in (`speech/mac.rs`).
+objc2-avf-audio = { workspace = true, features = ["AVAudioBuffer", "AVAudioFormat", "AVAudioTypes"] }
+objc2-speech = { workspace = true, features = ["SFSpeechRecognizer", "SFSpeechRecognitionRequest", "SFSpeechRecognitionResult", "SFSpeechRecognitionTask", "SFTranscription", "block2", "objc2-avf-audio"] }
 
 # AppKit runs on the main thread only, which libtest does not run tests on.
 [[test]]

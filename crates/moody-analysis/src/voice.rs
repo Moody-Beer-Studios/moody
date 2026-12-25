@@ -65,6 +65,8 @@ pub struct Listener {
     last: usize,
     /// When something that was no command was last said.
     other: f64,
+    /// When the "Moody" that begins what is being said was said, until it is asked for.
+    called: Option<f64>,
 }
 
 impl Listener {
@@ -85,6 +87,7 @@ impl Listener {
             said,
             last: 0,
             other: f64::NEG_INFINITY,
+            called: None,
         }
     }
 
@@ -111,6 +114,13 @@ impl Listener {
         answers.into_iter().filter_map(|(answer, likely)| self.answer(answer, likely)).collect()
     }
 
+    /// How many seconds before the end of the sound given so far a "Moody" began that something
+    /// may be asked with; once for each. It is only as sure as a word is spelled: whoever writes
+    /// out what follows checks it.
+    pub fn called(&mut self) -> Option<f64> {
+        self.called.take().map(|at| self.given - at)
+    }
+
     /// One answer of the network, `STEP` after the one before.
     fn answer(&mut self, answer: usize, likely: f32) -> Option<Heard> {
         self.answered += STEP;
@@ -120,7 +130,14 @@ impl Listener {
             let word = answer.checked_sub(2);
             match self.said.last_mut().filter(|_| self.last == answer) {
                 Some(said) => (said.likely, said.at) = (said.likely.max(likely), now),
-                None => self.said.push(Word { word, likely, from: now, at: now }),
+                None => {
+                    self.said.push(Word { word, likely, from: now, at: now });
+                    // First, or after one word that is not known ("hey").
+                    let first = matches!(&self.said[..], [_] | [Word { word: None, .. }, _]);
+                    if first && word.is_some_and(|w| WORDS[w] == "moody") && self.said[0].from - self.other > APART {
+                        self.called = Some(now - WORD);
+                    }
+                }
             }
         }
         self.last = answer;

@@ -125,6 +125,11 @@ impl Agent {
         self.work.as_ref().map(|w| (w.looking.as_str(), &w.line))
     }
 
+    /// Whether line `at` still waits to be sent.
+    pub fn queued(&self, at: usize) -> bool {
+        self.queue.contains(&at)
+    }
+
     /// How many jobs are at work or wait for their turn, and how many results to be heard.
     pub fn at_work_jobs(&self) -> usize {
         self.jobs.iter().filter(|j| matches!(j.is, JobIs::Waiting | JobIs::AtWork)).count()

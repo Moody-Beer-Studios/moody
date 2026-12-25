@@ -97,9 +97,12 @@ block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std"] }
 objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std"] }
+objc2-avf-audio = { version = "0.3", default-features = false, features = ["std"] }
 objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std"] }
+# New with it, alone: the system's own speech recognition, which writes out what is said to Moody.
+objc2-speech = { version = "0.3", default-features = false, features = ["std"] }
 
 # Linux only: a touchpad's pinch, which winit 0.30 does not hand on there (moody-ui's
 # `pinch.rs`). All in the build already, through winit; MIT or Apache-2.0.

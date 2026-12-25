@@ -1,6 +1,6 @@
 # Talk to Moody
 
-Builder details for the design page's `#agent`, decided 2026-12-25, built in three steps: the first two are built. The mock is `mock/47-agent.js`.
+Builder details for the design page's `#agent`, decided 2026-12-25, built in three steps: all three are built. The mock is `mock/47-agent.js`.
 
 ## The conversation and its jobs
 
@@ -88,6 +88,27 @@ Builder details for the design page's `#agent`, decided 2026-12-25, built in thr
   playhead it is a cut, as any edit made while playing (a step of about −43 dB above 2 kHz on a sine at its worst). To
   soften it is work on the engine's change of plan, for every edit.
 
+## As built (step 3, spoken)
+
+- **On a Mac only** (macOS 11 on): the system's `SFSpeechRecognizer`, English, with `requiresOnDeviceRecognition`, so no
+  sound leaves the Mac. The names of tracks and sections go along as words to expect. The system asks once whether it may,
+  when voice commands are turned on and there is a connection. A `moody` run from a terminal has no Info.plist, which
+  macOS would end it for, so there it is left out; the message says why whenever it cannot be used.
+- **Begun** by "Moody" as the commands' network spells it (`Listener::called`), with the sound from a quarter of a second
+  before it: that is quick to be wrong, so what is written has to begin with the name, or a near spelling (*Muddy*), or it
+  is shown nowhere and goes nowhere. A command (*Moody, stop*) lets go of the sentence.
+- **Over** when nothing new was written for 1.3 s, 4 s after the name alone, 30 s at most: not when it is quiet, since a
+  guitar may be playing.
+- **At the foot of the lanes** (`kit::spoken`), in place of the strip with the words that count; above that strip during a
+  take and while it says what it heard. An answer stays 3.5 s, and 60 ms for each character past the 40th, at most 15 s.
+  Escape or its cross sends it away, a press on it opens the conversation, its words can be pressed. A result is there
+  while voice commands listen and the conversation's window is closed.
+- **What it asks first** takes *Moody, yes* and *Moody, no*. The question before a hosted connection is first used opens
+  the window: that one is read and pressed.
+- **Differs from the mock:** of several results the oldest is shown, with no *Kept … Next:* line between them.
+- **Not tried:** the recognition itself with a voice, a guitar beside it, and the names of a song. It compiles for a Mac
+  and everything around it is tested with a stand-in.
+
 ## In the code
 
 - `moody-ui/src/agent.rs` (`Agent`, `Line`, `Wish`; `ask_agent`, `poll_agent`, `agent_does`, `undo_sentence`; `AT_ONCE`,
@@ -98,13 +119,12 @@ Builder details for the design page's `#agent`, decided 2026-12-25, built in thr
 - `moody-core/src/session/draft.rs`: `begin_work`, `add_work`, `with_work`, `put_in`, on the changes as `alone.rs` finds them.
 - `moody-core/src/session/sentence.rs`: `join_since` makes the steps of a sentence one, `step_is` says what became of it.
 - `moody-assistant`: `ask::sentence` and its system prompt, `tools::agent_tools`.
-- Tests: `moody-ui/tests/it/window/agent.rs` and `agent_jobs.rs`, with a stand-in for the model;
+- `moody-ui/src/spoken.rs` (the sentence, what is shown), `speech.rs` (`Dictation`) and `speech/mac.rs`, `voice.rs`
+  (`Ears`), `moody-draw/src/kit/spoken.rs`.
+- Tests: `moody-ui/tests/it/window/agent.rs`, `agent_jobs.rs` and `aloud.rs`, with stand-ins for the model and the recogniser;
   `moody-core/tests/it/draft.rs`; the listening pack's `listen-with-and-without`.
 
 ## To build
 
-1. **The conversation, typed**: built, see above.
-2. **Jobs** on copies of the song: built, see above.
-3. **Spoken**, after `#voice`: the line at the foot of the lanes, the four words, holding a sentence during a take. The
-   rig: with a recording running nothing is sent and nothing is drawn but the held sentence. (Mock: *Hands free*, *Asked
-   during a take*.)
+Nothing of the three steps. Open: an answer said aloud, another model for the jobs, a sentence typed in the palette (the
+card's open questions).

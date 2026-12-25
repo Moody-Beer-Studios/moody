@@ -71,6 +71,8 @@ pub(crate) enum Part {
     /// A task's window (Render, Media files, the Arrangement) drawn inside the main one, by
     /// its slot (`panelwindow.rs`); in a window of its own it is that window's.
     Task(usize),
+    /// What is said to Moody and its answer, over the foot of the lanes (`spoken.rs`).
+    Spoken,
     /// The strip of voice commands over the foot of the lanes (`voice.rs`).
     Voice,
     Bar,
