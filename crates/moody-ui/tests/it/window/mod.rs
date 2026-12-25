@@ -72,6 +72,7 @@ mod updates;
 mod versions;
 mod view;
 mod visibility;
+mod voice;
 
 fn shortcut_of_undo_is_a_key(rig: &Rig) -> bool {
     rig.app.shortcut("edit.undo").is_some_and(|key| !key.is_empty())

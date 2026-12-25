@@ -336,6 +336,9 @@ pub(crate) struct SimDevice {
     pub input_on: Option<SimSpec>,
     /// The simulated MIDI ports, on the device's clock.
     pub(crate) midi: Arc<crate::midi_io::SimMidi>,
+    /// The microphone that is listened to, and what will be said into it.
+    ear: Option<crate::ear::EarOut>,
+    said: std::collections::VecDeque<f32>,
     /// Its own workgroup, while it runs as a device (`Drive::Device`, macOS).
     workgroup: Option<Workgroup>,
 }
@@ -361,6 +364,8 @@ impl SimDevice {
             output_on: None,
             input_on: None,
             midi,
+            ear: None,
+            said: Default::default(),
             workgroup: (drive == Drive::Device).then(|| Workgroup::without_device("Moody simulated device")).flatten(),
         }
     }
@@ -476,6 +481,20 @@ impl SimDevice {
         }
     }
 
+    /// Opens the microphone of `spec` to listen to, or closes the one that is.
+    pub fn listen(&mut self, spec: Option<SimSpec>) -> Option<crate::ear::Ear> {
+        self.said.clear();
+        let (out, ear) = spec.map(|s| crate::ear::ear(&s.name, RATE, 1, Default::default())).unzip();
+        self.ear = out;
+        ear
+    }
+
+    /// Says `sound` (mono at `RATE`) into the microphone listened to, after what it is still
+    /// to hear; the rest of the time it hears silence.
+    pub fn say(&mut self, sound: &[f32]) {
+        self.said.extend(sound);
+    }
+
     pub fn input_lost(&self) -> bool {
         self.input_open && self.input_lost.load(Relaxed)
     }
@@ -486,6 +505,12 @@ impl SimDevice {
     /// its output started.
     pub fn advance(&mut self, frames: u64, mut heard: Option<&mut Vec<f32>>, all: bool) {
         let State::Here(core) = &mut self.state else { return };
+        if let Some(ear) = &mut self.ear {
+            let n = (frames as usize).min(self.said.len());
+            let mut heard: Vec<f32> = self.said.drain(..n).collect();
+            heard.resize(frames as usize, 0.0);
+            ear.push(&heard);
+        }
         let mut left = frames;
         while left > 0 {
             let n = left.min(core.buffer as u64);

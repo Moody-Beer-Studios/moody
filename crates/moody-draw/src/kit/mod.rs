@@ -59,6 +59,7 @@
 //! | the pad a drum part's sections are placed on, a section's dot, the line through them | `pad.rs` | `follow` | as built |
 //! | a colour swatch to choose, ringed when in force or under the pointer | `swatch.rs` | `info` | as built |
 //! | the trackpad cut into pads, a pad lit by a hit, one chosen, one empty | `trackpad.rs` | `trackpad` | as built |
+//! | the sign that listens for voice commands, and the strip with its words | `voice.rs` | `voice` | as built |
 
 pub mod button;
 pub mod comment;
@@ -83,6 +84,7 @@ pub mod swatch;
 pub mod tag;
 pub mod trackpad;
 pub mod value;
+pub mod voice;
 
 pub use icon::Icon;
 pub use state::{Look, State};

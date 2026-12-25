@@ -9,7 +9,7 @@ use super::knob::{self, Knob};
 use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
-use super::{Icon, comment, control, icon, level, menu, meter, pad, param, pick, span, swatch, tag, trackpad, value};
+use super::{Icon, comment, control, icon, level, menu, meter, pad, param, pick, span, swatch, tag, trackpad, value, voice};
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
@@ -1063,6 +1063,21 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         rows.caption(Rect::from_min_size(r.min, vec2(r.width(), r.height() + 14.0)), caption);
     }
 
+    // Voice commands: the sign off, waiting, hearing; the words that count, a word heard.
+    let at = rows.row("voice::sign, strip", "kit/voice.rs", 164.0);
+    for (n, (lit, level)) in [(false, None), (true, None), (true, Some(0.7))].into_iter().enumerate() {
+        let r = Rect::from_min_size(pos2(at.x + 40.0 * n as f32, at.y + 8.0), vec2(28.0, 28.0));
+        voice::sign(p, &t, r, t.icon_button(State::Rest, lit.then_some(t.accent)), level);
+    }
+    let words = ["stop", "again", "another take", "pause"];
+    let heard = |words, asked| voice::Strip::Heard { words, did: if asked { "Say it again?" } else { "Take 3 kept" }, asked };
+    let strips = [(voice::Strip::Words(&words), true), (heard("stop", false), false), (heard("again", true), true)];
+    let (mut x, mut y) = (at.x + 140.0, at.y);
+    for (n, (strip, recording)) in strips.iter().enumerate() {
+        let size = voice::size(p, strip);
+        voice::strip(p, &t, Rect::from_min_size(pos2(x, y), size), strip, *recording, None);
+        (x, y) = if n == 0 { (x, y + size.y + 10.0) } else { (x + size.x + 16.0, y) };
+    }
     // The trackpad's pads: still; one lit by a hit, one empty; chosen in Set pads.
     let at = rows.row("trackpad::pads", "kit/trackpad.rs", 164.0);
     let accent = Color32::from_rgb(214, 96, 77);

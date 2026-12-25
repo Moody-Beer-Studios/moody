@@ -12,6 +12,7 @@ impl App {
             "transport.toggle_record" => self.toggle_record(),
             "transport.capture" => self.capture(),
             RETRY => self.retry(),
+            crate::voice::TOGGLE => self.toggle_voice(),
             BRING_BACK => self.bring_back(),
             "transport.stop_and_return" => self.stop_and_return(),
             "transport.toggle_loop" => self.toggle_loop(),

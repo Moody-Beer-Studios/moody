@@ -73,6 +73,8 @@ pub struct BarLayout {
     pub stop: Rect,
     pub play: Rect,
     pub record: Rect,
+    /// The sign that listens for voice commands.
+    pub voice: Rect,
     pub looping: Rect,
     pub pre_roll: Rect,
     /// The position, and its two halves: the bar and the time.
@@ -104,6 +106,7 @@ impl Default for BarLayout {
             stop: none,
             play: none,
             record: none,
+            voice: none,
             looping: none,
             pre_roll: none,
             position: none,
@@ -154,7 +157,7 @@ fn layout_with(rect: Rect, w: &Widths, gave: GaveWay) -> (BarLayout, bool) {
     let left_end = l.track_list.right() + gap;
     // The centre: the transport, loop and pre-roll, the position, tempo and signature, the
     // click, and the arrangement's chip when one is chosen.
-    let transport = 5.0 * ICON_BUTTON + 4.0 * GAP;
+    let transport = 6.0 * ICON_BUTTON + 5.0 * GAP;
     let toggles = 2.0 * ICON_BUTTON + GAP;
     let fields = w.tempo + GAP + w.signature;
     let chip = w.arrangement.map(|(full, short)| with_text(if gave >= GaveWay::ArrangementName { short } else { full }));
@@ -163,7 +166,8 @@ fn layout_with(rect: Rect, w: &Widths, gave: GaveWay) -> (BarLayout, bool) {
     let centre_w = parts.iter().sum::<f32>() + gap * (parts.len() - 1) as f32;
     let mut x = (rect.center().x - centre_w * 0.5).round();
     l.centre = wide(x, centre_w, FIELD_H);
-    for (n, at) in [&mut l.previous, &mut l.next, &mut l.stop, &mut l.play, &mut l.record].into_iter().enumerate() {
+    let buttons = [&mut l.previous, &mut l.next, &mut l.stop, &mut l.play, &mut l.record, &mut l.voice];
+    for (n, at) in buttons.into_iter().enumerate() {
         *at = button(x + n as f32 * (ICON_BUTTON + GAP));
     }
     x += transport + gap;
@@ -374,6 +378,16 @@ impl App {
         }
         let says = stuck.as_deref().unwrap_or("Record — outlined while a range is selected");
         tip(self, r, says, "transport.toggle_record");
+        // Listening for voice commands, with the microphone's level.
+        let lit = self.voice.on.then_some(t.accent);
+        let level = self.voice_hears().then(|| self.voice_level());
+        kit::voice::sign(&painter, &t, l.voice, t.icon_button(state(l.voice), lit), level);
+        let says = if self.voice.on {
+            "Listening for your voice commands — click to stop listening"
+        } else {
+            "Voice commands: record, stop and go again without your hands"
+        };
+        tip(self, l.voice, says, crate::voice::TOGGLE);
         // Loop, and pre-roll: lit while there are bars of it, red while it runs.
         let lit = self.looping.then_some(t.accent);
         kit::button::icon(&painter, l.looping, Icon::Loop, t.icon_button(state(l.looping), lit));
@@ -392,6 +406,7 @@ impl App {
             (l.next, places::SECTION_BUTTON, "cursor.next_section"),
             (l.play, places::PLAY, "transport.toggle_play"),
             (l.record, places::RECORD, "transport.toggle_record"),
+            (l.voice, places::VOICE, crate::voice::TOGGLE),
             (l.looping, places::LOOP, "transport.toggle_loop"),
             (l.pre_roll, places::PRE_ROLL, PRE_ROLL),
         ];

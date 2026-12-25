@@ -325,6 +325,11 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(crate::app::RETRY, "Drop the take and record again", "retry, again, discard, redo take, start over, another try"),
     command(crate::app::BRING_BACK, "Bring back the dropped try", "retry, restore, take it back, undo the drop, recover"),
     command("transport.capture", "Capture what was played", "capture, retrieve, wasn't recording, last minutes, buffer, take"),
+    command(
+        crate::voice::TOGGLE,
+        "Voice commands on or off",
+        "listen, microphone, speak, say stop, hands free, speech, dictate, again, another take",
+    ),
     command("transport.stop_and_return", "Stop the other way from Space", "return, go back, stop, stay"),
     command("transport.toggle_loop", "Loop the range or the song", "repeat, cycle, loop playback"),
     command(crate::topbar::PRE_ROLL, "Pre-roll on or off", "count in, lead in, bars before recording, preroll"),

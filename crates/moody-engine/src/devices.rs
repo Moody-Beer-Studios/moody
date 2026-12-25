@@ -6,7 +6,8 @@
 //! The simulated devices (`sim`) list themselves through the same types, so the choice can
 //! be tried and tested without hardware.
 
-use crate::device::{Input, Output, Stats};
+use crate::device::{EarStream, Input, Output, Stats};
+use crate::ear::Ear;
 use crate::monitor::MonitorIn;
 use crate::plan::Plan;
 use crate::processor::Processor;
@@ -101,6 +102,12 @@ pub(crate) enum Job {
         start: u64,
     },
     CloseInput,
+    /// Opens the input `name` a second time, or another one, only to listen to (`ear`);
+    /// without a name it closes.
+    Listen {
+        name: Option<String>,
+        start: u64,
+    },
 }
 
 pub(crate) type MakeFeed = Box<dyn FnOnce(u32, u16) -> (Feed, Box<MonitorIn>) + Send>;
@@ -111,6 +118,7 @@ pub(crate) enum Done {
     /// An output runs: its name, rate and channels, and the workgroup its IO thread is in.
     Started(u64, Result<(String, u32, u16, Option<Workgroup>), Error>),
     Input(u64, Result<InputOpened, Error>),
+    Ear(u64, Result<Ear, Error>),
     /// A plan the processor let go of, to be dropped on the main thread with the plug-ins
     /// it may hold the last of.
     Garbage(#[allow(dead_code)] Arc<Plan>),
@@ -179,6 +187,7 @@ fn run(inbox: mpsc::Receiver<Job>, outbox: mpsc::Sender<Done>) {
     let mut parked: Option<Processor> = None;
     let mut output: Option<Output> = None;
     let mut input: Option<Input> = None;
+    let mut listening: Option<EarStream> = None;
     while let Ok(job) = inbox.recv() {
         match job {
             Job::List => {
@@ -258,10 +267,23 @@ fn run(inbox: mpsc::Receiver<Job>, outbox: mpsc::Sender<Done>) {
                 let _ = outbox.send(Done::Input(start, opened));
             }
             Job::CloseInput => input = None,
+            Job::Listen { name, start } => {
+                listening = None;
+                let Some(name) = name else { continue };
+                let opened = match find(&host, &name, false) {
+                    None => Err(Error(format!("{name} is not connected"))),
+                    Some(device) => EarStream::start(&device, &name).map(|(stream, ear)| {
+                        listening = Some(stream);
+                        ear
+                    }),
+                };
+                let _ = outbox.send(Done::Ear(start, opened));
+            }
         }
     }
     // The engine is gone: streams first, then what they played.
     drop(input);
+    drop(listening);
     if let Some(running) = output.take() {
         parked = running.close().or(parked);
     }

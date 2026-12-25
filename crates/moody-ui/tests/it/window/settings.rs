@@ -87,7 +87,9 @@ fn command_comma_opens_the_settings_window_on_every_setting_and_escape_closes_it
     assert_eq!((place(&rig), found(&rig)), ("Appearance", vec!["theme", "track_height"]));
     let mut listed = Vec::new();
     while matches!(rig.app.settings_layout().unwrap().place, moody_ui::Place::Section(_)) {
-        listed.extend(found(&rig));
+        // Voice also lists the words there are, after its settings.
+        let most = if place(&rig) == "Voice" { 4 } else { usize::MAX };
+        listed.extend(found(&rig).into_iter().take(most));
         rig.key(Key::Tab, NONE);
     }
     // Updates also says the version and the last look, which are not settings.
@@ -439,6 +441,7 @@ fn the_places_are_listed_at_the_left_and_a_click_or_tab_shows_one_under_its_head
             "Timeline",
             "Playback",
             "Recording",
+            "Voice",
             "Trackpad",
             "Plug-ins",
             "Files",
@@ -505,6 +508,7 @@ fn a_search_shows_what_it_finds_in_every_place_under_their_headings() {
         "Timeline",
         "Playback",
         "Recording",
+        "Voice",
         "Trackpad",
         "Plug-ins",
         "Files",
@@ -514,8 +518,8 @@ fn a_search_shows_what_it_finds_in_every_place_under_their_headings() {
         "Assistant",
     ]
     .map(none);
-    assert_eq!(counts[..12], [&before[..], &[("Audio", 1)]].concat());
-    assert_eq!(counts[13], ("Project", 1));
+    assert_eq!(counts[..13], [&before[..], &[("Audio", 1)]].concat());
+    assert_eq!(counts[14], ("Project", 1));
     assert_eq!(rig.texts_in(layout.place_rect("Audio").unwrap()), ["Audio", "1"]);
     assert_eq!(rig.texts_in(layout.place_rect("Files").unwrap()), ["Files"]);
     // A click on a place, or Tab, moves the highlight to what was found there; the

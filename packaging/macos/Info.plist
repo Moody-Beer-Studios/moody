@@ -33,6 +33,6 @@
     <true/>
     <!-- Asked before the first recording; without it macOS ends the app when it opens an input. -->
     <key>NSMicrophoneUsageDescription</key>
-    <string>Moody records what comes in through your audio interface or microphone.</string>
+    <string>Moody records what comes in through your audio interface or microphone, and listens for your voice commands when you turn that on.</string>
 </dict>
 </plist>

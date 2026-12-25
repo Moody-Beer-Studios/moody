@@ -119,6 +119,7 @@ impl Place {
             "Timeline" => "snap, grid, crossfade, modifiers on drags, automation",
             "Playback" => "stop, return, playhead, hear edits, glide",
             "Recording" => "arm, pre-roll, post-roll, input monitoring, capture",
+            "Voice" => "voice commands, microphone, listen, speech, say, words, hands free",
             "Plug-ins" => "plugins, fx, effects, settle, render",
             "Files" => "autosave, start, open, save",
             "Comments" => "your name, notes, author",
@@ -545,9 +546,29 @@ impl App {
                 let kind = Kind::Pick { command: def.id, param: "value", reset: "", with: None };
                 Line { value, raw, default: templates::ASK_WHICH.into(), kind, ..line }
             }
+            crate::voice::MICROPHONE => {
+                let line = line(def);
+                let raw = line.value.clone();
+                let own = "The computer’s own".to_string();
+                let value = if raw.is_empty() { own.clone() } else { raw.clone() };
+                let there = raw.is_empty() || self.voice_microphone().is_some_and(|m| m == raw);
+                let note = if there { String::new() } else { "not connected".into() };
+                let kind = Kind::Pick { command: def.id, param: "value", reset: "", with: None };
+                Line { value, raw, default: own, note, bad: !there, kind, ..line }
+            }
             _ => line(def),
         };
         SETTINGS.iter().filter(|def| def.section == section).map(line).collect()
+    }
+
+    /// Voice: its settings, and every word with what it does.
+    fn voice_lines(&self) -> Vec<Line> {
+        let place = Place::Section("Voice");
+        let said = crate::voice::SAID.iter().map(|(id, does, when)| {
+            let line = Line::of(place, id, "", id, does.to_string(), when.to_string(), Kind::Told);
+            Line { group: "What you can say", also: "words, say, command", ..line }
+        });
+        self.section_lines("Voice").into_iter().chain(said).collect()
     }
 
     /// Updates: the version this is (and why it can't install updates, when it can't), the
@@ -1130,6 +1151,7 @@ impl App {
         let lines = match place {
             Place::Keys => return self.key_lines(query, by_key),
             Place::Section("Updates") => self.update_lines(),
+            Place::Section("Voice") => self.voice_lines(),
             Place::Section(section) => self.section_lines(section),
             Place::Assistant => self.assistant_lines(),
             Place::Audio => self.audio_lines(),

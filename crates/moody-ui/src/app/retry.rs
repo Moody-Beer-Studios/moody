@@ -48,7 +48,7 @@ impl App {
     /// `⌘.`: while recording, drops what this recording made, with no undo step, and records
     /// again from where it was started, pre-roll and all; round a loop the passes that were
     /// played to the end stay. Just after a recording, takes it back and records it again.
-    pub(super) fn retry(&mut self) {
+    pub(crate) fn retry(&mut self) {
         if self.measuring.is_some() {
             return;
         }
@@ -101,7 +101,7 @@ impl App {
 
     /// Puts the try that was dropped last on its track after all. While the next one is being
     /// recorded that one stops and is dropped in its place, so that nothing is lost.
-    pub(super) fn bring_back(&mut self) {
+    pub(crate) fn bring_back(&mut self) {
         let Some(dropped) = self.dropped.take() else {
             return self.message = "no try was dropped since the last take that was kept".into();
         };
@@ -141,6 +141,61 @@ impl App {
                 let _ = std::fs::remove_file(path);
             }
         }
+    }
+
+    /// Whether a dropped try can come back, and whether `retry` has something to drop.
+    pub(crate) fn has_dropped(&self) -> bool {
+        self.dropped.is_some()
+    }
+
+    pub(crate) fn can_retry(&self) -> bool {
+        self.recording.is_some() || self.landed.as_ref().is_some_and(|l| self.session.undos_to(l.step).is_some())
+    }
+
+    /// Where the recording that runs was asked for.
+    pub(crate) fn recording_at(&self) -> f64 {
+        self.recording.as_ref().map_or_else(|| self.cursor(), |r| r.at)
+    }
+
+    /// Which try is being recorded.
+    pub(crate) fn tries(&self) -> u32 {
+        self.recording.as_ref().map_or(1, |r| r.tried)
+    }
+
+    /// Where the last recording was asked for, else the playhead.
+    pub(crate) fn last_start(&self) -> f64 {
+        self.began_at.unwrap_or_else(|| self.cursor())
+    }
+
+    /// Ends the recording at once as if it had been stopped `ago` seconds ago, what came in
+    /// since kept behind the take's edge. Where the take ends.
+    pub(crate) fn keep_until(&mut self, ago: f64) -> f64 {
+        let Some(recording) = &mut self.recording else { return self.session.view().cursor };
+        let now = recording.punch.end_at(self.session.view().cursor);
+        // Round a loop the pass before is not cut: it was played to its end.
+        let first = if recording.wrapped { recording.looped.map_or(recording.punch.from, |l| l.0) } else { recording.punch.from };
+        let end = (now - ago).max(first.min(now));
+        recording.tail = Some((Instant::now(), end));
+        self.finish_recording();
+        self.play_origin = None;
+        end
+    }
+
+    /// What became of the recording that just ended.
+    pub(crate) fn kept_text(&self) -> String {
+        let landed = self.landed.as_ref().filter(|l| Some(l.step) == self.session.last_step());
+        let Some(track) = landed.and_then(|_| self.session.view().selection.items.iter().next()) else {
+            return self.message.clone();
+        };
+        let takes = self.session.project().item(*track).map_or(1, |place| place.track.lanes.len());
+        if takes > 1 { format!("Take {takes} kept") } else { "Take kept".into() }
+    }
+
+    /// Records from `at`, the transport standing.
+    pub(crate) fn record_from(&mut self, at: f64) {
+        self.stop(false);
+        self.act("cursor.set", json!({ "seconds": at }));
+        self.toggle_record();
     }
 
     /// Which tracks are being recorded, which try it is and the key that starts it again.
