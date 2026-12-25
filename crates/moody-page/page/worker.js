@@ -90,7 +90,7 @@ async function window_(given) {
 
   give(encoder.encode(JSON.stringify(open)));
   w.page_open(width, height, scale);
-  self.postMessage({ type: 'opened', ring: w.page_ring(), frames: w.page_ring_frames() });
+  self.postMessage({ type: 'opened', ring: w.page_ring(), frames: w.page_ring_frames(), capture: w.page_capture() });
 
   // Has the browser keep what changed, a second after it last did or `now`.
   let keeping = false, again = false, keepAt = 0, unkept = false;

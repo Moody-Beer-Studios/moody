@@ -89,7 +89,9 @@ and threads, so the app is built nearly as it is, and the page gives what a syst
 - *The window* is `App::frame` with no eframe: egui's meshes go to the page's WebGL
   (`moody_draw::packed`, as moody-web's), the pointer and the keys come in as JSON.
 - *Sound*: the engine runs on a thread (`Drive::Page`) that keeps a ring 1024 frames ahead (21 ms,
-  more once it ran short), and an AudioWorklet plays from it (`moody_engine::page`). No input yet.
+  more once it ran short), and an AudioWorklet plays from it (`moody_engine::page`). What the
+  microphone hears comes back the same way, each piece marked with the frame being played, which
+  places a take. The browser is asked for the microphone once a track is armed.
 - What a page cannot have is left out by `cfg(target_family = "wasm")`: CLAP and VST3 plug-ins,
   updates, crash reports, `moody mcp`.
 

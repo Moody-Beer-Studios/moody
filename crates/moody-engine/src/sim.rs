@@ -15,6 +15,7 @@
 //! speakers does.
 
 use crate::device::Stats;
+use crate::page::{CAPTURE, Capture, RING, Ring};
 use crate::processor::Processor;
 use crate::recorder::Feed;
 use crate::workgroup::Workgroup;
@@ -108,7 +109,7 @@ pub enum Drive {
     /// would, plug-in helpers and the pool's workers included.
     Device,
     /// On a page on the web: on a thread that keeps the ring the page plays from full
-    /// (`page.rs`). It has two outputs and, so far, no input.
+    /// (`page.rs`), and takes in what its microphone hears. Two outputs, two inputs.
     Page,
 }
 
@@ -155,6 +156,8 @@ struct Core {
     input_behind_ns: u64,
     /// The output's own latency.
     latency_ns: u64,
+    /// Its input comes from a page's microphone, not from here (`fill`).
+    on_page: bool,
     stats: Arc<Stats>,
     /// Unplugged: no more callbacks until the device is started again.
     gone: Arc<AtomicBool>,
@@ -180,6 +183,7 @@ impl Core {
             input_rate: RATE,
             input_behind_ns: 0,
             latency_ns: OUTPUT_LATENCY_NS,
+            on_page: false,
             stats,
             gone,
             input_gone,
@@ -207,7 +211,7 @@ impl Core {
         processor.process(&mut self.out[..frames * self.outputs], self.outputs);
         self.stats.count(frames as u64, started.elapsed().as_nanos() as u64);
         self.midi.take_out();
-        if let Some(feed) = self.feed.as_mut().filter(|_| !self.input_gone.load(Relaxed)) {
+        if let Some(feed) = self.feed.as_mut().filter(|_| !self.on_page && !self.input_gone.load(Relaxed)) {
             // The input's own frames that fall in this buffer, counted at its rate since
             // the clock started; the first was captured one input latency before it is
             // handed over.
@@ -229,6 +233,18 @@ impl Core {
         self.clock += frames as u64;
         self.midi.at(self.clock);
         true
+    }
+
+    /// Hands on what a page's microphone heard. Its frame of the ring says when on the core's
+    /// clock: the ring and the clock run on together, the ring as far ahead as it is kept.
+    fn take_in(&mut self, ring: &Ring, capture: &Capture) {
+        let (clock, feed) = (self.clock, &mut self.feed);
+        capture.take(|at, samples| {
+            if let Some(feed) = feed {
+                let played = clock.saturating_sub(ring.since(at) as u64);
+                feed.push(samples, ns(played) + ring.ahead_ns(), capture.latency_ns());
+            }
+        });
     }
 
     /// Does what the engine asked of its thread; whether that is to stop.
@@ -297,11 +313,13 @@ fn run(core: Box<Core>, inbox: mpsc::Receiver<ToThread>, as_device: Option<Optio
 
 /// Keeps the page's ring as far ahead as it wants until told to stop. The clock is the page's:
 /// while the browser holds its audio back (nobody touched the page yet), nothing runs on.
-fn fill(mut core: Box<Core>, inbox: mpsc::Receiver<ToThread>, ring: &crate::page::Ring) -> Box<Core> {
+fn fill(mut core: Box<Core>, inbox: mpsc::Receiver<ToThread>, ring: &Ring, capture: &Capture) -> Box<Core> {
+    core.on_page = true;
     loop {
         if core.hear(&inbox) {
             return core;
         }
+        core.take_in(ring, capture);
         while ring.wants(core.buffer) {
             core.latency_ns = ring.latency_ns();
             if !core.step(core.buffer) {
@@ -394,7 +412,7 @@ impl SimDevice {
             input_open: false,
             running: false,
             specs: vec![match drive {
-                Drive::Page => SimSpec::new(PAGE, OUTPUTS, 0),
+                Drive::Page => SimSpec::new(PAGE, OUTPUTS, crate::page::INPUTS as u16),
                 _ => SimSpec::new(NAME, OUTPUTS, INPUTS),
             }],
             output_on: None,
@@ -414,7 +432,8 @@ impl SimDevice {
     /// What the devices list, outputs and inputs.
     pub fn list(&self) -> crate::devices::DeviceList {
         let outputs = self.specs.iter().filter(|s| s.outputs > 0);
-        let inputs = self.specs.iter().filter(|s| s.inputs > 0);
+        let refused = self.drive == Drive::Page && CAPTURE.refused();
+        let inputs = self.specs.iter().filter(|s| s.inputs > 0 && !refused);
         crate::devices::DeviceList {
             outputs: outputs.enumerate().map(|(n, s)| s.info(true, n == 0)).collect(),
             inputs: inputs.enumerate().map(|(n, s)| s.info(false, n == 0)).collect(),
@@ -471,7 +490,7 @@ impl SimDevice {
                 let on_page = self.drive == Drive::Page;
                 let as_device = (self.drive == Drive::Device).then(|| self.workgroup.clone());
                 let thread = std::thread::Builder::new().name("moody-sim".into()).spawn(move || match on_page {
-                    true => fill(core, inbox, &crate::page::RING),
+                    true => fill(core, inbox, &RING, &CAPTURE),
                     false => run(core, inbox, as_device),
                 });
                 match thread {
@@ -504,6 +523,9 @@ impl SimDevice {
     /// Connects the recorder's feed to the input callback of `spec`, or disconnects it.
     pub fn set_feed(&mut self, feed: Option<Feed>, spec: Option<SimSpec>) {
         self.input_open = feed.is_some();
+        if self.drive == Drive::Page {
+            CAPTURE.want(self.input_open);
+        }
         if self.input_open {
             self.input_lost.store(false, Relaxed);
             self.input_gone.store(false, Relaxed);
@@ -536,7 +558,7 @@ impl SimDevice {
     }
 
     pub fn input_lost(&self) -> bool {
-        self.input_open && self.input_lost.load(Relaxed)
+        self.input_open && (self.input_lost.load(Relaxed) || self.drive == Drive::Page && CAPTURE.refused())
     }
 
     /// Runs `frames` of output and input on this thread, in buffers of the set size, and
@@ -602,5 +624,72 @@ impl SimDevice {
 impl Drop for SimDevice {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Cmd, Plan, Recorder, TakeSpec};
+
+    #[test]
+    fn a_take_on_a_page_lands_where_it_was_played_even_after_the_sound_ran_short() {
+        for short in [false, true] {
+            let (mut processor, mut control) = Processor::new(Arc::new(Plan::empty(RATE as f64)));
+            processor.stamp(0, 0);
+            let recorder = Recorder::spawn(control.syncs.take().unwrap());
+            let mut core = Core::new(Arc::default(), Arc::default(), Arc::default(), Arc::default());
+            core.on_page = true;
+            core.processor = Some(processor);
+            core.feed = Some(recorder.open(RATE, 2));
+            let (ring, capture) = (Ring::new(), Capture::new());
+            capture.comes_after(10_000);
+            // What `fill` does, then what the worklet does: how many frames it has played.
+            let mut played = 0u32;
+            let mut turn = |core: &mut Core, heard: bool| {
+                core.take_in(&ring, &capture);
+                while ring.wants(core.buffer) {
+                    core.latency_ns = ring.latency_ns();
+                    assert!(core.step(core.buffer));
+                    ring.write(&core.out, core.outputs);
+                }
+                let at = ring.play(128).0;
+                if heard {
+                    capture.hear(at, &[0.5; 128], &[0.25; 128]);
+                }
+                played = at + 128;
+                played
+            };
+            control.send(Cmd::Play);
+            let mut now = 0;
+            for _ in 0..100 {
+                now = turn(&mut core, false);
+            }
+            if short {
+                // The engine was away for a while.
+                for _ in 0..20 {
+                    ring.play(128);
+                }
+                for _ in 0..100 {
+                    now = turn(&mut core, false);
+                }
+            }
+            let dir = std::env::temp_dir().join(format!("moody-page-take-{}-{short}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            recorder.start(vec![TakeSpec { path: dir.join("take.wav"), first: 0, count: 2 }], None);
+            recorder.pump();
+            let first = now;
+            for _ in 0..100 {
+                turn(&mut core, true);
+            }
+            core.take_in(&ring, &capture);
+            let take = recorder.stop().remove(0).unwrap();
+            assert_eq!((take.frames, take.lost), (12_800, 0));
+            // Playback started with the clock; the microphone is 10 ms behind.
+            let expected = first as f64 / RATE as f64 - 0.01;
+            let start = take.start.unwrap();
+            assert!((start - expected).abs() < 1e-6, "at {start}, expected {expected}, short: {short}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 }

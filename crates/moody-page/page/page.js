@@ -135,15 +135,60 @@
       audio = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
       await audio.audioWorklet.addModule('sound.js');
       const node = new AudioWorkletNode(audio, 'moody-sound', {
-        numberOfInputs: 0, outputChannelCount: [2], processorOptions: { memory, ring: ring.ring, frames: ring.frames },
+        outputChannelCount: [2], processorOptions: { memory, ring: ring.ring, frames: ring.frames, capture: ring.capture },
       });
       node.connect(audio.destination);
       const latency = new Int32Array(memory.buffer, ring.ring + 12, 1);
       const measure = () => Atomics.store(latency, 0, Math.round(((audio.baseLatency || 0) + (audio.outputLatency || 0)) * 1e6));
       measure();
       setInterval(measure, 1000);
+      microphone(node);
     }
     if (audio.state !== 'running') await audio.resume();
+  }
+
+  // Opens the microphone while Moody wants one (a track is armed), and says so in the memory the
+  // engine reads (`Capture`) when it may not have it.
+  function microphone(node) {
+    const [WANTED, REFUSED, LATENCY] = [0, 1, 2], capture = new Int32Array(memory.buffer, ring.capture, 3);
+    let source = null, asking = false;
+    const close = () => {
+      source?.mediaStream.getTracks().forEach((t) => t.stop());
+      source?.disconnect();
+      source = null;
+    };
+    async function open() {
+      try {
+        // As it is: what a browser does for calls ruins an instrument.
+        const plain = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...plain, channelCount: { ideal: 2 }, latency: { ideal: 0 } } });
+        source = audio.createMediaStreamSource(stream);
+        const [track] = stream.getAudioTracks();
+        track.addEventListener('ended', close);
+        Atomics.store(capture, LATENCY, Math.round((track.getSettings().latency || 0) * 1e6));
+        source.connect(node);
+      } catch (e) {
+        console.warn('No microphone:', e);
+        close();
+        Atomics.store(capture, REFUSED, 1);
+        tellBriefly(e.name === 'NotAllowedError' ? 'The browser does not let Moody use the microphone. Allow it for this page to record.'
+          : 'The browser found no microphone to record from.');
+      }
+    }
+    // Tried again once the browser is told otherwise or something is plugged in.
+    const again = () => Atomics.store(capture, REFUSED, 0);
+    navigator.mediaDevices?.addEventListener('devicechange', again);
+    navigator.permissions?.query({ name: 'microphone' }).then((p) => p.addEventListener('change', again)).catch(() => {});
+    setInterval(async () => {
+      if (asking) return;
+      const wanted = Atomics.load(capture, WANTED) && !Atomics.load(capture, REFUSED);
+      if (!wanted) close();
+      else if (!source) {
+        asking = true;
+        await open();
+        asking = false;
+      }
+    }, 100);
   }
 
   // The keys and the pointer, in the canvas's points.

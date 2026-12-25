@@ -246,6 +246,12 @@ extern "C" fn page_ring_frames() -> usize {
     moody_engine::page::FRAMES
 }
 
+/// Where the engine is to find what the microphone hears (`moody_engine::page::Capture`).
+#[unsafe(no_mangle)]
+extern "C" fn page_capture() -> *const moody_engine::page::Capture {
+    &moody_engine::page::CAPTURE
+}
+
 impl Window {
     fn hear(&mut self, e: &Value) {
         let num = |n: usize| e[n].as_f64().unwrap_or(0.0) as f32;
