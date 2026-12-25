@@ -280,6 +280,59 @@ fn talking() {
     shoot(&mut rig, "talking", at, 1.5);
 }
 
+/// Work of Moody's that waits to be heard, and some still going on, for "Talking to Moody".
+#[test]
+#[ignore = "writes site/img: tools/site.sh"]
+fn jobs() {
+    use crate::window::agent::{connected, layout, run, say, until};
+    use crate::window::agent_jobs::Turn::{Does, Says};
+    use crate::window::agent_jobs::crew;
+    use serde_json::json;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let mut rig = open("site-jobs");
+    let bass = rig.tracks().iter().find(|t| t.props.name == "Bass").expect("a bass").items().next().unwrap().id.to_string();
+    let made = |action: &'static str, args: serde_json::Value| {
+        let mut call = run(action, args, &[], "It");
+        call.1["items"] = json!([bass]);
+        Does(vec![call])
+    };
+    let version = |name: &str| Does(vec![("version", json!({ "name": name }))]);
+    let work = |name: &str, track: &str| {
+        Does(vec![("job", json!({ "name": name, "task": "do it", "track": track, "from_bar": 3, "to_bar": 6 }))])
+    };
+    let held = std::sync::Arc::new(AtomicBool::new(false));
+    let two = "Two ideas for the bass. The first makes room for the kick, the second leans back a little.";
+    let parts = vec![
+        ("Two ideas for the bass", vec![work("The bass", "Bass"), Says("On it. Play on if you like.")]),
+        ("And tighten the drums", vec![work("Tighten the drums", "Snare"), Says("On it.")]),
+        (
+            "The bass",
+            vec![
+                made("item.trim_by", json!({ "end": -8.5 })),
+                version("Shorter, with room for the kick"),
+                made("item.move_by", json!({ "seconds": 0.02 })),
+                version("A little later"),
+                Says(two),
+            ],
+        ),
+        ("Tighten the drums", vec![Says("Done.")]),
+    ];
+    connected(&mut rig, crew(parts, held.clone()));
+    rig.key(Key::Num0, CMD);
+    only(&mut rig, &["Kick", "Snare", "Guitar L", "Bass", "Vocal", "Keys"]);
+    say(&mut rig, "Two ideas for the bass");
+    until(&mut rig, "Two ideas for the bass.");
+    held.store(true, Ordering::SeqCst);
+    say(&mut rig, "And tighten the drums");
+    until(&mut rig, "On it.");
+    rig.move_to(pos2(2.0, 2.0), NONE);
+    rig.wait(2.0);
+    let window = layout(&rig).rect;
+    let at = Rect::from_min_max(pos2(window.left() - 520.0, window.top()), window.max);
+    shoot(&mut rig, "jobs", at, 1.5);
+    held.store(false, Ordering::SeqCst);
+}
+
 /// A key's line: what it does, the Mac's key and the key on Windows and Linux.
 type Row = (String, String, String);
 

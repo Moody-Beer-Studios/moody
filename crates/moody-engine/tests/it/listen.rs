@@ -2057,3 +2057,35 @@ fn the_test_sound_of_the_audio_settings_comes_and_goes_without_a_click() {
     let click = splatter_db(&mono(&heard), RATE, ABOVE);
     assert!(click < CLEAN, "{click:.1} dB above {ABOVE} Hz");
 }
+
+#[test]
+fn a_song_changed_under_the_playhead_to_hear_what_moody_made_is_no_more_than_a_cut() {
+    // What *Listen* on a job's result does: the song as it would be, then as it is, while it
+    // plays. A level glides, as by hand. An item that lies elsewhere is a cut, as with any
+    // edit made under the playhead (or its undo): a step of the waveform, held to its size.
+    let mut doc = Doc::of(sine(4.0));
+    let track = doc.track(None, true, |_| {});
+    let without = doc.project.clone();
+    let mut later = without.clone();
+    later.tracks[0].lanes[0].items[0].start += 0.25 / HZ;
+    let mut shorter = without.clone();
+    shorter.tracks[0].lanes[0].items[0].len = 1.2;
+    let mut mixed = without.clone();
+    let mut props = mixed.track(track).unwrap().props.clone();
+    (props.gain_db, props.pan) = (-6.0, 0.5);
+    Op::SetTrack { id: track, props }.apply(&mut mixed).unwrap();
+    for (name, with, most) in [("fader-and-pan", mixed, CLEAN), ("later", later, -40.0), ("cut-short", shorter, -40.0)] {
+        let mut engine = doc.engine();
+        engine.play();
+        let mut heard = engine.advance_heard(0.5);
+        for project in [&with, &without, &with, &without] {
+            engine.set_project(project, &doc.media);
+            heard.extend(engine.advance_heard(0.5));
+        }
+        hear("listen-with-and-without", name, &heard, RATE);
+        let x: Vec<f32> = heard.iter().step_by(2).copied().collect();
+        let click = splatter_db(&x, RATE, ABOVE);
+        println!("{name}: {click:.1} dB above {ABOVE} Hz");
+        assert!(click < most, "{name} clicks: {click:.1} dB");
+    }
+}

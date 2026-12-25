@@ -49,7 +49,7 @@ pub(crate) fn connected(rig: &mut Rig, answer: impl Fn(&Request) -> Answer + Sen
     connected_at(rig, "Ollama", answer)
 }
 
-fn connected_at(rig: &mut Rig, at: &str, answer: impl Fn(&Request) -> Answer + Send + Sync + 'static) -> Arc<StandIn> {
+pub(crate) fn connected_at(rig: &mut Rig, at: &str, answer: impl Fn(&Request) -> Answer + Send + Sync + 'static) -> Arc<StandIn> {
     let service = Arc::new(StandIn::new(answer));
     rig.app.use_assistant(Client::new(service.clone(), Arc::new(MemoryKeys::default())));
     rig.palette("New assistant connection", &[at]);
@@ -62,11 +62,11 @@ pub(crate) fn layout(rig: &Rig) -> AgentLayout {
 }
 
 /// The words drawn in the conversation.
-fn drawn(rig: &Rig) -> Vec<String> {
+pub(crate) fn drawn(rig: &Rig) -> Vec<String> {
     rig.texts_in(layout(rig).messages)
 }
 
-fn says(rig: &Rig, words: &str) -> bool {
+pub(crate) fn says(rig: &Rig, words: &str) -> bool {
     drawn(rig).iter().any(|t| t.contains(words))
 }
 
@@ -91,7 +91,7 @@ pub(crate) fn say(rig: &mut Rig, text: &str) {
     rig.key(Key::Enter, NONE);
 }
 
-fn press(rig: &mut Rig, button: AgentButton) {
+pub(crate) fn press(rig: &mut Rig, button: AgentButton) {
     let found = layout(rig).buttons.into_iter().find(|(b, _)| *b == button);
     let (_, rect) = found.unwrap_or_else(|| panic!("{button:?} is not drawn: {:?}", layout(rig).buttons));
     rig.click(rect.center(), NONE);
@@ -106,7 +106,7 @@ fn gain(rig: &Rig, row: usize) -> f64 {
     rig.app.session().project().tracks[row].props.gain_db
 }
 
-fn name(rig: &Rig, row: usize) -> String {
+pub(crate) fn name(rig: &Rig, row: usize) -> String {
     rig.app.session().project().tracks[row].props.name.clone()
 }
 

@@ -322,8 +322,9 @@ impl App {
     /// The project as the engine should play it: a frozen track whose file is lost or no
     /// longer fits plays live. Starts reading the frozen files that are not in yet, and
     /// says once which tracks play live and why.
-    pub(crate) fn heard_project(&mut self) -> Option<Project> {
-        let project = self.session.project();
+    /// `other`: the song with a job's result on it, played in place of the document.
+    pub(crate) fn heard_project(&mut self, other: Option<&Project>) -> Option<Project> {
+        let project = other.unwrap_or(self.session.project());
         // Every file of every freeze: a folder with one of its files lost plays live whole.
         let frozen: Vec<(TrackId, SourceId)> = project
             .all_tracks()
@@ -358,7 +359,7 @@ impl App {
         }
         let ids: Vec<TrackId> = live.keys().copied().collect();
         self.freezes.live = live;
-        Some(freeze::heard(self.session.project(), &ids).into_owned())
+        Some(freeze::heard(other.unwrap_or(self.session.project()), &ids).into_owned())
     }
 }
 

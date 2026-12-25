@@ -1387,7 +1387,9 @@ Designed on the design page (section *Comments*), built in its steps.
   works on the files and `apply` saves. Not tried with a real client (Claude Code, Claude
   Desktop): the protocol is tested against the built binary and the window in the rig.
 - Done (2026-12-25): talking to it, typed (step 1; DESIGN §16): *Talk to Moody* (`⌘6`) does what
-  a sentence asks for at once, as one undo step. Next: jobs on forks, heard first; then spoken.
+  a sentence asks for at once, as one undo step.
+- Done (2026-12-25): bigger work as jobs (step 2; DESIGN §16): on copies of the song, side by
+  side, heard first, then kept as one undo step or dropped. Next: spoken.
 
 ### From hands-on use
 

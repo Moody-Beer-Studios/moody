@@ -5,11 +5,14 @@
 //! - The field has the keys once the window is opened or pressed, until Escape or a press
 //!   elsewhere. Keys with `⌘` that a field has no use for stay the song's, so `⌘Z` after a
 //!   sentence takes back what it did.
+//! - Over the conversation are the jobs at work (`jobs.rs`), each with *Stop*; what one made is
+//!   a card in the conversation, with *Listen*, *Keep it* and *Drop it*.
 //! - Over the field is said what "this" and "here" mean now (`App::agent_this`).
 
 use crate::agent::Line;
 use crate::app::App;
 use crate::gestures::{Kind, overlays as places};
+use crate::jobs::JobIs;
 use crate::keymap::Chord;
 use crate::kit::icon::Icon;
 use crate::kit::{self, State};
@@ -33,6 +36,10 @@ const GAP: f32 = 10.0;
 const SAID_PAD: egui::Vec2 = vec2(9.0, 6.0);
 const SAID_MOST: f32 = 0.84;
 const DID_H: f32 = 18.0;
+/// A job at work: its line over the conversation.
+const JOB_H: f32 = 38.0;
+/// The room round what is in a card.
+const CARD_PAD: f32 = 8.0;
 
 /// What an empty conversation offers to say.
 const TRY: [&str; 3] = ["What is this song made of?", "Loop this", "Make this 2 dB quieter"];
@@ -64,12 +71,22 @@ pub enum AgentButton {
     Connect,
     /// Says one of the sentences an empty conversation offers.
     Try(usize),
+    /// What a job made, by the job's number: heard with it and without in turn, kept, dropped.
+    Listen(usize),
+    Keep(usize),
+    Drop(usize),
+    /// One of its versions, heard.
+    Hear(usize, usize),
+    /// Stops a job at work.
+    StopJob(usize),
 }
 
 /// Where the window's parts are.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AgentLayout {
     pub rect: Rect,
+    /// The jobs at work, over the conversation: no height while there are none.
+    pub jobs: Rect,
     pub messages: Rect,
     /// What "this" is, over the field.
     pub on: Rect,
@@ -82,6 +99,8 @@ pub struct AgentLayout {
 #[derive(Default)]
 struct Block {
     mine: bool,
+    /// Something to hear: in a frame, lit when it is the one that the words are about.
+    card: Option<bool>,
     words: Option<Arc<Galley>>,
     did: Vec<Arc<Galley>>,
     /// After the last thing done: *Undo*, or that it was taken back.
@@ -97,7 +116,11 @@ impl Block {
         let words = self.words.as_ref().map_or(0.0, |g| g.size().y + pad);
         let did: f32 = self.did.iter().map(|g| g.size().y.max(DID_H)).sum();
         let gap = if words > 0.0 && did > 0.0 { 3.0 } else { 0.0 };
-        words + gap + did + self.buttons.len() as f32 * (BUTTON_H + 6.0)
+        words + gap + did + self.buttons.len() as f32 * (BUTTON_H + 6.0) + 2.0 * self.pad()
+    }
+
+    fn pad(&self) -> f32 {
+        if self.card.is_some() { CARD_PAD } else { 0.0 }
     }
 }
 
@@ -146,8 +169,12 @@ impl App {
         let inner = rect.shrink(PAD);
         let field = Rect::from_min_max(pos2(inner.left(), inner.bottom() - FIELD_H), inner.max);
         let on = Rect::from_min_max(pos2(inner.left(), field.top() - ON_H - 4.0), pos2(inner.right(), field.top() - 4.0));
-        let messages = Rect::from_min_max(inner.min, pos2(inner.right(), on.top() - 2.0 * PAD + 4.0));
-        AgentLayout { rect, messages, on, field, buttons: self.agent.shown.buttons.clone() }
+        // Room for the conversation comes first in a low window.
+        let jobs = (self.agent.at_work_jobs() as f32 * JOB_H).min((on.top() - rect.top()) * 0.5);
+        let jobs = Rect::from_min_size(rect.min, vec2(rect.width(), jobs));
+        let top = if jobs.height() > 0.0 { jobs.bottom() + PAD } else { inner.top() };
+        let messages = Rect::from_min_max(pos2(inner.left(), top), pos2(inner.right(), on.top() - 2.0 * PAD + 4.0));
+        AgentLayout { rect, jobs, messages, on, field, buttons: self.agent.shown.buttons.clone() }
     }
 
     /// Takes the pointer in the window drawn inside the main one, before the parts under it.
@@ -219,6 +246,11 @@ impl App {
             AgentButton::NotNow => self.agree_agent(false),
             AgentButton::Stop => self.stop_agent(),
             AgentButton::Connect => self.open_settings_at(crate::settingswindow::Place::Assistant),
+            AgentButton::Listen(job) => self.listen(job),
+            AgentButton::Keep(job) => self.keep_job(job),
+            AgentButton::Drop(job) => self.drop_job(job),
+            AgentButton::Hear(job, version) => self.hear_version(job, version),
+            AgentButton::StopJob(job) => self.stop_job(job),
             AgentButton::Try(n) => self.ask_agent(TRY[n.min(TRY.len() - 1)]),
         }
     }
@@ -283,6 +315,23 @@ impl App {
             }
             let ink = if line.note { t.dim } else { t.text };
             let mut block = Block { words: words(&line.text, ink, width), did: did(line), ..Block::default() };
+            if let Some(job) = line.job.and_then(|id| self.agent.jobs.iter().find(|j| j.id == id && j.is == JobIs::Ready)) {
+                block.words = words(&line.text, ink, width - 2.0 * CARD_PAD);
+                block.card = Some(self.job_meant(0) == Some(job.id));
+                if job.versions().len() > 1 {
+                    let row = |(n, says): (usize, &str)| {
+                        vec![(AgentButton::Hear(job.id, n), format!("{}  {says}", n + 1), n == job.chosen)]
+                    };
+                    block.buttons.extend(job.versions().enumerate().map(row));
+                }
+                let heard = self.agent.hearing.as_ref().filter(|h| h.job == job.id);
+                let listen = heard.map_or("Listen", |h| if h.without { "With it" } else { "Without it" });
+                block.buttons.push(vec![
+                    (AgentButton::Listen(job.id), listen.into(), heard.is_some()),
+                    (AgentButton::Keep(job.id), "Keep it".into(), false),
+                    (AgentButton::Drop(job.id), "Drop it".into(), false),
+                ]);
+            }
             block.undo = self.agent_can_undo(line).then_some(AgentButton::Undo(n));
             block.back = self.agent_took_back(line);
             for (which, wish) in line.wishes.iter().enumerate() {
@@ -297,7 +346,8 @@ impl App {
             blocks.push(block);
         }
         if blocks.is_empty() {
-            let hint = "Say what you want in your own words. What you ask for is done at once, and Undo takes it back.";
+            let hint = "Say what you want in your own words. Small things happen at once, and Undo takes them back. \
+                        Bigger ones are worked out beside you, and you hear them before they go in.";
             let buttons = TRY.iter().enumerate().map(|(n, s)| vec![(AgentButton::Try(n), s.to_string(), false)]).collect();
             blocks.push(Block { words: words(hint, t.dim, width), buttons, ..Block::default() });
         }
@@ -335,11 +385,20 @@ impl App {
         let top = hidden - self.agent.shown.back;
         let mut y = layout.messages.top() - top;
         let mut buttons = Vec::new();
-        let (left, right) = (layout.messages.left(), layout.messages.right() - 6.0);
         let over = hover.filter(|p| layout.messages.contains(*p));
         for block in &blocks {
-            let mut at = y;
+            let (left, right) = (layout.messages.left() + block.pad(), layout.messages.right() - 6.0 - block.pad());
+            let mut at = y + block.pad();
             y += block.height() + GAP;
+            if let Some(lit) = block.card {
+                let card = Rect::from_min_max(
+                    pos2(layout.messages.left(), y - GAP - block.height()),
+                    pos2(right + block.pad(), y - GAP),
+                );
+                clip.rect_filled(card, 7.0, t.lane);
+                let ink = if lit { t.accent } else { t.line };
+                clip.rect_stroke(card, 7.0, Stroke::new(1.0, ink), egui::StrokeKind::Inside);
+            }
             if y < layout.messages.top() || at > layout.messages.bottom() {
                 continue;
             }
@@ -399,6 +458,8 @@ impl App {
         let bar = Rect::from_min_size(layout.messages.right_top() + vec2(1.0, 0.0), vec2(3.0, layout.messages.height()));
         crate::scroll::draw_bar(painter, t, bar, layout.messages.height(), total, top);
 
+        self.draw_jobs(painter, &layout, &mut buttons);
+
         // What "this" is, and the field.
         let line = layout.on.top() - PAD + 2.0;
         painter.hline(rect.x_range(), line, Stroke::new(1.0, t.line));
@@ -424,6 +485,45 @@ impl App {
             painter.ctx().set_cursor_icon(egui::CursorIcon::Text);
         }
         self.agent.shown.buttons = buttons;
+    }
+}
+
+impl App {
+    /// The jobs at work: what each is, what it does now, and *Stop*.
+    fn draw_jobs(&self, painter: &Painter, layout: &AgentLayout, buttons: &mut Vec<(AgentButton, Rect)>) {
+        let (t, zone) = (&self.theme, layout.jobs);
+        if zone.height() <= 0.0 {
+            return;
+        }
+        let clip = painter.with_clip_rect(zone.intersect(painter.clip_rect()));
+        clip.rect_filled(zone, 0.0, t.lane);
+        painter.hline(zone.x_range(), zone.bottom(), Stroke::new(1.0, t.line));
+        let at_work = self.agent.jobs.iter().filter(|j| matches!(j.is, JobIs::Waiting | JobIs::AtWork));
+        for (n, job) in at_work.enumerate() {
+            let row = Rect::from_min_size(zone.min + vec2(0.0, n as f32 * JOB_H), vec2(zone.width(), JOB_H));
+            let stop = Rect::from_center_size(
+                pos2(row.right() - PAD - 0.5 * button_w(painter, "Stop"), row.center().y),
+                vec2(button_w(painter, "Stop"), BUTTON_H),
+            );
+            // The wheel turns while it is at work, a step each time the window comes round.
+            let hub = pos2(row.left() + PAD + 6.0, row.center().y);
+            clip.circle_stroke(hub, 5.0, Stroke::new(1.5, t.accent.gamma_multiply(0.35)));
+            if job.is == JobIs::AtWork {
+                let turn = painter.ctx().input(|i| i.time) as f32 * std::f32::consts::TAU;
+                let arc = (0..=6).map(|k| hub + 5.0 * egui::Vec2::angled(turn + k as f32 * 0.25)).collect();
+                clip.add(egui::Shape::line(arc, Stroke::new(1.5, t.accent)));
+            }
+            let (left, room) = (row.left() + PAD + 20.0, stop.left() - row.left() - PAD - 28.0);
+            let doing = if job.is == JobIs::Waiting { "waits for its turn" } else { job.looking.as_str() };
+            let doing = if self.recording() { "goes on after this take" } else { doing };
+            for (text, size, ink, y) in [(job.name.as_str(), FONT, t.text, -8.0), (doing, ON_FONT, t.dim, 8.0)] {
+                let galley = crate::scroll::fitted(painter, text, FontId::proportional(size), ink, room);
+                clip.galley(pos2(left, row.center().y + y - galley.size().y * 0.5), galley, ink);
+            }
+            let state = State::hovered(stop, self.agent.shown.hover);
+            kit::button::text(&clip, t, stop, "Stop", state, false);
+            buttons.push((AgentButton::StopJob(job.id), stop));
+        }
     }
 }
 
