@@ -74,6 +74,8 @@ impl App {
         self.flatten = None;
         self.track_anchor = None;
         self.play_origin = None;
+        self.landed = None;
+        self.forget_dropped();
         self.silent_hidden.clear();
         // A new session knows nothing the window told the old one. The plug-ins' parameters
         // are of the old project's slots and are told again before `automation.add`.

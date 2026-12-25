@@ -1043,6 +1043,27 @@ impl Session {
         self.undo.last().map(|s| s.title.as_str())
     }
 
+    /// Which step undo would take back, whatever is undone and redone in between.
+    pub fn last_step(&self) -> Option<u64> {
+        self.undo.last().map(|s| s.id)
+    }
+
+    /// How many undos take back the recording that is step `id`, when nothing was done
+    /// since: only what the session did by itself to the take may lie over it.
+    pub fn undos_to(&self, id: u64) -> Option<usize> {
+        use crate::record::{FIT_GRID, FIT_TAKE, MATCH_LEVEL};
+        let over = self.undo.iter().rev().take_while(|s| s.id != id);
+        let own = over.clone().all(|s| [FIT_GRID, FIT_TAKE, MATCH_LEVEL].contains(&s.title.as_str()));
+        let n = over.count();
+        (own && n < self.undo.len()).then_some(n + 1)
+    }
+
+    /// How many redos bring back everything up to the step `id`, when it was undone and
+    /// nothing was done since.
+    pub fn redos_to(&self, id: u64) -> Option<usize> {
+        self.redo.iter().rev().position(|s| s.id == id).map(|n| n + 1)
+    }
+
     /// The titles of the steps undo can take back, the next one first.
     pub fn undo_titles(&self) -> Vec<&str> {
         self.undo.iter().rev().map(|s| s.title.as_str()).collect()

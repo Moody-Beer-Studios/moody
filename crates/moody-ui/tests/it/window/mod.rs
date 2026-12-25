@@ -49,6 +49,7 @@ mod properties;
 mod ranges;
 mod reaper;
 mod reports;
+mod retry;
 mod reverse;
 mod rows;
 mod scenarios;

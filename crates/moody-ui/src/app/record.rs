@@ -1,5 +1,6 @@
 //! Recording: arming, the input menu, the takes as they come in and as they are kept.
 
+use super::retry::{Ended, Landed};
 use super::*;
 
 /// How wide the menu of inputs is.
@@ -294,6 +295,7 @@ impl App {
         }
         let midi = self.start_midi_recording();
         self.live.clear();
+        let at = self.cursor();
         let mut punch = self.record_plan();
         // Round a loop there is no punch-out: every pass is a take, until it is stopped. Only
         // a range is recorded round: the whole song's loop would wrap a take that should run
@@ -302,7 +304,8 @@ impl App {
         if looped.is_some() {
             punch.to = None;
         }
-        self.recording = Some(Recording { punch, tracks, midi, tail: None, looped, wrapped: false, last_pos: punch.start });
+        let last_pos = punch.start;
+        self.recording = Some(Recording { punch, tracks, midi, tail: None, looped, wrapped: false, last_pos, at, tried: 1 });
         self.message.clear();
         if !self.playing {
             // Capture begins with the transport, bars before the take if there is pre-roll.
@@ -359,20 +362,28 @@ impl App {
 
     /// Stops the transport, finishes the files and puts them on their tracks.
     pub(super) fn finish_recording(&mut self) {
-        let Some(recording) = self.recording.as_ref() else { return };
+        if let Some(ended) = self.end_recording() {
+            self.land(ended);
+        }
+    }
+
+    /// Stops the transport and finishes the files, which are on no track yet.
+    pub(super) fn end_recording(&mut self) -> Option<Ended> {
+        let recording = self.recording.as_ref()?;
         let until = recording.tail.map_or_else(|| recording.punch.end_at(self.cursor()), |(_, until)| until);
         // What came in since the last frame belongs to the waveform too.
         self.read_live();
         let mut waves = std::mem::take(&mut self.live);
         self.live_midi.clear();
-        let Some(recording) = self.recording.take() else { return };
+        let recording = self.recording.take()?;
         let done = self.engine.finish();
         let mut notes = Vec::new();
         let (midi, short_midi) =
             self.finish_midi_recording(recording.punch.start, recording.punch.from, until, recording.looped, &mut notes);
         self.engine.stop();
         self.playing = false;
-        let Some(store) = self.store.clone() else { return };
+        let store = self.store.clone()?;
+        let mut files = Vec::new();
         let mut recorded = Vec::new();
         let mut short = CutShort { takes: Vec::new(), midi: short_midi };
         let loop_end = recording.looped.map_or(f64::INFINITY, |(_, end)| end);
@@ -420,7 +431,7 @@ impl App {
                 channels: take.channels,
                 frames: take.frames,
             };
-            self.loader.load(source.id, take.path.clone(), hash, self.store.as_ref().map(Store::dir));
+            files.push((source.id, take.path.clone(), hash));
             notes.push(take_level(take.peak));
             notes.push(format!("round trip {:.1} ms", take.round_trip * 1e3));
             if let Some(wave) = waves.iter_mut().find(|w| w.track == *track) {
@@ -442,15 +453,30 @@ impl App {
                 }
             }
         }
-        // Kept until the item's own peaks are loaded, so that its waveform does not blink.
         waves.retain(|w| w.ended.is_some());
-        self.live = waves;
         notes.dedup();
+        let went_round = recording.wrapped || !short.takes.is_empty() || !short.midi.is_empty();
+        Some(Ended { recorded, midi, short, waves, files, notes, went_round, at: recording.at, tried: recording.tried })
+    }
+
+    /// Puts what a recording made on its tracks, as one undo step.
+    pub(super) fn land(&mut self, ended: Ended) {
+        let Ended { recorded, midi, short, waves, files, notes, at, tried, .. } = ended;
+        for (id, path, hash) in files {
+            self.loader.load(id, path, hash, self.store.as_ref().map(Store::dir));
+        }
+        // Kept until the item's own peaks are loaded, so that its waveform does not blink.
+        self.live = waves;
         self.message = notes.join(" · ");
-        if (!recorded.is_empty() || !midi.is_empty())
-            && let Err(e) = add_loop_recordings(&mut self.session, recorded, midi, short)
-        {
-            self.message = e.to_string();
+        if recorded.is_empty() && midi.is_empty() {
+            return;
+        }
+        match add_loop_recordings(&mut self.session, recorded, midi, short) {
+            Ok(_) => {
+                self.landed = self.session.last_step().map(|step| Landed { step, at, tried });
+                self.forget_dropped();
+            }
+            Err(e) => self.message = e.to_string(),
         }
     }
 

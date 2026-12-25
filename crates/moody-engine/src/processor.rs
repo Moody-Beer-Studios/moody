@@ -1029,7 +1029,10 @@ impl Processor {
                     Err(_) => break,
                 },
             };
-            if self.must_hold(&cmd) {
+            // A start right after a stop (a take dropped and begun again) lets its fade out be
+            // heard first: 10 ms, where a cut would click.
+            let fading = matches!(cmd, Cmd::Play) && self.stopping.is_some();
+            if fading || self.must_hold(&cmd) {
                 self.held = Some(cmd);
                 break;
             }

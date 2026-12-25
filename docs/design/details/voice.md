@@ -1,6 +1,6 @@
 # Record with your voice
 
-Builder details for the design page's `#voice`. A proposal of 2026-12-25: nothing is built. The mock is `mock/46-voice.js`.
+Builder details for the design page's `#voice`. Decided 2026-12-25; nothing is built yet. The mock is `mock/46-voice.js`.
 
 ## The commands
 
@@ -10,18 +10,16 @@ A fixed list, each an action there is or that `#retry` brings. No model and no n
 |---|---|---|---|
 | stop | stops, keeps the take, back to its start | stops playing | `transport.toggle_record`, `transport.toggle_play` |
 | pause | stops, keeps the take, the playhead stays | stops, stays | `transport.stop_and_return` or its opposite, as Space is set |
-| again, redo | drops the try, records from the same start | takes the last take back and records again | `transport.retry` (`#retry`, not built) |
+| again, redo | drops the try, records from the same start | takes the last take back and records again | `transport.retry` (`#retry`) |
 | another take | keeps the take, records from the same start | records from the last start | stop, then record there |
 | record | – | from the playhead, or the range when one is on | `transport.toggle_record` |
 | play | – | from the start of the last take, else the playhead | `transport.toggle_play` |
 | next track, previous track | – | selects and arms it, disarms the ones armed | `track.select_next` / `_previous`, `track.toggle_arm` |
 | from 9 to 17, no range | – | sets or clears the range | `range.set`, `range.clear` |
 | go back | – | the playhead to the last take's start | `cursor.set` |
-| take it back | – | undo; after a misheard *again*, the dropped try as a take | `edit.undo`, Capture's buffer |
+| take it back | after *again*: this try stops, the dropped one lands as a take | the dropped try as a take, else undo | `transport.bring_back`, `edit.undo` |
 
 - "Redo" is the musician's: do it again. It never means Redo of the undo history.
-- A dropped try must be recoverable here. `#retry` deletes its file at once and leans on Capture: by voice, keep the file
-  until the next recording is kept or the project closes.
 - *Listen*, *next one*, *keep it* and *drop it* count while a result of `#agent` waits; a command for the take wins.
 - *Moody* before a command is always allowed. A sentence after *Moody* that is no command goes to `#agent` as text; during
   a recording it is held until the recording stops.

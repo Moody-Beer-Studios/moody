@@ -4,6 +4,7 @@ use super::*;
 
 impl App {
     pub(crate) fn seek(&mut self, secs: f64) {
+        self.stale = Some(self.engine.pos());
         self.engine.seek(secs);
         self.heard = (secs, Instant::now());
         // A device's next callback may still report where it was; a stepped one cannot.

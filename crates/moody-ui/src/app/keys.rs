@@ -1,5 +1,6 @@
 //! Keys: the commands they run, renaming, Escape and zoom.
 
+use super::retry::{BRING_BACK, RETRY};
 use super::*;
 
 impl App {
@@ -10,6 +11,8 @@ impl App {
             "transport.toggle_play" => self.toggle_play(),
             "transport.toggle_record" => self.toggle_record(),
             "transport.capture" => self.capture(),
+            RETRY => self.retry(),
+            BRING_BACK => self.bring_back(),
             "transport.stop_and_return" => self.stop_and_return(),
             "transport.toggle_loop" => self.toggle_loop(),
             crate::topbar::PRE_ROLL => self.toggle_pre_roll(),

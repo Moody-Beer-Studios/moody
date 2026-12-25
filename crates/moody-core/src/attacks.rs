@@ -163,7 +163,7 @@ impl Session {
             return;
         }
         self.waiting.retain(|w| !ready.contains(w));
-        let _ = self.edit("Fit take to its attacks", |t| {
+        let _ = self.edit(crate::record::FIT_TAKE, |t| {
             let mut moved = false;
             for w in &ready {
                 moved |= fit(t, w)?;

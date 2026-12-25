@@ -1,48 +1,37 @@
 # Drop the take, record again
 
 Builder details for the design page's `#retry` (one key drops a take that went wrong and records again from the same
-place). A proposal of 2026-12-11, not built; mock states *Recording, the third try* and *Just stopped: ⌘. takes it
-back* (⌘. works in the mock).
+place). Decided 2026-12-25, along with `#voice`, whose "again" it is; built. Mock states *Recording, the third try* and
+*Just stopped: ⌘. takes it back* (⌘. works in the mock).
 
 The idea came from Nota's *Discard and retry take* (⌘.); only the idea is taken, not its code.
 
 ## The design
 
-- **`transport.retry`, ⌘.**, also in the Transport menu and the palette (*Drop the take and record again*; words:
-  retry, again, discard, redo take, start over).
-- **While recording or in pre-roll**: what this recording made on every armed track (audio and MIDI, loop passes,
-  automation written) is dropped, no undo step; the playhead goes back to where the recording started; from a
-  standstill the pre-roll plays again (2 bars) and recording comes in where it did; started while playing, it
-  goes back to where record was pressed with the pre-roll before it. The take lanes it would have made are never
-  made.
-- **With a range to punch into**: back to the pre-roll before the range.
-- **Loop recording**: drops the pass being recorded and starts that pass again from the loop's start; the passes
-  already made stay.
-- **Just after a recording stopped**, when the last undo step is that recording: ⌘. takes it back as undo does
-  (⌘Z brings it back; the redo side keeps it) and records again from the same start, pre-roll and all. After any
-  other step, ⌘. says *nothing was recorded since* and does nothing.
-- **The status line counts the tries** while recording: *Try 3 · recording Guitar Left, Guitar Right · ⌘. drops it
-  and starts again*. The count starts again when the playhead or the armed tracks change.
-- **A dropped try's file** is deleted at once (nothing refers to it: S-2 allows removing a recording no step
-  knows). **Capture** (⇧R) should still hold the input it heard, for as long as Capture holds, so a try dropped too
-  fast can come back as a take (to check: whether Capture's buffer keeps running while recording).
-- **Feel**: the jump back must not click (to check against how the engine stops today). Whether the pre-roll's restart is quick
-  enough is for Beer's hands, not the rig.
+- **`transport.retry`, ⌘.**, also in the Transport menu and the palette (*Drop the take and record again*).
+- **While recording or in pre-roll**: what this recording made on every armed track (audio and MIDI) is dropped, no undo
+  step; the playhead goes back to where it was when the recording was asked for, and recording starts again as `R` from a
+  standstill does: the pre-roll plays, a range is punched into. The take lanes it would have made are never made.
+- **Loop recording**: the passes played to the end land, as one undo step; the pass that was stopped is dropped, and it
+  starts again from the pre-roll before the loop.
+- **Just after a recording stopped**, when that recording is the last undo step: ⌘. takes it back as undo does (⌘Z
+  brings it back until the next take is kept) and records again from the same start. The steps the session makes itself once
+  a take is analysed (its attacks fitted, its level matched, the grid fitted) belong to the recording. After any other
+  step, ⌘. says *nothing was recorded since* and does nothing.
+- **The status line** says what is recorded and the key: *Recording Guitar Left · ⌘. drops it and starts again*, and from
+  the second try on *Try 3 · recording …*. A recording started with `R` is the first try again.
+- **Bring back the dropped try** (`transport.bring_back`, Transport menu and palette, no key): the last try dropped lands as
+  a take. While the next one runs that one stops and is dropped in its place, so it can come back in turn.
+- **A dropped try's file** stays until the next recording is kept, another try is dropped, or the project closes; then
+  it is deleted, as nothing refers to it. A try stopped in its pre-roll has nothing, and leaves the one before it.
+- **Feel**: the jump back fades out and in as a stop and a start do (listening case
+  `listen-transport/a-try-dropped-and-started-again`). Whether the pre-roll's restart is quick enough is for the hands,
+  not the rig.
 
 ## In the code
 
-- Recording: `crates/moody-ui/src/app/record.rs` (`toggle_record`, `stop_recording`, `finish_recording`, `capture`),
-  `crates/moody-engine/src/recorder.rs` (what is being written, `capture_held`), `crates/moody-core/src/record.rs`.
-- Keys: `crates/moody-ui/src/keymap.rs` (⌘. is free today); the command in `crates/moody-ui/src/commands.rs`.
-- The status line's message while recording: `crates/moody-ui/src` status piece (*Recording 2 tracks: …*).
+- `crates/moody-ui/src/app/retry.rs`: `retry`, `bring_back`, `Ended` (what a recording made before it is on a track),
+  `Landed`, `Dropped`, the status line's text. `app/record.rs`: `finish_recording` is `end_recording`, then `land`.
+- `crates/moody-core/src/session.rs`: `last_step`, `undos_to`, `redos_to`.
+- Tests: `crates/moody-ui/tests/it/window/retry.rs`.
 - The mock: `window-layout/mock/27-retry.js`.
-
-## To build
-
-1. The engine: drop the files being written and start again at a position, without stopping the device.
-2. `transport.retry` while recording (and in pre-roll, and in a loop, and punched), and just after one.
-3. The status line's try count.
-4. The rig asserts (with `record` on the simulated device): ⌘. while recording leaves no take lane and no undo step
-   and the playhead is back at the start; after a stop, ⌘. leaves the lanes as before the take, ⌘Z brings the take
-   back; after another step ⌘. changes nothing and says so; in a loop the earlier passes stay. A listening case
-   for the jump back (no click).

@@ -198,6 +198,7 @@ pub fn written() -> Vec<WrittenKey> {
         ("enter", "transport.stop_and_return", Value::Null),
         ("r", "transport.toggle_record", Value::Null),
         ("shift+r", "transport.capture", Value::Null),
+        ("cmd+.", crate::app::RETRY, Value::Null),
         ("l", "transport.toggle_loop", Value::Null),
         ("cmd+s", "project.save", Value::Null),
         ("cmd+shift+s", "project.save_as", Value::Null),
