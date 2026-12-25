@@ -82,6 +82,16 @@ pub(crate) fn until(rig: &mut Rig, words: &str) {
     rig.frame(vec![], NONE);
 }
 
+/// Frames until `button` is drawn: an action's line is there before the answer it is part of.
+pub(crate) fn until_button(rig: &mut Rig, button: AgentButton) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !layout(rig).buttons.iter().any(|(b, _)| *b == button) {
+        assert!(Instant::now() < deadline, "{button:?} never came: {:?}", layout(rig).buttons);
+        rig.frame(vec![], NONE);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Opens the window and says `text`.
 pub(crate) fn say(rig: &mut Rig, text: &str) {
     if rig.app.agent_layout().is_none() {
@@ -141,6 +151,7 @@ fn a_sentence_is_done_at_once_as_one_undo_step_and_its_undo_takes_it_back() {
     assert!(first.contains(&format!("- {track} (")) && first.contains("\"This\" is the item"), "{first}");
     assert!(first.ends_with("Now they say: First track 2 dB down and to the left"), "{first}");
 
+    until_button(&mut rig, AgentButton::Undo(1));
     press(&mut rig, AgentButton::Undo(1));
     assert_eq!((gain(&rig, 0), rig.app.session().undo_len()), (0.0, before));
     assert!(says(&rig, "taken back"), "{:?}", drawn(&rig));
