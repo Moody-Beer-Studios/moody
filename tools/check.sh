@@ -1,6 +1,6 @@
 #!/bin/bash
-# What runs before every commit: rustfmt, the licences, the tests, clippy, and moody-draw and
-# moody-web built for the web, with a short summary.
+# What runs before every commit: rustfmt, the licences, the tests, clippy, and moody-draw,
+# moody-web and moody-piano-web built for the web, with a short summary.
 #
 #   tools/check.sh                 the whole workspace
 #   tools/check.sh --quick <crate> one crate's tests and clippy (rustfmt still checks all)
@@ -149,12 +149,12 @@ if [ "$clippy" -ne 0 ] || [ "$count" -ne 0 ]; then
     failed=1
 fi
 
-# moody-draw is what a page on the web draws with, moody-web the page's half of Moody: they must
-# go on building there.
-echo "== web (moody-draw, moody-web)"
+# moody-draw is what a page on the web draws with, moody-web and moody-piano-web the
+# pages' half of Moody: they must go on building there.
+echo "== web (moody-draw, moody-web, moody-piano-web)"
 if rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
     step=$SECONDS
-    run "$logs/web.log" cargo check -p moody-draw -p moody-web --target wasm32-unknown-unknown --message-format=short
+    run "$logs/web.log" cargo check -p moody-draw -p moody-web -p moody-piano-web --target wasm32-unknown-unknown --message-format=short
     web=$?
     took $step
     if [ "$web" -ne 0 ]; then

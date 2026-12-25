@@ -99,6 +99,10 @@ already say) says so in the pull request in one line.
 - The site is published from the release's commit (`docs/RELEASING.md`), so master's pages may
   describe what the next release brings.
 
+`site/last-orders/` is a page of its own: a 3D grand that plays a piece and can be played, with Moody's
+Piano as its sound (`crates/moody-piano-web`, built into `site/live`). three.js (MIT) and the faces (OFL)
+are in its folder. `tools/last-orders.sh` writes its score and recording: run it when the piece changes.
+
 ## Tests
 
 `tools/check.sh` runs what runs before every commit: `cargo fmt --all --check`, `cargo deny

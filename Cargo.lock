@@ -2621,6 +2621,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moody-piano-web"
+version = "0.1.0-alpha.6"
+dependencies = [
+ "moody-dsp",
+]
+
+[[package]]
 name = "moody-plugins"
 version = "0.1.0-alpha.6"
 dependencies = [
