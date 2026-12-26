@@ -159,6 +159,9 @@ for hand in (0, 1):
             for m in hn:
                 if m['p'] == q and m.get('f') == f and m['t'] < tg < m['t']+m['d']: m['d'] = max(.08, tg-.10-m['t'])
     print('hand', hand, 'cost', round(best[0], 1), 'groups', len(groups))
+# The run up in the middle is one spread chord to a hand, though too slow for the groups above.
+for n in notes:
+    if n['h'] == 1 and 102.1 < n['t'] < 102.35: n['f'] = {70: 0, 74: 1, 77: 2, 82: 4}[n['p']]
 # ---- pedals
 ped = []                                                          # (seconds, cc, value)
 def ramp(t0, a, b, secs, cc=64):
