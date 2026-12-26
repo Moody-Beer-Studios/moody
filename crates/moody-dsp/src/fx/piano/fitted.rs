@@ -21,6 +21,23 @@ impl Partial {
     pub fn parts(&self) -> impl Iterator<Item = Glow> {
         self.glow.into_iter().chain(self.more.into_iter().flatten())
     }
+
+    /// Pitch offset in Hz of the strongest component two seconds into a held note.
+    /// The fit matched levels, so even a good fit can settle over a semitone away.
+    pub fn sustain_offset(&self) -> f64 {
+        const SECONDS: f64 = 2.;
+        let mut loudest = -SECONDS * self.fast_db_s;
+        let mut offset = 0.;
+        for part in self.parts() {
+            let level = part.db - SECONDS * part.slow_db_s;
+            if level > loudest {
+                loudest = level;
+                offset = part.apart_hz.unwrap_or(0.);
+            }
+        }
+        offset
+    }
+
     /// Fitted part by part: then the first stage is one clean fade, the wires alike.
     pub fn exact(&self) -> bool {
         self.glow.is_some_and(|g| g.apart_hz.is_some())
