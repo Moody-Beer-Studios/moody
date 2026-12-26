@@ -136,6 +136,8 @@ fn a_file_chosen_for_a_missing_line_relinks_it_and_one_of_another_length_is_refu
     std::fs::remove_file(outside.join("snare.wav")).unwrap();
     let short = tone(&elsewhere, "short.wav", 330.0, 1.5);
     let mut rig = Rig::reopen(&format!("{test}-reopened"), &document);
+    // The look on opening ends first: its line over the list goes then, and the rows move up.
+    rig.media_done();
     let ids: Vec<_> = rig.app.session().project().sources.iter().map(|s| s.id).collect();
     rig.app.run_menu("media.panel");
     rig.frame(vec![], NONE);
