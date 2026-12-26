@@ -183,6 +183,14 @@ const LINE_POWER: f64 = 3.2;
 /// The blow's speed at velocity 92, the touch the second version's numbers were measured at.
 const MEDIUM_BLOW: f64 = 2.546;
 
+/// One lingering mode heard differently by the two microphones. Its two coordinates
+/// give the level and phase of that difference without another oscillator.
+struct SidePickup {
+    mode: usize,
+    x: f64,
+    v: f64,
+}
+
 pub(crate) struct Course {
     version: Version,
     lines: Vec<Line>,
@@ -201,6 +209,7 @@ pub(crate) struct Course {
     pub down: bool,
     pub latched: bool,
     modes: Vec<Mode>,
+    side: Vec<SidePickup>,
     voices: Vec<Voice>,
     hammer: Action,
     contact_height: [f64; 3],
@@ -262,6 +271,7 @@ impl Course {
         let k = f64::from(design.midi);
         let dt = 1. / cfg.sample_rate as f64;
         let mut modes = Vec::new();
+        let mut side = Vec::new();
         let mut voices = Vec::new();
         let f = design.fundamental_hz;
         let mass = 0.5 * design.length_m * design.kg_per_m;
@@ -439,6 +449,14 @@ impl Course {
                         base: Rotation::new(hz, loss, dt),
                         glide: TAU * hz * dt / (2. * (1. + b * nn)),
                     });
+                    let out = out * (1. + 0.017 * (j as f64 - 1.));
+                    if cfg.version == Version::Third
+                        && exact
+                        && lateral
+                        && let Some([x, v]) = super::stereo::pickup(design.midi, n, axis)
+                    {
+                        side.push(SidePickup { mode: modes.len(), x: out * x, v: out * v });
+                    }
                     modes.push(Mode {
                         wire: j as u8,
                         slot: NO_SLOT,
@@ -447,7 +465,7 @@ impl Course {
                         v: 0.,
                         full: Rotation::new(hz, loss, dt),
                         // The trim shapes what is heard of the partial, not the phantoms it drives.
-                        out: out * (1. + 0.017 * (j as f64 - 1.)),
+                        out,
                         bridge: bridge * (1. + 0.017 * (j as f64 - 1.)),
                         damper,
                     });
@@ -560,6 +578,7 @@ impl Course {
             down: false,
             latched: false,
             modes,
+            side,
             hammer: Action::default(),
             contact_height: if design.wires == 1 { [0.; 3] } else { [0., 9e-6 * (k * 2.7).sin(), -13e-6 * (k * 3.43).cos()] },
             pressure: if design.damper { 1. } else { 0. },
@@ -755,6 +774,17 @@ impl Course {
         self.down = false;
         self.travel = ((0.026 - 0.00015 * f64::from(velocity)) / self.dt) as usize;
         self.close_rate = self.dt * (60. + f64::from(velocity));
+    }
+    /// Read the modes just advanced. Damping and the ceiling silence these pickups
+    /// at the same time as the corresponding parts of the note.
+    pub fn side(&self) -> f64 {
+        self.side
+            .iter()
+            .map(|p| {
+                let m = &self.modes[p.mode];
+                p.x * m.x + p.v * m.v
+            })
+            .sum()
     }
     pub fn shared(&self) -> f64 {
         self.shared

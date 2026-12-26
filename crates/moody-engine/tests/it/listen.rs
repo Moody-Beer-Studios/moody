@@ -1793,6 +1793,23 @@ fn the_piano_repeats_a_note_and_rings_a_pedalled_chord() {
 }
 
 #[test]
+fn the_pianos_held_f_sharp_moves_towards_the_right_microphone() {
+    // At this touch the recorded F♯4 shifts about 7 dB in two and a half seconds.
+    // The old pair stayed about 7 dB louder on the left throughout.
+    let out = instrument_song("piano", |_| {}, &[(0, 66, 74, 24)], 4.2);
+    hear("listen-instruments", "piano-stereo", &out, RATE);
+    let balance = |start_ms: usize| {
+        let start = start_ms * RATE as usize / 1000;
+        let window = &out.as_chunks::<2>().0[start..start + RATE as usize / 5];
+        let power = |channel: usize| window.iter().map(|pair| pair[channel].powi(2)).sum::<f32>();
+        10. * (power(0) / power(1)).log10()
+    };
+    let early = balance(400);
+    let late = balance(2800);
+    assert!((5.0..13.0).contains(&(early - late)), "F♯4 left over right: {early} then {late} dB");
+}
+
+#[test]
 fn the_pianos_quiet_run_can_be_heard_to_the_top() {
     // Listen for the last notes above the bass. Leave C7 on its own at the end to measure it.
     let mut notes = vec![(0, 33, 49, 17), (0, 45, 46, 17)];

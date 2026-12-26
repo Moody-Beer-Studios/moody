@@ -187,7 +187,7 @@ All three use the same controls. The measurements in `fitted.txt` have not chang
   A mode now takes the impulse on its own wire. A shared part takes the mean impulse over all wires, including
   zero for a missed wire, and returns the same fraction of its motion to each. The ceiling and sympathetic set
   keep whole partials. On the 17 wound pairs at velocity 92 the pedal changed level by −6.7 to +1.9 dB in
-  version 2 and −3.0 to −0.8 dB in version 3 (stereo RMS from 10 to 450 ms, defaults at 48 kHz).
+  version 2 and −2.9 to −0.8 dB in version 3 (stereo RMS from 10 to 450 ms, defaults at 48 kHz).
 - **Held pitch.** The fit matches beating and decay. It can put the strongest remaining part of the
   fundamental well away from the key's pitch. Moving that part alone caused new cancellations just after
   the strike. Instead, at construction, find the strongest part at two seconds by its fitted level and fade.
@@ -201,7 +201,7 @@ All three use the same controls. The measurements in `fitted.txt` have not chang
 **Listening and measurements.** At 48 kHz with the default settings, hold each note at velocity 92. In
 a Hann window from 0.65 to 3.65 s, add the two channels' powers and find the peak near the fundamental.
 Against the Piano's own tuning, D4, E♭4 and E4 went from −10.7, −9.0 and −7.4 cents in version 2 to
-+0.4, −0.3 and +0.5 in version 3. The bass has the most audible examples. E♭2 went from 71.39 to
++0.2, −0.2 and +0.4 in version 3. The bass has the most audible examples. E♭2 went from 71.39 to
 77.32 Hz and E2 from 76.45 to 81.95 Hz. The recorded E♭2 is at 77.27 Hz.
 
 Against the [Salamander Grand V3](https://sfzinstruments.github.io/pianos/salamander/) on intermediate
@@ -213,12 +213,34 @@ powers at the default settings, the following checks compare the voicing with th
   the error in the balance of 530–1750 Hz against 50–270 Hz fell from 3.9 to 2.7 dB (30–350 ms).
 - On the nine recorded keys from C3 to C5, also including layer 10 at velocity 87, compare the power from
   18 Hz below partial 3 to 18 Hz above partial 5 with the fundamental (±16 Hz) from 0.75 to 2.10 s.
-  Mean absolute error fell from 3.49 to 2.74 dB, or 2.63 to 1.82 dB with Room off.
-  Letting the late parts radiate at different places on the board gave more movement between microphones
-  but upset the balance between partials. That experiment stays out.
+  Mean absolute error fell from 3.49 to 2.61 dB, or 2.63 to 1.77 dB with Room off.
+
+**Movement between the microphones (2026-12-26).** Hold F♯4. On the recorded grand the octave can grow
+on one side as it fades on the other. The model's two microphones tended to hear it fade together.
+Giving each lingering part its own place on the board upset the balance between partials. Instead,
+`Course::side` reads the displacement and velocity of the modes already ringing. Each can reach the
+microphones at its own level and phase. A single 3.6 ms path brings their sum to `Pair`, after the tone
+control, added on the left and subtracted on the right. It cancels in mono. The hammer, damper and
+repeated blows all act on the same strings as before.
+
+`stereo.rs` holds the gains for the first eight partials from G♯2 to F5, tapered at either end. At velocity
+92, fit each partial to the change in left over right level on the nearest recorded key, layers 8 and 12.
+Give less weight to its average position. Penalise changes in total power, with Room at 84 and 0, at 32,
+44.1, 48 and 96 kHz. Reduce individual gains where the level moved too far on longer holds. Across the
+34 keys at 48 kHz, velocity 92, Room at 84 and 0, the change in stereo RMS from this pickup was at most
+1.30 dB in 100 ms windows within 20 dB of each note's peak over eleven seconds.
+
+Check at velocities 74 and 87 (layers 6 and 10), left out of the stereo fit. At the defaults, on the
+nine recorded keys from C3 to C5, measure each partial with a 200 ms Hann window every 50 ms, centres
+0.35 to 3.35 s. Keep those within 25 dB of the strongest in both the recording and the model before
+this change. Add 0.1% of the partial's mean power to each side before taking their ratio in dB. Across
+101 partials and touches, the median standard deviation over time rose from 0.88 to 2.32 dB (recording
+3.88 dB). The median correlation with the recorded movement rose from 0.18 to 0.70. Absolute position
+can still differ. On F♯4 at velocity 74 the model starts further left than the recording.
 
 For the comparison run `cargo test -p moody-engine --test it listen::the_piano`. In `target/tmp/listen/listen-instruments`
 compare `piano-quiet-version-2.wav` with `piano-quiet.wav`. The top note is played once more on its own at the end.
+In `piano-stereo.wav` listen for the held F♯4 moving from the left towards the centre.
 
 ## Rows
 

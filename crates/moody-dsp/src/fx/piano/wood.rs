@@ -2,16 +2,20 @@
 //! edge radiation is allowed to cancel in mono. The direct path stays intact.
 use super::model::Config;
 
-struct Scatter {
+pub(super) struct Scatter {
     buf: Box<[f64]>,
     cursor: usize,
     reflect: f64,
 }
 impl Scatter {
-    fn new(ms: f64, fs: f64, reflect: f64) -> Self {
+    pub(super) fn new(ms: f64, fs: f64, reflect: f64) -> Self {
         Self { buf: vec![0.; (ms * 0.001 * fs).round() as usize].into_boxed_slice(), cursor: 0, reflect }
     }
-    fn step(&mut self, x: f64) -> f64 {
+    pub(super) fn clear(&mut self) {
+        self.buf.fill(0.);
+        self.cursor = 0;
+    }
+    pub(super) fn step(&mut self, x: f64) -> f64 {
         let delayed = self.buf[self.cursor];
         let y = delayed - self.reflect * x;
         self.buf[self.cursor] = x + self.reflect * y;
@@ -54,8 +58,7 @@ impl Wood {
     pub fn clear(&mut self) {
         self.low = 0.;
         for path in &mut self.paths {
-            path.buf.fill(0.);
-            path.cursor = 0;
+            path.clear();
         }
     }
 }

@@ -13,8 +13,9 @@
 //! The second version (`fitted.rs`) takes every partial of every key from the Salamander's notes:
 //! how loud it starts, its fast first stage and the afterglow that outlasts it, the lines between
 //! the partials in the bass, the body's thump at each blow, and how steeply the key answers the
-//! touch. The third shares the hammer's impulse across the fitted parts of a unison. All three
-//! share one model. The engine's `versions` test holds the older ones to how they sounded.
+//! touch. The third shares the hammer's impulse across the fitted parts of a unison
+//! and lets its lingering parts reach each microphone differently. All three share one model.
+//! The engine's `versions` test holds the older ones to how they sounded.
 
 mod acoustics;
 mod action;
@@ -22,6 +23,7 @@ mod fitted;
 mod model;
 mod regulation;
 mod scale;
+mod stereo;
 mod strings;
 mod trim;
 mod voicing;

@@ -467,7 +467,7 @@ fn the_pianos_second_version_thumps_at_a_blow_and_action_noise_scales_it() {
 #[test]
 fn the_fitted_pianos_play_the_same_after_a_reset() {
     // The thump is noise, but the same noise each time: a render and a seek give the same sound.
-    let notes = [(0.0, [0x90, 40, 100]), (0.1, [0x90, 90, 45])];
+    let notes = [(0.0, [0x90, 40, 100]), (0.05, [0x90, 66, 74]), (0.1, [0x90, 90, 45])];
     for mut fx in [second_piano(&[]), piano(&[])] {
         let a = play_midi(&mut fx, &notes, 0.3);
         fx.reset();

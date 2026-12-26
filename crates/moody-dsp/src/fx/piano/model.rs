@@ -250,6 +250,7 @@ impl Piano {
     pub fn render(&mut self, frames: &mut [[f32; 2]]) {
         for frame in frames {
             let mut input = [0.; 2];
+            let mut side = 0.;
             let mut reaction = [0.; 2];
             let mut next = 0.;
             for (c, heard) in self.keys.iter_mut().zip(self.heard.iter_mut()) {
@@ -268,13 +269,14 @@ impl Piano {
                 reaction[0] += c.reaction * (1. - c.pan);
                 reaction[1] += c.reaction * c.pan;
                 next += c.shared();
+                side += c.side();
                 input[0] += b * (1. - c.pan);
                 input[1] += b * c.pan;
             }
             self.shared = self.config.coupling * self.bridge.step(next);
             input[0] += self.bridge.radiation[0];
             input[1] += self.bridge.radiation[1];
-            *frame = self.space.step(input, reaction).map(|x| (x * 0.32) as f32);
+            *frame = self.space.step(input, reaction, side).map(|x| (x * 0.32) as f32);
         }
     }
 }

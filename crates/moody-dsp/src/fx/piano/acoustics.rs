@@ -1,4 +1,5 @@
 use super::model::{Config, Room};
+use super::wood::Scatter;
 use std::f64::consts::{PI, TAU};
 
 /// A peak-normalised resonant band of the spruce plate.
@@ -374,19 +375,34 @@ impl Section {
 /// the sides have little in common; the model's own pair had them half alike everywhere, and opposed round 3 kHz.
 struct Pair {
     side: [Section; 4],
+    pickup: Option<Scatter>,
 }
 impl Pair {
     /// (kind, Hz, dB, width) of what the difference of the sides goes through.
     const SIDE: [(i8, f64, f64, f64); 4] = [(-1, 130., -9., 0.9), (0, 520., 3.5, 0.7), (0, 2200., -2., 1.), (1, 4500., 6., 0.8)];
-    fn new(fs: f64) -> Self {
-        Self { side: Self::SIDE.map(|(kind, hz, db, q)| Section::new(fs, kind, hz, db, q)) }
+    fn new(cfg: &Config) -> Self {
+        let fs = cfg.sample_rate as f64;
+        Self {
+            side: Self::SIDE.map(|(kind, hz, db, q)| Section::new(fs, kind, hz, db, q)),
+            // Roughly the travel time to the microphones. No reflection.
+            pickup: (cfg.version == super::Version::Third).then(|| Scatter::new(3.6, fs, 0.)),
+        }
     }
-    fn step(&mut self, out: &mut [f64; 2]) {
+    fn step(&mut self, out: &mut [f64; 2], pickup: f64) {
         let mid = 0.5 * (out[0] + out[1]);
         let side = self.side.iter_mut().fold(0.5 * (out[0] - out[1]), |x, section| section.run(x));
+        // The extra pickup was measured at the microphones, after the tone control.
+        // Equal and opposite contributions leave the mono sound alone.
+        let side = match &mut self.pickup {
+            Some(path) => side + path.step(pickup),
+            None => side,
+        };
         *out = [mid + side, mid - side];
     }
     fn clear(&mut self) {
+        if let Some(path) = &mut self.pickup {
+            path.clear();
+        }
         for section in &mut self.side {
             section.z = [0.; 2];
         }
@@ -412,7 +428,7 @@ impl Acoustics {
     pub fn new(cfg: &Config) -> Self {
         let fs = cfg.sample_rate as f64;
         Self {
-            pair: (cfg.version != super::Version::First).then(|| Pair::new(fs)),
+            pair: (cfg.version != super::Version::First).then(|| Pair::new(cfg)),
             thump: (cfg.version != super::Version::First).then(|| Thump::new(fs)),
             board: Board::new(cfg),
             wood: super::wood::Wood::new(cfg),
@@ -496,7 +512,7 @@ impl Acoustics {
         self.action[0] += strength * (1. - pan);
         self.action[1] += strength * pan;
     }
-    pub fn step(&mut self, mut src: [f64; 2], reaction: [f64; 2]) -> [f64; 2] {
+    pub fn step(&mut self, mut src: [f64; 2], reaction: [f64; 2], pickup: f64) -> [f64; 2] {
         self.rng ^= self.rng << 13;
         self.rng ^= self.rng >> 17;
         self.rng ^= self.rng << 5;
@@ -519,7 +535,7 @@ impl Acoustics {
         let mut out = self.wood.radiate(out);
         self.field.step(board, &mut out);
         if let Some(pair) = &mut self.pair {
-            pair.step(&mut out);
+            pair.step(&mut out, pickup);
         }
         // Heard as recorded, beside the room: it was measured with the room's answer in it.
         if let Some(t) = &mut self.thump {
@@ -532,6 +548,28 @@ impl Acoustics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_extra_pickup_changes_only_the_difference_and_clears_on_reset() {
+        for rate in [32000, 44100, 48000, 96000, 192000] {
+            let cfg = Config { sample_rate: rate, ..Config::for_version(super::super::Version::Third) };
+            let mut pair = Pair::new(&cfg);
+            let mut heard = false;
+            for _ in 0..rate / 100 {
+                let mut out = [0.125; 2];
+                pair.step(&mut out, 0.25);
+                assert_eq!(out[0] + out[1], 0.25);
+                heard |= out[0] > out[1];
+            }
+            assert!(heard, "missing pickup at {rate} Hz");
+            pair.clear();
+            for _ in 0..rate / 100 {
+                let mut out = [0.; 2];
+                pair.step(&mut out, 0.);
+                assert_eq!(out, [0.; 2]);
+            }
+        }
+    }
 
     #[test]
     fn the_bridge_rings_on_after_its_drive_stops_and_a_clear_silences_it() {
