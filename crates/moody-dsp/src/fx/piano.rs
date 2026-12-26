@@ -13,9 +13,9 @@
 //! The second version (`fitted.rs`) takes every partial of every key from the Salamander's notes:
 //! how loud it starts, its fast first stage and the afterglow that outlasts it, the lines between
 //! the partials in the bass, the body's thump at each blow, and how steeply the key answers the
-//! touch. The first version is the same model without them (`Config::fitted`): both are one code,
-//! not two copies as `versions.rs` asks, because they differ in a few places of 2 600 lines; the
-//! engine's `versions` test holds the first to how it sounded.
+//! touch. The third shares the hammer's impulse across the fitted parts of a unison
+//! and lets its lingering parts reach each microphone differently. All three share one model.
+//! The engine's `versions` test holds the older ones to how they sounded.
 
 mod acoustics;
 mod action;
@@ -23,6 +23,7 @@ mod fitted;
 mod model;
 mod regulation;
 mod scale;
+mod stereo;
 mod strings;
 mod trim;
 mod voicing;
@@ -80,9 +81,15 @@ const SLEEP_SECS: f64 = 1.0;
 /// big chord peaks near −3 dBFS and a single mezzo-forte note near −24, as other instruments.
 const TRIM_DB: f64 = -8.0;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Version {
+    First,
+    Second,
+    Third,
+}
+
 pub struct Piano {
-    /// The first version, as it sounded in 0.1.0-alpha.3.
-    first: bool,
+    version: Version,
     values: [f64; PARAMS.len()],
     model: Option<Box<Model>>,
     events: Vec<MidiEvent>,
@@ -99,7 +106,7 @@ impl Default for Piano {
             values[d.id as usize] = d.default;
         }
         Self {
-            first: false,
+            version: Version::Third,
             values,
             model: None,
             events: Vec::with_capacity(crate::midi::MOST_EVENTS),
@@ -114,7 +121,12 @@ impl Default for Piano {
 impl Piano {
     /// Version 1.
     pub fn first() -> Self {
-        Self { first: true, ..Self::default() }
+        Self { version: Version::First, ..Self::default() }
+    }
+
+    /// Version 2, as it sounded in 0.1.0-alpha.6.
+    pub fn second() -> Self {
+        Self { version: Version::Second, ..Self::default() }
     }
     fn apply(&mut self, id: u32) {
         let v = self.values[id as usize];
@@ -181,7 +193,7 @@ impl Piano {
 impl Fx for Piano {
     fn prepare(&mut self, rate: f64, _max_block: usize) {
         // The model holds 32–192 kHz; outside that it plays off pitch rather than not at all.
-        let base = if self.first { Config::default() } else { Config::fitted() };
+        let base = Config::for_version(self.version);
         let cfg = Config { sample_rate: (rate.round() as u32).clamp(32_000, 192_000), ..base };
         self.model = Model::new(cfg).ok().map(Box::new);
         self.sleep_after = (SLEEP_SECS * rate) as usize;

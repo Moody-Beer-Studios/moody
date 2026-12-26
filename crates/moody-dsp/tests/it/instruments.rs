@@ -238,7 +238,10 @@ fn every_sound_of_every_kit_is_heard_and_dies_away() {
 // ---- Piano ---------------------------------------------------------------------------
 
 fn piano(values: &[(u32, f64)]) -> piano::Piano {
-    let mut fx = piano::Piano::default();
+    prepared_piano(piano::Piano::default(), values)
+}
+
+fn prepared_piano(mut fx: piano::Piano, values: &[(u32, f64)]) -> piano::Piano {
     fx.prepare(RATE, BLOCK);
     for &(id, v) in values {
         fx.set_param(id, v);
@@ -415,12 +418,11 @@ fn the_pianos_readout_lights_a_struck_key_and_shows_its_damper_and_the_pedals() 
 
 /// The Piano as it was in its first version, with rows set.
 fn first_piano(values: &[(u32, f64)]) -> piano::Piano {
-    let mut fx = piano::Piano::first();
-    fx.prepare(RATE, BLOCK);
-    for &(id, v) in values {
-        fx.set_param(id, v);
-    }
-    fx
+    prepared_piano(piano::Piano::first(), values)
+}
+
+fn second_piano(values: &[(u32, f64)]) -> piano::Piano {
+    prepared_piano(piano::Piano::second(), values)
 }
 
 #[test]
@@ -436,9 +438,9 @@ fn the_pianos_second_version_answers_the_touch_more_steeply_in_the_treble() {
         level(110) - level(64)
     };
     let rows = [(piano::ROOM, 0.0), (piano::VARIATION, 0.0), (piano::NOISE, 0.0)];
-    let (first, second) = (gain(&mut first_piano(&rows), 96), gain(&mut piano(&rows), 96));
+    let (first, second) = (gain(&mut first_piano(&rows), 96), gain(&mut second_piano(&rows), 96));
     assert!(second > first + 3.0, "C7: {first} dB, then {second} dB");
-    let (first, second) = (gain(&mut first_piano(&rows), 36), gain(&mut piano(&rows), 36));
+    let (first, second) = (gain(&mut first_piano(&rows), 36), gain(&mut second_piano(&rows), 36));
     assert!((second - first).abs() < 2.5, "C2 is as it was: {first} dB, then {second} dB");
 }
 
@@ -456,19 +458,95 @@ fn the_pianos_second_version_thumps_at_a_blow_and_action_noise_scales_it() {
         20.0 * rms(&y).log10()
     };
     let rows = [(piano::ROOM, 0.0), (piano::VARIATION, 0.0)];
-    let (first, second) = (low(&mut first_piano(&rows)), low(&mut piano(&rows)));
+    let (first, second) = (low(&mut first_piano(&rows)), low(&mut second_piano(&rows)));
     assert!(second > first + 6.0, "{first} dB, then {second} dB");
-    let silent = low(&mut piano(&[(piano::ROOM, 0.0), (piano::VARIATION, 0.0), (piano::NOISE, 0.0)]));
+    let silent = low(&mut second_piano(&[(piano::ROOM, 0.0), (piano::VARIATION, 0.0), (piano::NOISE, 0.0)]));
     assert!(silent < second - 6.0, "without action noise {silent} dB, with {second} dB");
 }
 
 #[test]
-fn the_pianos_second_version_plays_the_same_after_a_reset() {
+fn the_fitted_pianos_play_the_same_after_a_reset() {
     // The thump is noise, but the same noise each time: a render and a seek give the same sound.
-    let mut fx = piano(&[]);
-    let notes = [(0.0, [0x90, 40, 100]), (0.1, [0x90, 90, 80])];
-    let (a, _) = play_midi(&mut fx, &notes, 0.3);
+    let notes = [(0.0, [0x90, 40, 100]), (0.05, [0x90, 66, 74]), (0.1, [0x90, 90, 45])];
+    for mut fx in [second_piano(&[]), piano(&[])] {
+        let a = play_midi(&mut fx, &notes, 0.3);
+        fx.reset();
+        assert!(a == play_midi(&mut fx, &notes, 0.3));
+    }
+}
+
+/// Band power after the attack. Add the microphones' powers so that a note out of phase
+/// between the two does not read as missing. Count the beats around a partial too.
+fn piano_bands<const N: usize>(fx: &mut dyn Fx, key: u8, velocity: u8, start: usize) -> impl Fn(f64, f64) -> f64 + use<N> {
+    use moody_dsp::{complex::Complex, spectrum::Fft};
+    let fft = Fft::new(N);
     fx.reset();
-    let (b, _) = play_midi(&mut fx, &notes, 0.3);
-    assert!(a == b);
+    let (l, r) = play_midi(fx, &[(0., [0x90, key, velocity])], (start + N + 1) as f64 / RATE);
+    let mut power = vec![0.; N / 2];
+    for side in [l, r] {
+        let mut buf = vec![Complex::default(); N];
+        for (i, z) in buf.iter_mut().enumerate() {
+            z.re = f64::from(side[start + i]) * (0.5 - 0.5 * (TAU * i as f64 / N as f64).cos());
+        }
+        fft.run(&mut buf);
+        for (p, z) in power.iter_mut().zip(buf) {
+            *p += z.norm_sqr();
+        }
+    }
+    let bin = |hz: f64| (hz * N as f64 / RATE).round() as usize;
+    move |lo, hi| power[bin(lo)..bin(hi)].iter().sum()
+}
+
+#[test]
+fn the_piano_holds_its_pitch_after_the_first_stage_fades() {
+    // At 750 ms the fitted afterglow has taken over. E2 used to settle 5.5 Hz
+    // flat and the three keys from D4 to E4 about 1.5 Hz flat.
+    let mut fx = piano(&[]);
+    for key in [40, 62, 63, 64] {
+        let band = piano_bands::<65536>(&mut fx, key, 92, 36000);
+        let hz = piano::key_hz(key).unwrap();
+        let share = band(hz - 0.8, hz + 0.8) / band(hz - 10., hz + 10.);
+        assert!(share > 0.65, "key {key} has only {share} of its fundamental near {hz} Hz");
+    }
+}
+
+#[test]
+fn a_quiet_middle_c_keeps_its_overtones_as_it_fades() {
+    // Third to fifth partials against the fundamental on the recorded C4, about −1 dB.
+    let band = piano_bands::<65536>(&mut piano(&[(piano::ROOM, 0.)]), 60, 68, 36000);
+    let db = 10. * (band(760., 1350.) / band(245., 280.)).log10();
+    assert!((-3.0..1.0).contains(&db), "middle C: {db} dB");
+}
+
+#[test]
+fn the_third_piano_keeps_the_pitch_of_a_quiet_high_note_above_the_knock() {
+    let band = piano_bands::<8192>(&mut piano(&[]), 96, 45, 1920);
+    let hz = piano::key_hz(96).unwrap();
+    let share = band(hz - 40., hz + 40.) / band(0., RATE / 2.);
+    assert!(share > 0.5, "C7 has {share} of the power");
+}
+
+#[test]
+fn the_bass_loses_its_buzz_at_a_light_touch_and_keeps_it_at_a_firm_one() {
+    let mut fx = piano(&[]);
+    let mut edge = |vel| {
+        let band = piano_bands::<8192>(&mut fx, 33, vel, 1920);
+        10. * (band(530., 1750.) / band(50., 270.)).log10()
+    };
+    let (soft, firm) = (edge(45), edge(92));
+    assert!(soft < -16. && firm > -10., "A1: {soft} then {firm} dB");
+}
+
+#[test]
+fn the_soft_pedal_softens_each_of_the_wound_pairs() {
+    let mut fx = piano(&[]);
+    let mut level = |key, pedal| {
+        fx.reset();
+        let (l, r) = play_midi(&mut fx, &[(0., [0xb0, 67, pedal]), (0., [0x90, key, 92])], 0.45);
+        rms(&l[480..]).hypot(rms(&r[480..]))
+    };
+    for key in 31..=47 {
+        let db = 20. * (level(key, 127) / level(key, 0)).log10();
+        assert!((-4.0..0.0).contains(&db), "key {key}: {db} dB");
+    }
 }
