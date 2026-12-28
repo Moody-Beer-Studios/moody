@@ -11,8 +11,6 @@ use crate::loudness::{KWeight, lufs};
 
 /// A stretch, seconds.
 const STRETCH: f64 = 0.1;
-/// How many stretches the readings go by: the last 5 s that counted.
-const KEPT: usize = 50;
 /// How many must have counted before there is a reading: 1.5 s.
 const LEAST: usize = 15;
 /// Quieter than this is silence, LUFS.
@@ -25,8 +23,9 @@ const FALL: f64 = 0.2;
 const GATE: f64 = 10.0;
 
 /// The K-weighted mean squares of the stretches of `N` signals that ran side by side. The
-/// first decides which stretches count.
-pub struct Matching<const N: usize> {
+/// first decides which stretches count, and the readings go by the last `KEPT` that did: 5 s
+/// unless said otherwise.
+pub struct Matching<const N: usize, const KEPT: usize = 50> {
     fresh: KWeight,
     filters: [[KWeight; 2]; N],
     len: usize,
@@ -38,7 +37,7 @@ pub struct Matching<const N: usize> {
     loudest: f64,
 }
 
-impl<const N: usize> Matching<N> {
+impl<const N: usize, const KEPT: usize> Matching<N, KEPT> {
     pub fn new(rate: f64) -> Self {
         let fresh = KWeight::new(rate);
         Self {

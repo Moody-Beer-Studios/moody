@@ -19,10 +19,19 @@ Builder details for the design page's `#reference` (proposed 2026-12-28, for iss
 
 ## In the code
 
-- What it can stand on: `Listen` and `listen_fx` (`moody-engine/src/processor.rs`), `moody_dsp::matching` for the mix's
-  loudness, `moody_dsp::loudness::gated` and the true peak for the passage's.
+- The engine's part: `moody-engine/src/reference.rs`. `Reference::new(audio, from, to, rate)` reads the passage into memory at
+  the engine's rate (8 bytes a frame: a whole song of 4 minutes at 48 kHz is 92 MB) and measures it; it takes a while, so it
+  runs off the window's thread. At least half a second; 5 ms of fade at its ends, where it repeats.
+- `Engine::set_reference`, `hear_reference`, `run_reference` (Space while it is heard) and `reference` (what the window shows:
+  where it is, the mix's loudness, the gain, `held_back`). `play` goes back to the mix first, and so does a recording, which
+  plays. Fades of 10 ms.
+- The mix's loudness is that of the last 20 s that it played (`moody_dsp::matching`), from 1.5 s on. Before that the
+  reference is heard as it is.
+- A reference is made for one rate: after `Event::Opened` with another, make it again. It is not heard until then.
+- Only the master's outputs change places with it: a track with a device output of its own rings out there as at any stop.
+- Tests: `moody-engine/tests/it/reference.rs`; to listen, `target/tmp/listen/listen-reference/`.
 
 ## To build
 
-- All of it. The rig should assert: the playhead is where it was after coming back; the display and the bar say which one
-  plays; a render made meanwhile is the song's.
+- The window: *Ref* and `⇧B`, the Reference window, the tinted display, the bar, the project's list. The rig should assert: the
+  playhead is where it was after coming back; the display and the bar say which one plays; a render made meanwhile is the song's.

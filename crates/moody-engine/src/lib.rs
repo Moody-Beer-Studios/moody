@@ -31,6 +31,7 @@ mod processor;
 mod rack;
 mod reader;
 mod recorder;
+mod reference;
 pub mod render;
 pub mod sim;
 mod tune;
@@ -57,6 +58,7 @@ pub use pool::{Pool, Threads};
 pub use processor::{Cmd, Control, Listen, MAX_BLOCK, METERED, Processor, Route, Scratch, Shared, TEST_SECS, render};
 pub use rack::{FxFactory, Layout, Lend, Rack, board_param_id, builtins, make_board, make_builtin, make_builtin_slot, pad_specs};
 pub use recorder::{Feed, LIVE_BINS_PER_SECOND, LiveTake, Recorder, Sync, Take, TakeSpec};
+pub use reference::{Reference, Referred};
 pub use sim::{Drive, SimSpec};
 pub use workgroup::Workgroup;
 

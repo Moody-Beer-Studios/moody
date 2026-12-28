@@ -20,6 +20,7 @@ use crate::pool::{Pool, Threads};
 use crate::processor::{Cmd, Control, Listen, Processor, Scratch};
 use crate::rack::{FxFactory, Lend, Rack};
 use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
+use crate::reference::{Reference, Referred, Referring};
 use crate::sim::{self, Drive, SimDevice, SimSpec};
 use moody_dsp::fx::Fx;
 use moody_dsp::resample::Quality;
@@ -152,6 +153,8 @@ pub struct Engine {
     input_fallback: Option<String>,
     /// The monitor section (X-8).
     listen: Listen,
+    /// What the mix is held against, and whether it is heard (`reference.rs`).
+    referring: Referring,
     last_poll: Instant,
     /// `Event::Broken` has been said.
     told_broken: bool,
@@ -288,6 +291,7 @@ impl Engine {
             fallback: None,
             input_fallback: None,
             listen: Listen::default(),
+            referring: Referring::default(),
             last_poll: Instant::now(),
             told_broken: false,
             retry_at: None,
@@ -1079,6 +1083,12 @@ impl Engine {
         if self.rack.comparing.let_go(!self.playing()) {
             self.recompile();
         }
+        self.referring.resumed &= !self.playing();
+        // The device is gone or runs at another rate: the song waits, as after a lost device.
+        if self.referring.heard && !self.reference_fits() {
+            self.referring.resume = false;
+            self.hear_reference(false);
+        }
         self.midi.pump();
         if self.midi.wanted() && self.midi_polled.elapsed() >= Duration::from_secs(1) {
             self.midi_polled = Instant::now();
@@ -1267,8 +1277,80 @@ impl Engine {
         self.open()
     }
 
-    /// Starts the transport, once what plays first is in memory (or after a moment).
+    /// The passage to hold the mix against, or none. One that takes the place of another
+    /// while it is heard is heard from its start; without one, the mix is heard again.
+    pub fn set_reference(&mut self, reference: Option<Arc<Reference>>) {
+        if reference.is_none() {
+            self.hear_reference(false);
+        }
+        let gain = reference.as_ref().map_or(1.0, |r| r.gain(self.control.shared.reference.mix()));
+        self.control.send(Cmd::Reference(reference.clone().map(|r| (r, gain))));
+        self.referring.reference = reference;
+        self.refer();
+    }
+
+    /// Hears the reference in the mix's place, as loud as the mix was when it last played,
+    /// or the mix again. The song stands still meanwhile and goes on from there if it
+    /// played. Whether the reference is heard: not without one made for the device's rate.
+    pub fn hear_reference(&mut self, on: bool) -> bool {
+        let on = on && self.reference_fits();
+        if on == self.referring.heard {
+            return on;
+        }
+        (self.referring.heard, self.referring.running) = (on, on);
+        self.refer();
+        if on {
+            // A start just asked for may not have been told of yet.
+            self.referring.resume = self.playing() || self.referring.resumed;
+            if self.referring.resume {
+                // To the place it was heard at, wherever the renderer lets it stop.
+                let (at, leg) = (self.pos(), self.leg());
+                self.stop();
+                self.control.send(leg.map_or(Cmd::Seek(at), |leg| Cmd::SeekLeg(at, leg)));
+            }
+        } else if std::mem::take(&mut self.referring.resume) {
+            self.play();
+            self.referring.resumed = true;
+        }
+        on
+    }
+
+    /// Stops the reference where it is, or goes on from there, while it is heard.
+    pub fn run_reference(&mut self, on: bool) {
+        self.referring.running = on && self.referring.heard;
+        self.refer();
+    }
+
+    /// The reference there is, and what is heard of it.
+    pub fn reference(&self) -> Option<Referred> {
+        let reference = self.referring.reference.as_ref()?;
+        let said = &self.control.shared.reference;
+        let mix = said.mix();
+        Some(Referred {
+            heard: self.referring.heard,
+            running: self.referring.running,
+            secs: said.secs(),
+            mix,
+            gain_db: mix.map(|mix| reference.gain_db(mix)),
+            held_back: mix.is_some_and(|mix| reference.held_back(mix)),
+        })
+    }
+
+    fn reference_fits(&self) -> bool {
+        self.referring.reference.as_ref().is_some_and(|r| Some(r.rate()) == self.rate())
+    }
+
+    fn refer(&mut self) {
+        let Referring { heard, running, .. } = self.referring;
+        let gain = self.referring.reference.as_ref().map_or(1.0, |r| r.gain(self.control.shared.reference.mix()));
+        self.control.send(Cmd::Refer { heard, running, gain });
+    }
+
+    /// Starts the transport, once what plays first is in memory (or after a moment). The
+    /// mix is heard again, if the reference was.
     pub fn play(&mut self) {
+        self.referring.resume = false;
+        self.hear_reference(false);
         self.reader.read(None, true);
         // A start makes the session the renderer renders until the next: the tracks it
         // may render now, which the device's processor hands over before it starts.
@@ -1285,6 +1367,7 @@ impl Engine {
     }
 
     pub fn stop(&mut self) {
+        self.referring.resumed = false;
         self.control.send(Cmd::Stop);
     }
 

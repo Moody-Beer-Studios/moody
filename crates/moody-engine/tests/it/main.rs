@@ -35,6 +35,7 @@ mod quantize;
 mod rates;
 mod recorder;
 mod recording_over;
+mod reference;
 mod render;
 mod reverse;
 mod ripple;
