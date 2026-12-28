@@ -476,10 +476,10 @@ impl Scope<'_> {
     }
 
     /// The ranges there are: the song, the selection, then each section (markers are no
-    /// stretch), then each arrangement.
+    /// stretch, and a variation is rendered in the arrangement that plays it), then each arrangement.
     pub fn ranges(&self) -> Vec<Range> {
         let sections = &self.project.props.sections[..];
-        let sections = sections.iter().filter(|s| !s.is_marker()).map(|s| Range::Section(s.id));
+        let sections = sections.iter().filter(|s| !s.is_marker() && s.varies.is_none()).map(|s| Range::Section(s.id));
         let arrangements = self.project.props.arrangements.iter().map(|a| Range::Arrangement(a.id));
         [Range::Song, Range::Selection].into_iter().chain(sections).chain(arrangements).collect()
     }
@@ -523,7 +523,7 @@ impl Scope<'_> {
                 let from = route.first().ok_or("the arrangement has no sections")?.0;
                 (from, from + route.iter().map(|(a, b)| b - a).sum::<f64>())
             }
-            Range::Song => (0.0, self.project.end()),
+            Range::Song => (0.0, self.project.song_end()),
             Range::Selection => self.selection.ok_or("there is no time selection")?,
             Range::Section(id) => {
                 let section = self.project.props.sections.iter().find(|s| s.id == id).ok_or("the section is gone")?;

@@ -228,7 +228,7 @@ fn own_ids(t: &Txn, clip: &mut RangeClip) {
 /// Links the items of `clip` with those they were copied from, and says what to put in: the
 /// same clip under ids of its own. Where the original is gone (its time was cut), or was
 /// changed since without being linked, what is put in is what `clip` is a copy of from then on.
-fn link_clip(t: &mut Txn, clip: &mut RangeClip) -> Result<RangeClip, Error> {
+pub(crate) fn link_clip(t: &mut Txn, clip: &mut RangeClip) -> Result<RangeClip, Error> {
     fn items(clip: &mut RangeClip) -> impl Iterator<Item = &mut Item> {
         clip.tracks.iter_mut().flat_map(|p| &mut p.lanes).flat_map(|l| &mut l.items)
     }
@@ -328,7 +328,7 @@ fn map_time(t: f64, at: f64, cut: f64, len: f64) -> f64 {
 }
 
 /// The playhead and the range after the time from `a` to `b` went: the range with it.
-fn after_removal(t: &mut Txn, a: f64, b: f64) {
+pub(crate) fn after_removal(t: &mut Txn, a: f64, b: f64) {
     t.view.cursor = map_time(t.view.cursor, a, b - a, 0.0);
     t.view.range = None;
 }
@@ -362,6 +362,16 @@ fn move_section(t: &mut Txn, section: &Section, to: f64, copy: bool, hold: &[Sec
     result?;
     if !carrying {
         t.time.moves.push(crate::session::TimeMove::Carry { start, len, to });
+    }
+    // A variation stays one as long as it lies after the song.
+    if section.varies.is_some() {
+        let mut props = t.project().props.clone();
+        let song = props.sections.iter().filter(|s| s.varies.is_none() && s.id != section.id && !s.is_marker());
+        let song = song.map(Section::end).fold(0.0, f64::max);
+        if let Some(moved) = props.sections.iter_mut().find(|s| s.id == section.id && s.start >= song - NEAR) {
+            moved.varies = section.varies;
+            t.apply(Op::SetProject { props })?;
+        }
     }
     // A playhead in the section goes with it; elsewhere it keeps to what it was over.
     t.view.cursor = match cursor >= start - NEAR && cursor < end {
@@ -777,7 +787,7 @@ fn splice_sections(
         } else if start < at - NEAR && stop > end + NEAR {
             if brings_regions {
                 out.push(Section { len: at - start, ..s.clone() });
-                out.push(Section { id: SectionId::new(), start: at + len, len: stop - end, ..s.clone() });
+                out.push(Section { id: SectionId::new(), start: at + len, len: stop - end, varies: None, ..s.clone() });
             } else {
                 out.push(Section { len: s.len + by, ..s.clone() });
             }
@@ -791,7 +801,8 @@ fn splice_sections(
     if let Some(clip) = clip {
         for s in &clip.sections {
             let id = if out.iter().any(|o| o.id == s.id) { SectionId::new() } else { s.id };
-            out.push(Section { id, start: s.start + at, ..s.clone() });
+            // Put in somewhere, a variation is a section like any other.
+            out.push(Section { id, start: s.start + at, varies: None, ..s.clone() });
         }
     }
     out.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));

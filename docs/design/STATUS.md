@@ -35,13 +35,13 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Special delays](details/delays.md) | `#delays` | Built | 83–89 |  |
 | [Special reverbs](details/reverbs.md) | `#reverbs` | Built |  | A click on the Convolution's picture to choose its file (a drop works). |
 | [Arrangements](details/arrangements.md) | `#arrangements` | Built | 73, 75, 76 |  |
-| [Let the last chorus be different](details/variations.md) | `#variations` | Decided, not built | 434 (design) | Everything (issue #423). |
+| [Let the last chorus be different](details/variations.md) | `#variations` | Built | 434 (design), this PR | Built as drawn (2026-12-28), with the differences in the details. |
 | [Automation rows](details/automation.md) | `#automation` | Built |  |  |
 | [Editing automation points](details/autoedit.md) | `#autoedit` | Built | 297, (this PR) |  |
 | [Folders, groups and presets](details/groups.md) | `#groups` | Built |  |  |
 | [Items and their zones](details/items.md) | `#items` | Built | 68 | Stretching as a voice, as held chords and automatically is built too (2026-12-22). |
 | [Choose a fade's shape](details/fades.md) | `#fades` | Built | 376 (design), 378, 381 (design), 382 | Built as drawn (2026-12-23): the list on a fade's right click and in the item's and take's menus, seen on the item before it is chosen, the label on the handle, a crossfade's shapes. The dot on the curve that bends a fade or a crossfade, in the lanes and in the Editor's Waveform view, with the bend and `Straighten` in the list (382). A new fade is Linear (382). Nothing left to build. |
-| [Copies that stay the same](details/linked.md) | `#linked` | Built | 434 (design), this PR | Built as drawn (2026-12-28), with the differences in the details. |
+| [Copies that stay the same](details/linked.md) | `#linked` | Built | 434 (design), 441 | Built as drawn (2026-12-28), with the differences in the details. |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
 | [An input that is not there](details/inputs.md) | `#inputs` | Built | 344, 348 (design), this PR | Built as drawn (2026-12-22). Nothing left to build. |
 | [What went wrong with a take](details/takemarks.md) | `#takemarks` | Built in part | PR 435: the status line says where a take clipped or dropped out, and how its round trip is known | The marks on the take and the list (the page's proposal) |

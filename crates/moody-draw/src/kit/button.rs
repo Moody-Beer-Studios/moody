@@ -98,6 +98,20 @@ pub fn edge(painter: &Painter, rect: Rect, corner: f32, colour: Color32) {
     painter.rect_stroke(rect, corner, Stroke::new(1.0, colour), StrokeKind::Inside);
 }
 
+/// An outline of dashes `on` long and `off` apart, along `rect`'s rounded corners and inside
+/// it: the items linked with a selected one, a section that is a variation.
+pub fn dashed(painter: &Painter, rect: Rect, corner: f32, stroke: Stroke, (on, off): (f32, f32)) {
+    let rect = rect.shrink(stroke.width * 0.5);
+    if !rect.is_positive() {
+        return;
+    }
+    let mut path = Vec::new();
+    let round = egui::epaint::RoundedRect::new(rect, egui::CornerRadius::from(corner));
+    egui::epaint::tessellator::path::rounded_rectangle(&mut path, round);
+    path.extend(path.first().copied());
+    painter.extend(egui::Shape::dashed_line(&path, stroke, on, off));
+}
+
 /// A word on a panel's line: on its own faint ground, the accent over a tint of itself
 /// when it is what is set, its text cut to fit.
 pub fn text(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: State, on: bool) {

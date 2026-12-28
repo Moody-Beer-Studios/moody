@@ -192,6 +192,7 @@ marked *(UI)*.
 | O-7 | `item.align_to_track` works with no model present | 5 |
 | O-8 | Applying an arrangement rebuilds the timeline in its order, as one undo step; what cannot be kept whole (an automation curve or an item across a section's edge) is done as well as can be and said | 6 |
 | O-9 | The render and the `.mid` export take an arrangement as what to render, beside the whole project, the sections and the selection | 6 |
+| O-10 | An entry of an arrangement can play a variation of its section: a section of its own after the end of the song, made of linked copies (D-19), which playing, applying and rendering the arrangement put in its place | 6 |
 
 ## 13. Storage
 
@@ -305,7 +306,7 @@ count_in_bars = 2
 | Comments on items and ranges | O-1, O-2 |
 | Phase invert; mono switch not rendered | T-4, X-8 |
 | Render item with FX; reversed reverb | D-12, D-13 |
-| Arrangements of sections, for song structures and setlists | O-3, O-4, O-8, O-9 |
+| Arrangements of sections, for song structures and setlists | O-3, O-4, O-8, O-9, O-10 |
 | Level matching of split items | D-11 |
 | Themable, hackable | A-7, ARCHITECTURE §12 |
 | Trackpad friendly, clean, quick to start | B-1…B-3, §14 |

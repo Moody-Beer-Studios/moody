@@ -47,6 +47,7 @@ mod templates;
 mod ties;
 mod tomidi;
 mod undo_states;
+mod variations;
 mod versions;
 mod visibility;
 mod warp;

@@ -69,7 +69,8 @@ pub(super) fn actions() -> Vec<ActionDef> {
         }),
         edit("cursor.to_end", "Move cursor to the end", TIMELINE, &[], always, |t, _| {
             let sections = t.project().props.sections.iter().map(|s| s.end()).fold(0.0, f64::max);
-            t.view.cursor = t.project().end().max(sections);
+            // Of the song: the variations of its sections are after it.
+            t.view.cursor = t.project().song_line().unwrap_or(t.project().end().max(sections));
             Ok(())
         }),
         edit("cursor.to_section", "Move cursor to section number", TIMELINE, NTH, always, |t, a| {

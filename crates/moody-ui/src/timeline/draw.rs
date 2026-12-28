@@ -60,21 +60,6 @@ const LINK_FROM: f32 = 26.0;
 const LINK_LINE: f32 = 1.5;
 const LINK_DASH: (f32, f32) = (4.0, 3.0);
 
-/// `r`, along its rounded corners.
-fn dashed_outline(painter: &egui::Painter, r: Rect, ink: Color32) {
-    let r = r.shrink(LINK_LINE * 0.5);
-    if !r.is_positive() {
-        return;
-    }
-    let mut path = Vec::new();
-    egui::epaint::tessellator::path::rounded_rectangle(
-        &mut path,
-        egui::epaint::RoundedRect::new(r, egui::CornerRadius::from(ITEM_R)),
-    );
-    path.extend(path.first().copied());
-    painter.extend(Shape::dashed_line(&path, Stroke::new(LINK_LINE, ink), LINK_DASH.0, LINK_DASH.1));
-}
-
 impl Paint<'_> {
     /// The times at the left and right edges of the lanes.
     pub(super) fn times(&self) -> (f64, f64) {
@@ -168,7 +153,7 @@ impl App {
             d.lane_clip.rect_stroke(r, round, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
         }
         for r in later.linked {
-            dashed_outline(&d.lane_clip, r, self.theme.accent);
+            crate::kit::button::dashed(&d.lane_clip, r, ITEM_R, Stroke::new(LINK_LINE, self.theme.accent), LINK_DASH);
         }
         self.draw_names(&d, later.names);
         self.draw_item_fades(&d, later.fades);
@@ -178,6 +163,7 @@ impl App {
         // The range: a quiet band over the lanes, and in the ruler a band between two
         // markers that point inward, each with its position when there is room.
         self.draw_range(painter, &d.lane_clip, rect, lanes);
+        self.draw_song_end(&d);
         self.draw_drop_hint(&d);
         self.draw_import_ghosts(painter, f);
         self.draw_proposal_ghost(&d);
@@ -824,6 +810,14 @@ impl App {
             let ink = self.theme.item(t.colour, false, false).wave;
             self.draw_live_wave(mesh, wave, r, (x0.max(lanes.left()).floor(), r.right().min(lanes.right())), ink, from);
         }
+    }
+
+    /// Where the song stops, with variations of its sections after it (`#variations`).
+    fn draw_song_end(&self, d: &Paint) {
+        let Some(end) = self.session.project().song_line() else { return };
+        let (x, lanes) = (d.to_x(end).round(), d.f.lanes);
+        let line = Rect::from_min_max(pos2(x, lanes.top()), pos2(x + 2.0, lanes.bottom()));
+        d.lane_clip.rect_filled(line, 0.0, self.theme.text.gamma_multiply(0.55));
     }
 
     /// The names of items, over the waveforms.

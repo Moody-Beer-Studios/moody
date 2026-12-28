@@ -108,7 +108,10 @@ impl App {
             "selection" => (view.range.or_else(items), "a range or items"),
             // The song as far as it goes, not the room to record into past it.
             _ => (
-                Some((0.0, Some(self.session.project().end().max(self.cursor())).filter(|e| *e > 0.0).unwrap_or(MIN_EXTENT))),
+                Some((
+                    0.0,
+                    Some(self.session.project().song_end().max(self.cursor())).filter(|e| *e > 0.0).unwrap_or(MIN_EXTENT),
+                )),
                 "",
             ),
         };

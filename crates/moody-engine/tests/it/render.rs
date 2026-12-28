@@ -1261,6 +1261,45 @@ fn an_arrangement_is_rendered_as_it_plays_its_sections_one_after_another_on_the_
 }
 
 #[test]
+fn a_variation_is_rendered_where_the_arrangement_plays_it_and_as_the_applied_timeline_has_it() {
+    let mut song = Song::new();
+    // Quiet enough to be told from the loudest a file holds: the second it was recorded in, by ten.
+    let ramp = (0..RATE as usize * 4).map(|i| i as f32 / RATE as f32 / 10.0).collect();
+    let source = song.source(RATE, vec![ramp]);
+    song.track("Clock", None, Some((source, 4.0)), |_| {});
+    let (verse, chorus) = (song.section("Verse", 0.0, 2.0), song.section("Chorus", 2.0, 2.0));
+    let live = Arrangement::new("Live", vec![verse, chorus, chorus]);
+    let range = Range::Arrangement(live.id);
+    song.project.props.arrangements.push(live);
+
+    // The last chorus is 6 dB down.
+    let mut session = moody_core::Session::new(song.project.clone());
+    session.view_mut().arrangement = session.project().props.arrangements.first().map(|a| a.id);
+    session.run("arrangement.make_variation", serde_json::json!({ "entry": 3 })).unwrap();
+    let mut varied = session.project().tracks[0].lanes[0].items.last().unwrap().clone();
+    varied.gain_db = -6.0;
+    session.edit("Turn down", |t| t.apply(Op::SetItem(varied))).unwrap();
+    song.project = session.project().clone();
+    let (played, _) = song.file(&float(0.0), (From::Master, range), None);
+    let (whole, _) = song.file(&float(0.0), (From::Master, Range::Song), None);
+    assert!(song.scope(None).ranges().iter().filter(|r| matches!(r, Range::Section(_))).count() == 2, "no variation in the list");
+    session.run("arrangement.apply", serde_json::json!({})).unwrap();
+    song.project = session.project().clone();
+    let (applied, _) = song.file(&float(0.0), (From::Master, Range::Song), None);
+
+    let two = RATE as usize * 2;
+    assert_eq!((played.len(), whole.len(), applied.len()), (3 * two, 2 * two, 3 * two));
+    // But for the fades either side of a join.
+    let edge = RATE as usize / 50;
+    for i in (0..3).flat_map(|n| n * two + edge..(n + 1) * two - edge) {
+        let expected = if i < 2 * two { i as f32 } else { (i - two) as f32 * 10f32.powf(-6.0 / 20.0) } / RATE as f32 / 10.0;
+        assert!((played[i] - expected).abs() < 1e-4, "frame {i}: expected {expected}, the arrangement has {}", played[i]);
+        assert!((applied[i] - expected).abs() < 1e-4, "frame {i}: expected {expected}, the timeline has {}", applied[i]);
+        assert!(i >= 2 * two || (whole[i] - expected).abs() < 1e-4, "frame {i}: the song is as it was");
+    }
+}
+
+#[test]
 fn what_the_fx_hold_rings_on_over_a_jump_of_a_rendered_arrangement() {
     // Half a second of 0.5, echoed 50 ms later at half the level; then nothing.
     let mut song = Song::new();
