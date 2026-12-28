@@ -13,7 +13,7 @@
 use moody_analysis::content_hash;
 use moody_engine::Audio;
 use moody_model::{Source, SourceId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -42,6 +42,10 @@ pub enum How {
     Renamed,
     /// Chosen by hand for it, with the same rate, channels and length.
     Chosen,
+    /// The same name, all that is known of a file only fx play from.
+    Name,
+    /// Such a file, chosen by hand under another name.
+    Picked,
 }
 
 impl How {
@@ -51,6 +55,8 @@ impl How {
             How::Length => "same name and length, other bytes",
             How::Renamed => "renamed, same content",
             How::Chosen => "chosen, same length",
+            How::Name => "same name",
+            How::Picked => "chosen",
         }
     }
 }
@@ -61,6 +67,32 @@ pub struct Found {
     pub file: PathBuf,
     pub hash: String,
     pub how: How,
+}
+
+/// What is looked for when only fx play from a file: the document has its path alone, and up
+/// to which frame its slices play it (`frames`). Kept as a source, so that one list and one
+/// search do for both.
+pub fn fx_source(path: &str, until: u64) -> Source {
+    Source { id: SourceId::of_path(path), path: path.into(), hash: String::new(), rate: 0, channels: 0, frames: until }
+}
+
+/// Whether `source` is a file only fx play from (`fx_source`).
+pub fn of_fx(source: &Source) -> bool {
+    source.rate == 0
+}
+
+/// Whether `file` can be what `source`, of fx alone, was: long enough for its slices.
+fn long_enough(source: &Source, file: &Path) -> bool {
+    source.frames == 0
+        || Audio::probe_wav(file)
+            .map_or_else(|_| Audio::load(file).map(|a| a.frames() as u64), |h| Ok(h.2))
+            .is_ok_and(|n| n >= source.frames)
+}
+
+/// Whether the files of `found`, all for one missing file, have different contents, so that
+/// one has to be chosen.
+pub fn differ(found: &[&Found]) -> bool {
+    found.iter().any(|f| f.how == How::Length || f.how == How::Name) && found.iter().any(|f| f.hash != found[0].hash)
 }
 
 /// How a job ended.
@@ -197,7 +229,20 @@ fn find(place: &Path, wanted: &[Source], chosen: Option<SourceId>, progress: &Pr
             return Outcome::Failed(format!("no missing file is called {name}; choose its line first"));
         };
         let probed = header(place);
-        if !fits(target, probed) {
+        if of_fx(target) {
+            let kind = |p: &Path| p.extension().map(|e| e.to_string_lossy().to_lowercase());
+            let capture = Some("nam".to_string());
+            if (kind(place) == capture) != (kind(Path::new(&target.path)) == capture) {
+                return Outcome::Failed(format!("{} cannot take the place of {}", place.display(), file_name(&target.path)));
+            }
+            if !long_enough(target, place) {
+                return Outcome::Failed(format!(
+                    "{} is too short for the slices of {}",
+                    place.display(),
+                    file_name(&target.path)
+                ));
+            }
+        } else if !fits(target, probed) {
             let secs = |(rate, _, frames): (u32, u16, u64)| frames as f64 / rate as f64;
             let what = probed.map_or("not a WAV file".to_string(), |p| format!("{:.2} s, {} Hz, {} ch", secs(p), p.0, p.1));
             return Outcome::Failed(format!(
@@ -210,13 +255,18 @@ fn find(place: &Path, wanted: &[Source], chosen: Option<SourceId>, progress: &Pr
             ));
         }
         let Ok(hash) = content_hash(place) else { return Outcome::Failed(format!("cannot read {}", place.display())) };
-        let how = if hash == target.hash { How::Same } else { How::Chosen };
+        let how = match (of_fx(target), hash == target.hash) {
+            (true, _) if file_name(&target.path).to_lowercase() == name => How::Name,
+            (true, _) => How::Picked,
+            (_, true) => How::Same,
+            _ => How::Chosen,
+        };
         found.push(Found { source: target.id, file: place.to_path_buf(), hash, how });
         place.parent().map(Path::to_path_buf).unwrap_or_default()
     };
 
     let mut files = Vec::new();
-    if walk(&folder, MAX_DEPTH, progress, None, &mut files) {
+    if walk(&folder, MAX_DEPTH, progress, None, &names_of_fx(wanted), &mut files) {
         return Outcome::Cancelled;
     }
     files.sort();
@@ -235,9 +285,21 @@ fn find(place: &Path, wanted: &[Source], chosen: Option<SourceId>, progress: &Pr
     Outcome::Found(found)
 }
 
-/// Adds every WAV file under `folder`, `depth` folders deep, to `files`; whether it was
-/// cancelled. It stops at `MAX_FILES`, or at `until`.
-fn walk(folder: &Path, depth: usize, progress: &Progress, until: Option<Instant>, files: &mut Vec<PathBuf>) -> bool {
+/// The names of the wanted files that only fx play from, in lower case: of any kind of file.
+fn names_of_fx(wanted: &[Source]) -> HashSet<String> {
+    wanted.iter().filter(|s| of_fx(s)).map(|s| file_name(&s.path).to_lowercase()).collect()
+}
+
+/// Adds every WAV file under `folder`, `depth` folders deep, and every file called one of
+/// `names`, to `files`; whether it was cancelled. It stops at `MAX_FILES`, or at `until`.
+fn walk(
+    folder: &Path,
+    depth: usize,
+    progress: &Progress,
+    until: Option<Instant>,
+    names: &HashSet<String>,
+    files: &mut Vec<PathBuf>,
+) -> bool {
     let mut stack = vec![(folder.to_path_buf(), 0)];
     while let Some((dir, level)) = stack.pop() {
         if progress.cancelled() {
@@ -261,7 +323,7 @@ fn walk(folder: &Path, depth: usize, progress: &Progress, until: Option<Instant>
             }
             if kind.is_dir() && level < depth {
                 dirs.push((entry.path(), level + 1));
-            } else if kind.is_file() && is_wav(&name) {
+            } else if kind.is_file() && (is_wav(&name) || names.contains(&name.to_lowercase())) {
                 files.push(entry.path());
             }
         }
@@ -275,7 +337,8 @@ fn is_wav(name: &str) -> bool {
 }
 
 /// Every file of `files` that could stand for each of `wanted`, best first: of the same
-/// content (by name, then under another), or, when none is, of the same name and length.
+/// content (by name, then under another), or, when none is, of the same name and length. For
+/// one only fx play from, those of its name.
 /// None when cancelled; at `until` it ends with what it has.
 fn candidates(files: &[PathBuf], wanted: &[Source], progress: &Progress, until: Option<Instant>) -> Option<Vec<Found>> {
     let header = |file: &Path| Audio::probe_wav(file).ok();
@@ -298,6 +361,13 @@ fn candidates(files: &[PathBuf], wanted: &[Source], progress: &Progress, until: 
         }
         progress.done.fetch_add(1, Relaxed);
         let named = by_name.get(&file_name(&source.path).to_lowercase()).cloned().unwrap_or_default();
+        if of_fx(source) {
+            let named = named.into_iter().filter(|file| long_enough(source, file));
+            all.extend(
+                named.filter_map(|f| Some(Found { source: source.id, file: f.clone(), hash: hash_of(f)?, how: How::Name })),
+            );
+            continue;
+        }
         let (mut same, mut other) = (Vec::new(), Vec::new());
         for file in named {
             if !fits(source, header(file)) {
@@ -370,16 +440,17 @@ pub fn look(scope: Scope, wanted: Vec<Source>, limit: Option<Duration>) -> Task 
         let until = limit.map(|l| Instant::now() + l);
         progress.total.store(wanted.len() as u64 + 1, Relaxed);
         let mut files = Vec::new();
+        let names = names_of_fx(&wanted);
         let cancelled = match &scope {
             Scope::Near { project, others } => {
-                let mut cancelled = walk(project, MAX_DEPTH, progress, until, &mut files);
+                let mut cancelled = walk(project, MAX_DEPTH, progress, until, &names, &mut files);
                 for dir in others {
-                    cancelled = cancelled || walk(dir, 0, progress, until, &mut files);
+                    cancelled = cancelled || walk(dir, 0, progress, until, &names, &mut files);
                 }
                 files.extend(moved_with(project, &wanted));
                 cancelled
             }
-            Scope::Folder(dir) => walk(dir, MAX_DEPTH, progress, until, &mut files),
+            Scope::Folder(dir) => walk(dir, MAX_DEPTH, progress, until, &names, &mut files),
             Scope::Everywhere => everywhere(&wanted, progress, until, &mut files),
         };
         if cancelled {
@@ -448,29 +519,32 @@ fn everywhere(wanted: &[Source], progress: &Progress, until: Option<Instant>, fi
     }
     let Some(home) = crate::home::dir() else { return false };
     let mut under = Vec::new();
-    let cancelled = walk(&home, MAX_DEPTH, progress, until, &mut under);
+    let cancelled = walk(&home, MAX_DEPTH, progress, until, &names_of_fx(wanted), &mut under);
     let names: std::collections::HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
     files
         .extend(under.into_iter().filter(|f| f.file_name().is_some_and(|n| names.contains(&n.to_string_lossy().to_lowercase()))));
     cancelled
 }
 
-/// One file to collect: its source, where it is, and its content hash.
+/// One file to collect: its source, where it is, its content hash (empty when it is not
+/// known) and the folder of the project it goes in.
+#[derive(Clone)]
 pub struct ToCollect {
     pub source: SourceId,
     pub from: PathBuf,
     pub hash: String,
+    pub into: PathBuf,
 }
 
-/// Starts copying `files` into `audio` (the project's `audio/`): each under its own name,
+/// Starts copying `files` into the project's folders: each under its own name,
 /// or the next free one ("Bass 2.wav"); one already there with the same content is used as
 /// it is. Copies are written under a hidden name and given theirs only when whole; a
 /// cancel or a failure removes every copy this job made.
-pub fn collect(audio: PathBuf, files: Vec<ToCollect>) -> Task {
+pub fn collect(files: Vec<ToCollect>) -> Task {
     let label = format!("Collecting {} file{}", files.len(), if files.len() == 1 { "" } else { "s" });
     Task::spawn(label, move |progress| {
         let mut made: Vec<PathBuf> = Vec::new();
-        let outcome = copy_all(&audio, &files, progress, &mut made);
+        let outcome = copy_all(&files, progress, &mut made);
         if !matches!(outcome, Outcome::Collected { .. }) {
             for file in made {
                 let _ = fs::remove_file(file);
@@ -480,17 +554,18 @@ pub fn collect(audio: PathBuf, files: Vec<ToCollect>) -> Task {
     })
 }
 
-fn copy_all(audio: &Path, files: &[ToCollect], progress: &Progress, made: &mut Vec<PathBuf>) -> Outcome {
+fn copy_all(files: &[ToCollect], progress: &Progress, made: &mut Vec<PathBuf>) -> Outcome {
     let sizes: Vec<u64> = files.iter().map(|f| fs::metadata(&f.from).map_or(0, |m| m.len())).collect();
     progress.total.store(sizes.iter().sum::<u64>().max(1), Relaxed);
-    if let Err(e) = fs::create_dir_all(audio) {
-        return Outcome::Failed(format!("{}: {e}", audio.display()));
-    }
     let mut copies = Vec::new();
     let mut reused = 0;
     for (file, size) in files.iter().zip(sizes) {
         if progress.cancelled() {
             return Outcome::Cancelled;
+        }
+        let into = &file.into;
+        if let Err(e) = fs::create_dir_all(into) {
+            return Outcome::Failed(format!("{}: {e}", into.display()));
         }
         let name = file.from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Audio.wav".into());
         let (stem, ext) = match name.rsplit_once('.') {
@@ -499,7 +574,7 @@ fn copy_all(audio: &Path, files: &[ToCollect], progress: &Progress, made: &mut V
         };
         let mut n = 1;
         let target = loop {
-            let candidate = audio.join(if n == 1 { name.clone() } else { format!("{stem} {n}{ext}") });
+            let candidate = into.join(if n == 1 { name.clone() } else { format!("{stem} {n}{ext}") });
             n += 1;
             if made.contains(&candidate) {
                 continue;
@@ -508,7 +583,10 @@ fn copy_all(audio: &Path, files: &[ToCollect], progress: &Progress, made: &mut V
                 break candidate;
             }
             let same = fs::metadata(&candidate).is_ok_and(|m| m.len() == size)
-                && content_hash(&candidate).is_ok_and(|hash| hash == file.hash);
+                && content_hash(&candidate).is_ok_and(|hash| match file.hash.is_empty() {
+                    true => content_hash(&file.from).is_ok_and(|own| own == hash),
+                    false => hash == file.hash,
+                });
             if same {
                 reused += 1;
                 progress.done.fetch_add(size, Relaxed);
@@ -519,7 +597,7 @@ fn copy_all(audio: &Path, files: &[ToCollect], progress: &Progress, made: &mut V
         if target.as_os_str().is_empty() {
             continue;
         }
-        let part = audio.join(format!(".{}.part", target.file_name().unwrap_or_default().to_string_lossy()));
+        let part = into.join(format!(".{}.part", target.file_name().unwrap_or_default().to_string_lossy()));
         made.push(part.clone());
         if let Err(why) = copy_one(&file.from, &part, progress) {
             return why;
@@ -575,19 +653,19 @@ mod tests {
         let from = dir.join("take.wav");
         fs::write(&from, vec![7u8; 3 << 20]).unwrap();
         let audio = dir.join("audio");
-        let files = vec![ToCollect { source: SourceId::new(), from, hash: String::new() }];
+        let files = vec![ToCollect { source: SourceId::new(), from, hash: String::new(), into: audio.clone() }];
         let progress = Progress::default();
         progress.cancel();
         let mut made = Vec::new();
-        assert_eq!(copy_all(&audio, &files, &progress, &mut made), Outcome::Cancelled);
+        assert_eq!(copy_all(&files, &progress, &mut made), Outcome::Cancelled);
         // What `collect` does with what was made before the cancel.
         for file in made {
             let _ = fs::remove_file(file);
         }
-        assert_eq!(fs::read_dir(&audio).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&audio).map_or(0, |files| files.count()), 0);
 
         // Not cancelled, the copy is whole and under its own name.
-        let mut task = collect(audio.clone(), files);
+        let mut task = collect(files);
         while task.poll().is_none() {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }

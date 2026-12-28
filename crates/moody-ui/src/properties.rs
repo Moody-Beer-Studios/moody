@@ -123,7 +123,7 @@ impl App {
         let project = self.session.project();
         let selected =
             self.session.view().selection.items.iter().filter_map(|id| project.item(*id)).find_map(|i| i.item.source());
-        let Some(source) = source.or(selected).and_then(|id| project.source(id)) else {
+        let Some(source) = source.or(selected).and_then(|id| self.media_source(id)) else {
             self.message = "select an item that plays a file, or name the file".into();
             return;
         };
@@ -183,6 +183,16 @@ impl App {
             lines.push(if offline { Line::Value("Was in", folder) } else { Line::Folder(folder, source.id) });
         }
         let kind = file.extension().map(|e| e.to_string_lossy().to_uppercase());
+        let fx = self.fx_playing(&source.path);
+        if crate::relink::of_fx(source) {
+            // Only its path is known.
+            lines.extend(kind.map(|kind| Line::Value("Format", kind)));
+            lines.push(Line::Value("Used by", fx.join(", ")));
+            if offline {
+                lines.push(Line::Find(source.id));
+            }
+            return;
+        }
         let channels = match source.channels {
             1 => "mono".to_string(),
             2 => "stereo".to_string(),
@@ -199,6 +209,9 @@ impl App {
             lines.push(Line::Value("Size", size_text(size)));
         }
         lines.push(Line::Link("Used by", count(self.items_playing(source.id).len(), "item"), source.id));
+        if !fx.is_empty() {
+            lines.push(Line::Value("And by", fx.join(", ")));
+        }
         if offline {
             lines.push(Line::Find(source.id));
         }
@@ -207,7 +220,7 @@ impl App {
     /// The File block of a file, as the foot of Media files has it.
     pub(crate) fn file_lines(&self, source: SourceId) -> Vec<Line> {
         let mut lines = Vec::new();
-        if let Some(source) = self.session.project().source(source) {
+        if let Some(source) = self.media_source(source) {
             self.file_block(source, &mut lines);
         }
         lines

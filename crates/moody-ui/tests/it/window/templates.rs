@@ -170,7 +170,18 @@ fn tracks_are_imported_from_a_template_below_the_selection_as_one_undo_step() {
     rig.key(Key::Z, CMD);
     assert_eq!(names(&rig, test), ["Audio 1", "Track 2"], "one undo step");
 
-    // With their items and the song: the recordings are copied into this song's folder.
+    // With their items and the song: the recordings are copied into this song's folder, and so
+    // are the files its fx play from.
+    let (kept, mut project) = moody_core::Store::open(&rig.app.templates_dir().join("Band")).unwrap();
+    std::fs::create_dir_all(kept.files_dir()).unwrap();
+    std::fs::write(kept.files_dir().join("hall.wav"), b"hall").unwrap();
+    let kind = moody_model::FxKind::Builtin { name: "convolution".into(), version: 1, params: Default::default() };
+    let hall = moody_model::FxSlot { file: Some("files/hall.wav".into()), ..moody_model::FxSlot::new(kind) };
+    let bass = project.all_tracks().into_iter().find(|t| t.props.name.ends_with("Bass")).unwrap();
+    let (id, mut props) = (bass.id, bass.props.clone());
+    props.fx.push(hall);
+    moody_model::Op::SetTrack { id, props }.apply(&mut project).unwrap();
+    kept.save(&project).unwrap();
     rig.app.run_menu_with("track.import", json!({ "from": "Band", "tracks": "", "items": "" }));
     rig.key(Key::Escape, NONE);
     let template = moody_core::Store::open(&rig.app.templates_dir().join("Band")).unwrap().1;
@@ -182,6 +193,8 @@ fn tracks_are_imported_from_a_template_below_the_selection_as_one_undo_step() {
     let source = &rig.app.session().project().sources[0];
     assert!(!std::path::Path::new(&source.path).is_absolute(), "inside this song's folder: {}", source.path);
     assert!(here.resolve(&source.path).is_file());
+    assert_eq!(rig.app.session().project().fx_files()[0].path, "files/hall.wav");
+    assert_eq!(std::fs::read(here.files_dir().join("hall.wav")).unwrap(), b"hall");
     assert_eq!(rig.app.session().project().props.tempo.bpm_at(0.0), 132.0);
 }
 

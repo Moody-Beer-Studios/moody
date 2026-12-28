@@ -203,7 +203,7 @@ marked *(UI)*.
 | S-5 | Action journal replays after a crash | 2 |
 | S-6 | Document format is versioned; older projects migrate forward on open, originals backed up | 2 |
 | S-7 | Missing media is reported in one list with relink-by-folder | 3 |
-| S-8 | "Collect" copies external media into the project for sharing | 3 |
+| S-8 | "Collect" copies external media, and the files its fx play from, into the project for sharing | 3 |
 | S-9 | *New project* from within the app, beside *Open…* | 6 |
 | S-10 | A setting says what a start without a project gives: the project or projects of last time, a new idea, or the list of recent projects | 6 |
 | S-11 | An idea that was never given a place asks where to store it on its first *Save*, and moves there; until then it autosaves in the Ideas folder as now (R-9) | 6 |

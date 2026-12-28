@@ -114,7 +114,12 @@ impl App {
         // What the plug-ins hold now, not what they were opened with.
         self.store_plugin_states();
         let project = self.session.project();
-        let preset = TrackPreset::of(name, project.track(track).expect("a selected track exists"), project);
+        let mut track = project.track(track).expect("a selected track exists").clone();
+        // Another project finds its files by their whole paths.
+        if let Some(store) = self.store() {
+            track.props.fx.iter_mut().for_each(|slot| *slot = slot.whole_paths(store.dir()).into_owned());
+        }
+        let preset = TrackPreset::of(name, &track, project);
         let old = self.track_presets.list.iter().find(|(_, p)| p.name == name).map(|(path, _)| path.clone());
         let dir = self.track_presets_dir();
         let path = old.clone().unwrap_or_else(|| dir.join(file_name(name)));

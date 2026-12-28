@@ -6,8 +6,9 @@ use crate::Error;
 use crate::actions::{self, ActionDef, Run};
 use crate::args::Args;
 use moody_analysis::{Analysis, Pitch, Played, Sung};
-use moody_model::{FxId, Item, ItemId, Lane, LaneId, Op, Project, SetId, SourceId, Track, TrackId};
-use std::collections::{BTreeSet, HashMap};
+use moody_model::{FxId, Item, ItemId, Lane, LaneId, Op, Project, SetId, Source, SourceId, Track, TrackId};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod alone;
@@ -206,6 +207,8 @@ pub struct Change {
 
 pub struct Session {
     project: Project,
+    /// The project's folder, once it has one: a file inside it is written relative to it.
+    folder: Option<PathBuf>,
     view: View,
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -309,6 +312,10 @@ struct Preview {
 /// transaction becomes one undo step, or is rolled back if it fails.
 pub struct Txn<'a> {
     project: &'a mut Project,
+    /// The project's folder, once it has one.
+    pub folder: Option<&'a Path>,
+    /// It only points at the same files elsewhere (`move_files`): what is frozen may too.
+    moves_files: bool,
     pub view: &'a mut View,
     /// The plug-ins that can be added.
     pub installed: &'a [InstalledPlugin],
@@ -361,6 +368,31 @@ impl Txn<'_> {
         let forward = op.clone();
         self.inverses.push(op.apply(self.project)?);
         self.forwards.push(forward);
+        Ok(())
+    }
+
+    /// How `file` is written in the document (`Store::source_path`).
+    pub fn source_path(&self, file: &str) -> String {
+        self.folder.map_or_else(|| file.to_string(), |dir| crate::store::source_path(dir, Path::new(file)))
+    }
+
+    /// The file a path of the document points at.
+    pub fn whole(&self, path: &str) -> PathBuf {
+        self.folder.map_or_else(|| PathBuf::from(path), |dir| dir.join(path))
+    }
+
+    /// Points the document at the same sounds elsewhere: `sources` in place of those of their
+    /// ids, and the fx's files by `moved`, old path to new, every use of each. The one change a
+    /// frozen track takes, as what it plays stays the same: the caller then gives its freeze
+    /// the key it has with the new paths.
+    pub fn move_files(&mut self, sources: Vec<Source>, moved: &BTreeMap<String, String>) -> Result<(), Error> {
+        self.moves_files = true;
+        for source in sources {
+            self.apply(Op::SetSource(source))?;
+        }
+        for op in self.project.move_fx_files(moved) {
+            self.apply(op)?;
+        }
         Ok(())
     }
 
@@ -493,6 +525,7 @@ impl Session {
     pub fn new(project: Project) -> Self {
         Self {
             project,
+            folder: None,
             view: View {
                 cursor: 0.0,
                 range: None,
@@ -749,6 +782,11 @@ impl Session {
         true
     }
 
+    /// The project's folder: none until it has one.
+    pub fn set_folder(&mut self, folder: Option<&Path>) {
+        self.folder = folder.map(Path::to_path_buf);
+    }
+
     /// Tells `fx.add` which plug-ins there are to add.
     pub fn set_installed(&mut self, plugins: Vec<InstalledPlugin>) {
         self.installed = plugins;
@@ -930,6 +968,8 @@ impl Session {
         let parts = crate::follow::parts(&self.project);
         let mut txn = Txn {
             project: &mut self.project,
+            folder: self.folder.as_deref(),
+            moves_files: false,
             view: &mut self.view,
             installed: &self.installed,
             plugin_params: &self.plugin_params,
@@ -953,6 +993,7 @@ impl Session {
         let result = result.and_then(|value| txn.fit_midi().map(|()| value));
         let result = result.and_then(|value| crate::groups::let_go(&mut txn).map(|()| value));
         let result = result.and_then(|value| crate::arrangements::forget_gone(&mut txn).map(|()| value));
+        let frozen = frozen.filter(|_| !txn.moves_files);
         let result = result.and_then(|value| frozen.as_ref().map_or(Ok(()), |f| f.check(&txn.forwards)).map(|()| value));
         let (mut inverses, forwards, time) = (txn.inverses, txn.forwards, txn.time);
         inverses.reverse();

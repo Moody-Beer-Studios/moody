@@ -107,19 +107,18 @@ fn an_item_sliced_to_a_drum_machine_gives_a_pad_and_a_note_per_hit_and_is_muted_
     })
     .unwrap();
     s.view_mut().selection.items = [item_id].into();
-    let args = json!({ "folder": "/songs/one" });
-    assert!(s.run("item.slice_to_pads", args.clone()).is_err(), "not before its hits are known");
+    assert!(s.run("item.slice_to_pads", json!({})).is_err(), "not before its hits are known");
     let onsets = [2.0, 3.0, 4.5].iter().map(|t| moody_analysis::Onset { frame: (t * 48_000.0) as u64, strength: 60.0 }).collect();
     let levels = moody_analysis::Levels { step: 480, energies: Vec::new() };
     s.set_analysis(source_id, std::sync::Arc::new(moody_analysis::Analysis { rate: 48_000, onsets, levels }));
-    s.run("item.slice_to_pads", args).unwrap();
+    s.run("item.slice_to_pads", json!({})).unwrap();
     let tracks = &s.project().tracks;
     assert_eq!(tracks.len(), 2);
     let new = &tracks[1];
     assert_eq!((new.props.name.as_str(), new.props.drum_map.as_deref()), ("loop slices", Some(KIT_MAP)));
     let pads = &new.props.fx[0].pads;
-    // Joined as the system joins paths: on Windows with its own separator.
-    let file = std::path::Path::new("/songs/one").join("audio/loop.wav").to_string_lossy().into_owned();
+    // As the item's source has it, so that they move with the project's folder.
+    let file = "audio/loop.wav".to_string();
     assert_eq!(pads[0].sound, Some(PadSound::Slice { file: file.clone(), from: 96_000, to: 144_000 }));
     assert_eq!(pads[2].sound, Some(PadSound::Slice { file, from: 216_000, to: 288_000 }), "the last runs to the item's end");
     assert_eq!((pads[0].name.as_str(), pads[3].sound.clone()), ("Slice 1", None));

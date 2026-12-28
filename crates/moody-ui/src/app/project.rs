@@ -16,12 +16,21 @@ impl App {
                     self.remember(&store);
                     self.title = Some(store.name());
                     self.lock = Lock::acquire(&store).ok();
-                    self.store = Some(store);
+                    self.set_store(Some(store));
                 }
                 Err(e) => self.message = format!("cannot save: {e}"),
             }
         }
         self.store.clone()
+    }
+
+    /// Where the project is, said to the session, which writes the files inside relative to
+    /// it, and to the engine, which looks them up there.
+    fn set_store(&mut self, store: Option<Store>) {
+        let folder = store.as_ref().map(Store::dir);
+        self.session.set_folder(folder);
+        self.media.set_folder(folder.unwrap_or(Path::new("")));
+        self.store = store;
     }
 
     /// Puts the project's folder first among the recent ones (S-12).
@@ -42,7 +51,7 @@ impl App {
         self.lock = Lock::acquire(&store).ok();
         self.title = Some(store.name());
         self.start_journal(&store);
-        self.store = Some(store);
+        self.set_store(Some(store));
     }
 
     /// Puts `project` in place of the one there, with nothing of the old one left: no
@@ -53,7 +62,6 @@ impl App {
         self.lock = None;
         self.other = None;
         self.journal = None;
-        self.store = None;
         // Empty: the window is "Moody" again until the idea has a folder.
         self.title = Some(String::new());
         self.media = Media::new();
@@ -83,6 +91,7 @@ impl App {
         // are of the old project's slots and are told again before `automation.add`.
         let installed = self.session.installed().to_vec();
         self.session = Session::new(project);
+        self.set_store(None);
         self.forget_pitch();
         self.close_notes_to_midi();
         self.analyser.forget_played();
@@ -222,7 +231,7 @@ impl App {
             Ok(comments) => self.session.set_comments(comments),
             Err(e) => self.message = format!("comments: {e}"),
         }
-        self.store = Some(store);
+        self.set_store(Some(store));
     }
 
     pub(super) fn view(&self) -> ViewState {

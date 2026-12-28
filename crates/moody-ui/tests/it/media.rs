@@ -406,3 +406,168 @@ fn a_click_on_a_line_shows_the_files_block_at_the_foot_whose_lines_lead_on() {
     rig.click(rig.media().row(ids[1]).unwrap().center(), NONE);
     assert!(rig.media().foot.is_none(), "a second click hides it");
 }
+
+/// Sound files in `dir` on every kind of fx that plays one, under the notes and the tone
+/// they need to be heard: a Drum machine with a pad's file and a slice of the kick's own, an
+/// impulse on the kick's convolution and a capture on a pedal board on the master.
+fn fx_with_files(rig: &mut Rig, dir: &Path) {
+    use moody_model::{
+        Board, Cable, Clip, FxKind, FxSlot, Item, MidiIn, Node, Note, Op, Pad, PadSound, Parent, Track, TrackSlot,
+    };
+    let builtin = |name: &str, value: Option<(&str, f64)>| FxKind::Builtin {
+        name: name.into(),
+        version: 1,
+        params: value.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
+    };
+    let file = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let response = ("response", moody_dsp::fx::convolution::FILE as f64);
+    let hall = FxSlot { file: Some(file("hall.wav")), ..FxSlot::new(builtin("convolution", Some(response))) };
+    let capture = Some(("model", moody_dsp::fx::amp::CAPTURE as f64));
+    let node = Node { id: 2, kind: builtin("amp", capture), on: true, x: 0.0, y: 0.0, file: Some(file("amp.nam")) };
+    let cables = vec![Cable::new(0, 0, 2, 0), Cable::new(2, 0, 1, 0)];
+    let board = Board { nodes: vec![node], cables, ..Board::default() };
+    let board = FxSlot { board: Some(Box::new(board)), ..FxSlot::new(builtin("board", None)) };
+    let pad = |key, sound| Pad { key, name: format!("Pad {key}"), sound: Some(sound), choke: 0, out: None };
+    let pads = vec![
+        pad(36, PadSound::File(file("clap.wav"))),
+        pad(37, PadSound::Slice { file: file("kick.wav"), from: 9_600, to: 24_000 }),
+        pad(38, PadSound::Slice { file: file("break.wav"), from: 4_800, to: 14_400 }),
+    ];
+    let mut drums = Track::new("Drums");
+    drums.props.midi_in = Some(MidiIn::default());
+    drums.props.fx = vec![FxSlot { pads, ..FxSlot::new(builtin("drums", None)) }];
+    let notes = (0..3).map(|n| Note::new(n * moody_model::PPQ, moody_model::PPQ, 36 + n as u8, 127)).collect();
+    let (lane, part) = (drums.lanes[0].id, Item::new_midi(Clip::new(notes, Vec::new()), 0.0, 2.0));
+    let done = rig.app.session_mut().edit("Fx with files", |t| {
+        let kick = t.project().tracks[0].clone();
+        t.apply(Op::SetTrack { id: kick.id, props: moody_model::TrackProps { fx: vec![hall], ..kick.props } })?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 2 }, track: drums })?;
+        t.apply(Op::InsertItem { lane, item: part })?;
+        let mut props = t.project().props.clone();
+        props.master.fx = vec![board];
+        t.apply(Op::SetProject { props })
+    });
+    done.unwrap();
+    rig.frame(vec![], NONE);
+}
+
+/// The master of the project at `dir` over the whole song, as `moody render` writes it.
+fn rendered(dir: &Path, name: &str) -> Vec<u8> {
+    let out = scratch(name);
+    let ask = moody_plugins::Headless {
+        project: dir.to_path_buf(),
+        out: Some(out.clone()),
+        cache_dir: out.join("cache"),
+        config_dir: out.join("config"),
+        plugin_dirs: vec![out.join("plug-ins")],
+        dither: Some(false),
+        ..Default::default()
+    };
+    let files = moody_plugins::headless(&ask, &mut |_| {}).unwrap();
+    std::fs::read(&files[0].path).unwrap()
+}
+
+/// `Rig::outside` with `fx_with_files`, the files in the same folder as the items'.
+fn outside_with_fx(test: &str) -> (Rig, PathBuf) {
+    let (mut rig, document) = Rig::outside(test);
+    let outside = scratch_keep(test).join("outside");
+    for (name, hz, secs) in [("hall.wav", 90.0, 0.05), ("clap.wav", 900.0, 0.3), ("break.wav", 500.0, 0.4)] {
+        tone(&outside, name, hz, secs);
+    }
+    let nam = r#"{"version":"0.5.4","architecture":"Linear","config":{"receptive_field":2,"bias":false},"weights":[0.5,0.25],"sample_rate":48000}"#;
+    std::fs::write(outside.join("amp.nam"), nam).unwrap();
+    fx_with_files(&mut rig, &outside);
+    rig.app.write();
+    (rig, document)
+}
+
+fn fx_paths(rig: &Rig) -> Vec<String> {
+    rig.app.session().project().fx_files().iter().map(|f| f.path.to_string()).collect()
+}
+
+#[test]
+fn a_song_collected_with_the_files_its_fx_play_sounds_the_same_once_moved_and_the_originals_gone() {
+    let test = "media-collect-fx";
+    let (mut rig, _) = outside_with_fx(test);
+    let dir = rig.app.store().unwrap().dir().to_path_buf();
+    // A frozen track is no reason to leave its files behind, nor to lose its freeze.
+    let kick = rig.app.session().project().tracks[0].id;
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.app.run_menu("track.freeze");
+    let deadline = Instant::now() + HUNG;
+    while rig.app.freeze_state(kick) != moody_ui::FreezeState::Frozen {
+        assert!(Instant::now() < deadline, "never frozen: {}", rig.app.message());
+        std::thread::sleep(Duration::from_millis(2));
+        rig.wait(0.02);
+    }
+    rig.app.write();
+    let before = rendered(&dir, "media-collect-fx-before");
+    assert_eq!(
+        rig.app.media_rows().iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        ["kick.wav", "snare.wav", "hall.wav", "clap.wav", "break.wav", "amp.nam"],
+        "the kick's slice is the kick's line"
+    );
+
+    rig.app.run_menu("media.collect");
+    rig.media_done();
+    assert_eq!(rig.app.message(), "Collected 6 files into audio/ and files/");
+    assert_eq!(rig.paths(), ["audio/kick.wav", "audio/snare.wav"]);
+    assert_eq!(fx_paths(&rig), ["files/hall.wav", "files/clap.wav", "audio/kick.wav", "files/break.wav", "files/amp.nam"]);
+    let project = rig.app.session().project();
+    let pads = &project.tracks[2].props.fx[0].pads;
+    let slice = moody_model::PadSound::Slice { file: "files/break.wav".into(), from: 4_800, to: 14_400 };
+    assert_eq!(pads[2].sound, Some(slice), "a slice keeps its ends");
+    let freeze = project.tracks[0].props.freeze.as_ref().unwrap();
+    assert_eq!(freeze.key, moody_engine::freeze::key(project, &project.tracks[0]), "still frozen");
+    assert_eq!(rig.app.freeze_state(kick), moody_ui::FreezeState::Frozen);
+    assert!(rig.app.media_rows().iter().all(|r| r.state == MediaState::Inside));
+    // The list, as it is seen.
+    rig.frame(vec![], NONE);
+    rig.look_at("collected", rig.media().zone);
+    rig.app.session_mut().undo();
+    assert!(fx_paths(&rig).iter().all(|p| Path::new(p).is_absolute()), "one undo step");
+    rig.app.session_mut().redo();
+    rig.app.write();
+    drop(rig);
+
+    let moved = scratch(&format!("{test}-elsewhere")).join("Their copy");
+    std::fs::rename(&dir, &moved).unwrap();
+    std::fs::remove_dir_all(scratch_keep(test).join("outside")).unwrap();
+    assert!(rendered(&moved, "media-collect-fx-after") == before, "it sounds as it did");
+    std::fs::rename(moved.join("files"), moved.join("away")).unwrap();
+    assert!(rendered(&moved, "media-collect-fx-without") != before, "the files are heard");
+    std::fs::rename(moved.join("away"), moved.join("files")).unwrap();
+    let rig = Rig::reopen(&format!("{test}-reopened"), &moved);
+    assert!(rig.app.offline().is_empty(), "{}", rig.app.message());
+}
+
+#[test]
+fn the_files_fx_play_from_are_listed_offline_when_gone_and_relinked_by_their_name() {
+    let test = "media-fx-moved";
+    let (rig, document) = outside_with_fx(test);
+    let dir = rig.app.store().unwrap().dir().to_path_buf();
+    drop(rig);
+    let before = rendered(&dir, "media-fx-moved-before");
+    let (outside, place) = (scratch_keep(test).join("outside"), scratch_keep(test).join("place"));
+    std::fs::rename(&outside, &place).unwrap();
+    // Too short for the slice played from it: not the same file, whatever its name.
+    tone(&place.join("another"), "break.wav", 500.0, 0.1);
+    let mut rig = Rig::reopen(&format!("{test}-reopened"), &document);
+    assert_eq!(rig.app.offline().len(), 6, "{:?}", rig.app.media_rows());
+    rig.app.run_menu("media.panel");
+    rig.frame(vec![], NONE);
+    let hall = rig.app.media_rows().iter().find(|r| r.name == "hall.wav").unwrap().source.id;
+    let row = rig.media().row(hall).unwrap();
+    rig.click(row.center(), NONE);
+    let said = rig.texts_in(rig.media().foot.expect("the File block"));
+    assert!(said.iter().any(|t| t == "Convolution on kick"), "{said:?}");
+    rig.look_at("offline", rig.media().zone);
+
+    rig.palette("Relink missing files from a place", &[&place.to_string_lossy()]);
+    rig.media_done();
+    assert!(rig.app.offline().is_empty(), "{}", rig.app.message());
+    assert!(fx_paths(&rig).iter().all(|p| Path::new(p).parent() == Some(&*place)), "{:?}", fx_paths(&rig));
+    assert_eq!(rig.undo_title().as_deref(), Some("Relink media"));
+    rig.app.write();
+    assert!(rendered(&dir, "media-fx-moved-after") == before, "it sounds as it did");
+}

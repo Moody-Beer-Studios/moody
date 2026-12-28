@@ -796,7 +796,7 @@ Night Bus/
   document recorded. Its items are drawn hatched in the clip colour with "· offline"
   after the name; the status line names what is missing and the Media panel (lower zone,
   File ▸ Media files) opens itself if the zone is free. The panel lists the files items
-  use (unused sources are left out), each offline (with why), outside the project, or in
+  and fx use (unused sources are left out), each offline (with why), outside the project, or in
   it. Relink looks through a folder (or the folder of one chosen file) on a thread of its
   own, up to 12 folders deep, skipping hidden entries and links: a file is taken for a
   missing one with the same name and the same rate, channels and length (in its header),
@@ -808,10 +808,19 @@ Night Bus/
   names or the next free one ("kick 2.wav"), reusing a file already there with the same
   content; copies are written under a hidden name and renamed when whole, and a cancel or
   failure removes every copy that job made. Offline files are not collected. Both end in
-  one undo step ("Relink media", "Collect media", `Op::SetSource`); undo points the
+  one undo step ("Relink media", "Collect media", `Txn::move_files`); undo points the
   document back, the copies stay on disk. Both are refused while the project is read-only.
   The chooser is AppKit's open panel, modeless; with `Options::finder` off (the tests) it
   is never opened.
+- **The files fx play from** (`moody-model/src/fxfiles.rs`: a convolution's or cab's
+  response, an amp's capture, a Sampler's sound, a Drum machine's pads and slices, a pedal
+  board's nodes) are paths in the slots, relative to the project's folder when inside it, as
+  a source's. The rack makes them whole as it reads them (`FxSlot::whole_paths`, from
+  `Media::folder`). They are in the same list, search and collect as the sources, under an id
+  made from their path (`relink::fx_source`); one an item plays too is its source's line, and
+  every use of a file moves with it. The document keeps no hash of them: a file is found by
+  its name, and has to be long enough for the slices played from it. Collect puts those only
+  fx use in `files/`. A track that was frozen stays so: its key is written anew.
 
 ## 10. Actions and undo
 

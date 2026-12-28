@@ -506,11 +506,22 @@ pub fn save_wav(path: &Path, rate: u32, interleaved: &[f32]) -> Result<(), Error
 pub struct Media {
     audio: HashMap<SourceId, Arc<Audio>>,
     sung: HashMap<SourceId, Arc<Sung>>,
+    folder: PathBuf,
 }
 
 impl Media {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The project's folder, where the files its fx play from are looked up; empty for a
+    /// project without one.
+    pub fn set_folder(&mut self, folder: &Path) {
+        self.folder = folder.to_path_buf();
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     pub fn insert(&mut self, id: SourceId, audio: Audio) {

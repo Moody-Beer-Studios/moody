@@ -5,10 +5,12 @@
 //! Night Bus/
 //! ├─ Night Bus.moody    the document: JSON with a stable order
 //! ├─ audio/             recordings, never rewritten
+//! ├─ files/             what fx play from, once collected
 //! └─ .moody/            disposable
 //! ```
 
 use moody_model::Project;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -132,6 +134,11 @@ impl Store {
         self.dir().join("audio")
     }
 
+    /// Where collected files go that only fx play from: responses, captures, a kit's samples.
+    pub fn files_dir(&self) -> PathBuf {
+        self.dir().join("files")
+    }
+
     /// A new file in `audio/` for a recording on the track called `track`, named after
     /// the track and the current date and time. Makes the folder if it is not there.
     pub fn recording_path(&self, track: &str) -> Result<PathBuf, StoreError> {
@@ -213,16 +220,20 @@ impl Store {
     /// How a source at `file` is written in the document: relative to the project folder
     /// with forward slashes when it is inside it, absolute otherwise.
     pub fn source_path(&self, file: &Path) -> String {
-        match file.strip_prefix(self.dir()) {
-            Ok(inside) => inside.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"),
-            Err(_) => file.to_string_lossy().to_string(),
-        }
+        source_path(self.dir(), file)
     }
 
     /// The file a source path from the document points at.
     pub fn resolve(&self, source_path: &str) -> PathBuf {
         let path = Path::new(source_path);
         if path.is_absolute() { path.to_path_buf() } else { self.dir().join(path) }
+    }
+}
+
+pub(crate) fn source_path(dir: &Path, file: &Path) -> String {
+    match file.strip_prefix(dir) {
+        Ok(inside) => inside.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"),
+        Err(_) => file.to_string_lossy().to_string(),
     }
 }
 
@@ -346,6 +357,25 @@ impl Store {
                     copied.referred += 1;
                 }
             }
+        }
+        // The files its fx play from, the same way. A slice's may be a recording's, linked
+        // already; one that is missing stays as it is, to be relinked in the copy.
+        let used: BTreeSet<String> = project.fx_files().iter().map(|f| f.path.to_string()).collect();
+        let mut elsewhere = BTreeMap::new();
+        for path in used.into_iter().filter(|p| !Path::new(p).is_absolute()) {
+            let (from, to) = (self.resolve(&path), copy.resolve(&path));
+            if to.exists() || !from.is_file() {
+                continue;
+            }
+            if let Some(dir) = to.parent() {
+                fs::create_dir_all(dir).map_err(io(dir))?;
+            }
+            if fs::hard_link(&from, &to).is_err() {
+                elsewhere.insert(path, from.to_string_lossy().to_string());
+            }
+        }
+        for op in project.move_fx_files(&elsewhere) {
+            op.apply(&mut project).map_err(|e| StoreError(e.to_string()))?;
         }
         copy.save(&project)?;
         // Small files that belong to the project; a missing one is simply not there.

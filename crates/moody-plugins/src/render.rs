@@ -778,6 +778,7 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
 
     // The audio, as the window reads it.
     let mut media = Media::new();
+    media.set_folder(store.dir());
     let audio = moody_engine::AudioCache::new(&ask.cache_dir);
     for source in &project.sources {
         match audio.open(&store.resolve(&source.path), &source.hash, moody_engine::own_source(&source.path)) {
