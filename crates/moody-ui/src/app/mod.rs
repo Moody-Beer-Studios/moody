@@ -11,6 +11,7 @@ mod record;
 mod retry;
 mod status;
 mod transport;
+mod trouble;
 
 pub(crate) use retry::{BRING_BACK, RETRY};
 
@@ -128,6 +129,9 @@ struct Recording {
     at: f64,
     /// Which try at this take it is.
     tried: u32,
+    /// The dropouts the output had counted, and where the transport was at each since.
+    dropouts: u32,
+    gaps: Vec<f64>,
 }
 
 impl Recording {
@@ -1359,7 +1363,9 @@ impl App {
         }
         let what = if self.recording.is_some() {
             self.finish_recording();
-            "the recording so far was kept".to_string()
+            let said = std::mem::take(&mut self.message);
+            let sep = if said.is_empty() { "" } else { " · " };
+            format!("the recording so far was kept{sep}{said}")
         } else {
             format!("paused at {}", self.position_text(self.cursor()).replace("   ", " · "))
         };
@@ -1938,6 +1944,8 @@ mod record_mute_tests {
             last_pos: 0.0,
             at: 4.0,
             tried: 1,
+            dropouts: 0,
+            gaps: Vec::new(),
         };
         let want = |until| tracks.iter().map(|t| RecordMute { track: *t, from: 4.0, until }).collect::<Vec<_>>();
         assert_eq!(record_mutes(Some(&recording)), want(Some(8.0)));

@@ -22,7 +22,7 @@ use crate::workgroup::Workgroup;
 use assert_no_alloc::assert_no_alloc;
 use std::f64::consts::TAU;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -138,6 +138,34 @@ fn ns(frame: u64) -> u64 {
     (frame as u128 * 1_000_000_000 / RATE as u128) as u64
 }
 
+/// What goes wrong with the input when asked to: how much hotter it is played, and buffers
+/// that never come.
+#[derive(Default)]
+pub(crate) struct Trouble {
+    /// A factor, as f32 bits; 0 for none.
+    hot: AtomicU32,
+    skip: AtomicU32,
+}
+
+impl Trouble {
+    pub fn play_at(&self, factor: f32) {
+        self.hot.store(factor.to_bits(), Relaxed);
+    }
+
+    /// The input's next buffer is dropped, and it says so.
+    pub fn drop_buffer(&self) {
+        self.skip.fetch_add(1, Relaxed);
+    }
+
+    fn factor(&self) -> f32 {
+        Some(f32::from_bits(self.hot.load(Relaxed))).filter(|f| *f > 0.0).unwrap_or(1.0)
+    }
+
+    fn skips(&self) -> bool {
+        self.skip.try_update(Relaxed, Relaxed, |n| n.checked_sub(1)).is_ok()
+    }
+}
+
 /// The two callbacks and what they own.
 struct Core {
     processor: Option<Processor>,
@@ -163,12 +191,19 @@ struct Core {
     gone: Arc<AtomicBool>,
     /// The input alone unplugged: the output runs on, the input gives nothing.
     input_gone: Arc<AtomicBool>,
+    trouble: Arc<Trouble>,
     /// The simulated MIDI ports, played on this clock.
     midi: Arc<crate::midi_io::SimMidi>,
 }
 
 impl Core {
-    fn new(stats: Arc<Stats>, gone: Arc<AtomicBool>, input_gone: Arc<AtomicBool>, midi: Arc<crate::midi_io::SimMidi>) -> Self {
+    fn new(
+        stats: Arc<Stats>,
+        gone: Arc<AtomicBool>,
+        input_gone: Arc<AtomicBool>,
+        trouble: Arc<Trouble>,
+        midi: Arc<crate::midi_io::SimMidi>,
+    ) -> Self {
         let (out, input) = (Vec::new(), Vec::new());
         let (outputs, inputs) = (OUTPUTS as usize, INPUTS as usize);
         let mut core = Self {
@@ -187,6 +222,7 @@ impl Core {
             stats,
             gone,
             input_gone,
+            trouble,
             midi,
         };
         core.resize(BUFFER);
@@ -220,11 +256,17 @@ impl Core {
             let (first, end) = (own(self.clock), own(self.clock + frames as u64));
             let input = &mut self.input[..(end - first) as usize * self.inputs];
             let inputs = self.inputs;
+            let factor = self.trouble.factor();
+            let skipped = self.trouble.skips();
             assert_no_alloc(|| {
+                if skipped {
+                    feed.dropouts().fetch_add(1, Relaxed);
+                    return;
+                }
                 for (i, frame) in input.chunks_exact_mut(inputs).enumerate() {
                     let at = (first + i as u64) as f64 * RATE as f64 / rate as f64 - INPUT_LATENCY_FRAMES as f64;
                     for (c, s) in frame.iter_mut().enumerate() {
-                        *s = signal_at(c, at);
+                        *s = (signal_at(c, at) * factor).clamp(-1.0, 1.0);
                     }
                 }
                 feed.push(input, at, INPUT_LATENCY_NS);
@@ -374,6 +416,7 @@ pub(crate) struct SimDevice {
     gone: Arc<AtomicBool>,
     input_gone: Arc<AtomicBool>,
     input_lost: Arc<AtomicBool>,
+    pub trouble: Arc<Trouble>,
     /// Unplugged until plugged back in: opening fails meanwhile.
     output_out: bool,
     input_out: bool,
@@ -399,13 +442,15 @@ impl SimDevice {
         let gone = Arc::new(AtomicBool::new(false));
         let input_gone = Arc::new(AtomicBool::new(false));
         let midi = Arc::new(crate::midi_io::SimMidi::default());
-        let core = Core::new(stats.clone(), gone.clone(), input_gone.clone(), midi.clone());
+        let trouble = Arc::new(Trouble::default());
+        let core = Core::new(stats.clone(), gone.clone(), input_gone.clone(), trouble.clone(), midi.clone());
         Self {
             drive,
             state: State::Here(Box::new(core)),
             stats,
             gone,
             input_gone,
+            trouble,
             output_out: false,
             input_out: false,
             input_lost: Arc::new(AtomicBool::new(false)),
@@ -510,7 +555,10 @@ impl SimDevice {
             let State::Away { tx, thread } = std::mem::replace(&mut self.state, State::Moving) else { unreachable!() };
             let _ = tx.send(ToThread::Stop);
             // A thread that panicked took its callbacks with it; start from nothing.
-            let fresh = || Box::new(Core::new(self.stats.clone(), self.gone.clone(), self.input_gone.clone(), self.midi.clone()));
+            let fresh = || {
+                let (gone, input_gone) = (self.gone.clone(), self.input_gone.clone());
+                Box::new(Core::new(self.stats.clone(), gone, input_gone, self.trouble.clone(), self.midi.clone()))
+            };
             let core = thread.join().unwrap_or_else(|_| fresh());
             self.state = State::Here(core);
         }
@@ -638,7 +686,7 @@ mod tests {
             let (mut processor, mut control) = Processor::new(Arc::new(Plan::empty(RATE as f64)));
             processor.stamp(0, 0);
             let recorder = Recorder::spawn(control.syncs.take().unwrap());
-            let mut core = Core::new(Arc::default(), Arc::default(), Arc::default(), Arc::default());
+            let mut core = Core::new(Arc::default(), Arc::default(), Arc::default(), Default::default(), Arc::default());
             core.on_page = true;
             core.processor = Some(processor);
             core.feed = Some(recorder.open(RATE, 2));

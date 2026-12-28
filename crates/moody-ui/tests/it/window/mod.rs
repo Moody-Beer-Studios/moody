@@ -70,6 +70,7 @@ mod tracklist;
 mod tracks;
 pub(crate) mod transients;
 mod transport;
+mod trouble;
 mod updates;
 mod versions;
 mod view;

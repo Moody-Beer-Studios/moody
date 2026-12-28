@@ -785,6 +785,21 @@ impl Engine {
         }
     }
 
+    /// Has the simulated input drop its next buffer and say so, as a device that is late does.
+    pub fn sim_input_xrun(&mut self) {
+        if let Some(sim) = &self.sim {
+            sim.trouble.drop_buffer();
+        }
+    }
+
+    /// Plays the simulated input `factor` times as loud, cut off at full scale as a converter
+    /// does.
+    pub fn sim_input_level(&mut self, factor: f32) {
+        if let Some(sim) = &self.sim {
+            sim.trouble.play_at(factor);
+        }
+    }
+
     /// Makes the simulated devices these, the first the system's default.
     pub fn sim_set_devices(&mut self, devices: Vec<SimSpec>) {
         if let Some(sim) = &mut self.sim {
