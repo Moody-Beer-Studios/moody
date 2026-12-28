@@ -6,6 +6,7 @@ mod ahead;
 mod auto;
 mod capture;
 mod click;
+mod compare;
 #[cfg(target_os = "macos")]
 mod coreaudio;
 pub mod decode;
@@ -30,6 +31,7 @@ mod processor;
 mod rack;
 mod reader;
 mod recorder;
+mod reference;
 pub mod render;
 pub mod sim;
 mod tune;
@@ -38,6 +40,7 @@ mod workgroup;
 
 pub use ahead::{DEFAULT_MS as RENDER_AHEAD_MS, StopMode};
 pub use capture::{CAPTURE_SECS, CaptureSpec, Captured, MIN_PIECE_SECS, capture_bytes};
+pub use compare::Compared;
 pub use device::Load;
 pub use devices::{BUFFERS, Choice, DeviceInfo, DeviceList, RATES, pick};
 pub use ear::{Ear, own_microphone};
@@ -55,6 +58,7 @@ pub use pool::{Pool, Threads};
 pub use processor::{Cmd, Control, Listen, MAX_BLOCK, METERED, Processor, Route, Scratch, Shared, TEST_SECS, render};
 pub use rack::{FxFactory, Layout, Lend, Rack, board_param_id, builtins, make_board, make_builtin, make_builtin_slot, pad_specs};
 pub use recorder::{Feed, LIVE_BINS_PER_SECOND, LiveTake, Recorder, Sync, Take, TakeSpec};
+pub use reference::{Reference, Referred};
 pub use sim::{Drive, SimSpec};
 pub use workgroup::Workgroup;
 

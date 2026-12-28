@@ -87,7 +87,7 @@ fn glide(out: &mut [f32], from: f32, to: f32, step: f32) -> f32 {
 }
 
 /// `g` a step nearer `to`, landing on it exactly.
-fn toward(g: f32, to: f32, step: f32) -> f32 {
+pub(crate) fn toward(g: f32, to: f32, step: f32) -> f32 {
     if (to - g).abs() <= step { to } else { g + step.copysign(to - g) }
 }
 
@@ -136,6 +136,15 @@ pub enum Cmd {
     Pool(Option<Arc<Workers>>),
     /// The monitor section (X-8): what the mix's own outputs hear, after the master.
     Listen(Listen),
+    /// The passage to hold the mix against, and the gain that makes it as loud
+    /// (`reference.rs`), or none.
+    Reference(Option<crate::reference::Matched>),
+    /// Whether the reference is heard in the mix's place, whether it runs on, and its gain.
+    Refer {
+        heard: bool,
+        running: bool,
+        gain: f32,
+    },
     /// The live MIDI input, or `None` once its ports are closed (`midi.rs`).
     MidiIn(Option<Box<crate::midi::LiveIn>>),
     /// A note sounded from the window on a track (`midi::track_key`), for so many frames.
@@ -188,6 +197,7 @@ pub(crate) enum Garbage {
     Pool(#[allow(dead_code)] Arc<Workers>),
     Session(#[allow(dead_code)] Arc<crate::ahead::Session>),
     Click(#[allow(dead_code)] Arc<Vec<f32>>),
+    Reference(#[allow(dead_code)] crate::reference::Matched),
 }
 
 /// The stretches of the song an arrangement plays, start and end in seconds, in order
@@ -264,6 +274,8 @@ pub struct Shared {
     latency_ns: AtomicU64,
     /// The test sound is playing.
     testing: AtomicBool,
+    /// What the window reads of the reference and of the mix it is matched to.
+    pub(crate) reference: crate::reference::Said,
 }
 
 /// How many of a device's outputs have a peak of their own.
@@ -421,6 +433,8 @@ pub struct Processor {
     /// Offline, for a pass that writes stems alone: the tracks that neither are one of them
     /// nor feed one, which are not run at all (empty: every track runs).
     idle: Vec<bool>,
+    /// What is heard in the mix's place, and how loud the mix was (`reference.rs`).
+    reference: crate::reference::Playing,
     listen: Listen,
     /// The monitor gain reached at the end of the last block, which the next glides on from.
     listen_gain: f32,
@@ -591,8 +605,10 @@ impl Processor {
         let shared = Arc::new(Shared::default());
         let scratch = Box::new(Scratch::new(plan.room().max(Room { buses: MIN_BUSES, ..Room::default() })));
         let (midi, heard, midi_out) = crate::midi::MidiRt::new();
+        let reference = crate::reference::Playing::new(plan.rate);
         let processor = Self {
             plan,
+            reference,
             anchor: 0.0,
             frames: 0,
             playing: false,
@@ -958,11 +974,16 @@ impl Processor {
             }
             instance.reset();
             fx.wet.forget();
+            if let Some((side, _)) = &fx.compare {
+                // SAFETY: as the fx's own cell.
+                unsafe { side.get() }.jump();
+            }
         }
         // What follows the rings is the device's processor's.
         if self.ahead.role == Role::Renderer {
             return;
         }
+        self.reference.jump();
         for delay in self.plan.delays() {
             // SAFETY: as above.
             unsafe { delay.get() }.clear();
@@ -982,6 +1003,7 @@ impl Processor {
         self.stand();
         self.settle();
         self.test = None;
+        self.reference.halt();
         self.shared.set_testing(false);
         self.shared.playing.store(false, Relaxed);
         self.shared.pos.store(self.pos().to_bits(), Relaxed);
@@ -1120,6 +1142,12 @@ impl Processor {
                     }
                 }
                 Cmd::Listen(listen) => self.listen = listen,
+                Cmd::Reference(next) => {
+                    if let Some(old) = self.reference.offer(next) {
+                        let _ = self.retired.push(Garbage::Reference(old));
+                    }
+                }
+                Cmd::Refer { heard, running, gain } => self.reference.refer(heard, running, gain),
                 Cmd::TestSound(on) => self.test = on.then_some(0),
                 Cmd::MidiIn(input) => {
                     if let Some(old) = self.midi.set_input(input) {
@@ -1747,9 +1775,19 @@ impl Processor {
             }
             peak = [peak[0].max(here[0]), peak[1].max(here[1])];
             let mut loudest = here[0].max(here[1]);
+            let (l, r) = (&mut self.l[..n], &mut self.r[..n]);
+            if self.soft && self.playing {
+                self.reference.measure(l, r, &self.shared.reference);
+            }
+            if !self.retired.is_full()
+                && let Some(old) = self.reference.swap()
+            {
+                let _ = self.retired.push(Garbage::Reference(old));
+            }
+            let referred = self.reference.play(l, r, SLEW / rate as f32, rate);
             self.play_tried(n);
             self.listen_gain = listen(self.listen, self.listen_gain, &mut self.l[..n], &mut self.r[..n]);
-            if mixed {
+            if mixed || referred {
                 let step = SLEW / self.plan.rate as f32;
                 let dry = &mut Dry { l: &mut self.lane.tl, r: &mut self.lane.tr, step, ringing: self.ringing };
                 run_chain(&self.plan.listen_fx, &mut self.l[..n], &mut self.r[..n], None, dry);
@@ -1784,6 +1822,7 @@ impl Processor {
             let old = f32::from_bits(slot.load(Relaxed));
             slot.store(old.max(peak).to_bits(), Relaxed);
         }
+        self.reference.say(&self.shared.reference);
         self.shared.pos.store(self.heard().to_bits(), Relaxed);
         self.shared.playing.store(self.playing, Relaxed);
         self.shared.leg.store(self.leg.map_or(0, |n| n as u64 + 1), Relaxed);
@@ -2568,6 +2607,22 @@ fn switched(fx: &PlanFx, instance: &mut dyn moody_dsp::fx::Fx, wet: f32) {
     }
 }
 
+/// Keeps what goes into an fx that is compared with it (`compare.rs`).
+fn keep_plain(fx: &PlanFx, l: &[f32], r: Option<&[f32]>) {
+    if let Some((side, latency)) = &fx.compare {
+        // SAFETY: the processor's thread runs the plan, one cell at a time.
+        unsafe { side.get() }.keep(l, r, *latency);
+    }
+}
+
+/// Puts what went into an fx that is compared in the place of what came out, if that is heard.
+fn choose_side(fx: &PlanFx, l: &mut [f32], r: Option<&mut [f32]>, step: f32) {
+    if let Some((side, _)) = &fx.compare {
+        // SAFETY: as `keep_plain`.
+        unsafe { side.get() }.choose(l, r, step);
+    }
+}
+
 fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], notes: Option<(usize, &[MidiEvent], u32)>, dry: &mut Dry) {
     let n = l.len();
     for (place, fx) in chain.iter().enumerate() {
@@ -2582,18 +2637,20 @@ fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], notes: Option<(usiz
             continue;
         }
         give_notes(instance.as_mut(), place, notes);
+        keep_plain(fx, l, Some(r));
         if wet == to {
             instance.process(l, r);
-            continue;
+        } else {
+            dry.l[..n].copy_from_slice(l);
+            dry.r[..n].copy_from_slice(r);
+            ease(l, wet, to, dry.step);
+            ease(r, wet, to, dry.step);
+            instance.process(l, r);
+            crossfade(l, &dry.l[..n], wet, to, dry.step);
+            let wet = crossfade(r, &dry.r[..n], wet, to, dry.step);
+            switched(fx, instance.as_mut(), wet);
         }
-        dry.l[..n].copy_from_slice(l);
-        dry.r[..n].copy_from_slice(r);
-        ease(l, wet, to, dry.step);
-        ease(r, wet, to, dry.step);
-        instance.process(l, r);
-        crossfade(l, &dry.l[..n], wet, to, dry.step);
-        let wet = crossfade(r, &dry.r[..n], wet, to, dry.step);
-        switched(fx, instance.as_mut(), wet);
+        choose_side(fx, l, Some(r), dry.step);
     }
 }
 
@@ -2611,15 +2668,17 @@ fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], notes: Opt
             continue;
         }
         give_notes(instance.as_mut(), place, notes);
+        keep_plain(fx, x, None);
         if wet == to {
             instance.process_mono(x, spare);
-            continue;
+        } else {
+            dry.l[..n].copy_from_slice(x);
+            ease(x, wet, to, dry.step);
+            instance.process_mono(x, spare);
+            let wet = crossfade(x, &dry.l[..n], wet, to, dry.step);
+            switched(fx, instance.as_mut(), wet);
         }
-        dry.l[..n].copy_from_slice(x);
-        ease(x, wet, to, dry.step);
-        instance.process_mono(x, spare);
-        let wet = crossfade(x, &dry.l[..n], wet, to, dry.step);
-        switched(fx, instance.as_mut(), wet);
+        choose_side(fx, x, None, dry.step);
     }
 }
 
