@@ -56,8 +56,17 @@ impl Message {
         }
     }
 
+    /// "CC 64", "Note 36", "Program 5".
+    pub fn text(self) -> String {
+        match self {
+            Self::Cc(n) => Control::Cc(n).text(),
+            Self::Note(n) => Control::Note(n).text(),
+            Self::Program(n) => format!("Program {n}"),
+        }
+    }
+
     /// Reads "cc 64", "note 36" or "program 5".
-    fn parse(text: &str) -> Option<Self> {
+    pub fn parse(text: &str) -> Option<Self> {
         if let Some(control) = Control::parse(text) {
             return Some(Self::of(control));
         }
@@ -76,7 +85,18 @@ pub(crate) enum On {
 }
 
 impl On {
-    fn meets(self, other: Self) -> bool {
+    pub const ALL: [Self; 3] = [Self::Press, Self::Release, Self::Both];
+
+    /// As the file has it.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Press => "press",
+            Self::Release => "release",
+            Self::Both => "both",
+        }
+    }
+
+    pub fn meets(self, other: Self) -> bool {
         self == other || self == Self::Both || other == Self::Both
     }
 }
@@ -95,14 +115,19 @@ pub(crate) struct Trigger {
 pub(crate) type Came<'a> = (Message, u8, &'a str);
 
 impl Trigger {
-    fn hears(&self, (message, channel, input): Came) -> bool {
+    /// The trigger of a `[[midi]]`, when it can be read.
+    pub fn of(table: &Table) -> Option<Self> {
+        read(table, &|_, _| Ok(())).ok().map(|bind| bind.trigger)
+    }
+
+    pub fn hears(&self, (message, channel, input): Came) -> bool {
         self.message == message
             && self.channel.is_none_or(|c| c == channel)
             && self.input.as_deref().map_or(input != TRACKPAD_PORT, |i| i == input)
     }
 
     /// The more it names, the sooner it answers.
-    fn names(&self) -> (bool, bool) {
+    pub fn names(&self) -> (bool, bool) {
         (self.input.is_some(), self.channel.is_some())
     }
 
@@ -189,9 +214,9 @@ pub(crate) fn read_all(tables: &ArrayOfTables, check: Check, binds: &mut Vec<Mid
 
 /// How a control was moved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Moved {
+pub(crate) struct Moved {
     /// The way it went.
-    on: On,
+    pub on: On,
     /// Where it was is not known: for a switch that stays down either way is a tap.
     first: bool,
 }
@@ -224,6 +249,25 @@ pub(crate) struct MidiActions {
     asked: Vec<(String, Value)>,
     /// Whether a message wakes the window.
     wakes: bool,
+    /// Where what is bound came from last: its input and channel.
+    pub last: HashMap<Message, (String, u8)>,
+    /// The binding whose menu is open (`switches.rs`).
+    pub menu: Option<MidiBind>,
+}
+
+impl MidiActions {
+    /// Whether `came`, doing `heard`, is a press or a release.
+    pub fn moved(&mut self, came: Came, heard: Heard, now: f64) -> Option<Moved> {
+        let value = match heard {
+            Heard::Sent(value) => Some(value),
+            Heard::Turned(at) => Some((at * 127.0).round() as u8),
+            Heard::Struck | Heard::LetGo => None,
+        };
+        match (came.0, value) {
+            (Message::Cc(cc), Some(value)) => self.stands.moved((cc, came.1, came.2), value, now),
+            _ => Some(Moved { on: if heard == Heard::LetGo { On::Release } else { On::Press }, first: false }),
+        }
+    }
 }
 
 impl App {
@@ -248,16 +292,8 @@ impl App {
         if !self.keymap.midi.iter().any(|b| b.trigger.hears(came)) {
             return;
         }
-        let value = match heard {
-            Heard::Sent(value) => Some(value),
-            Heard::Turned(at) => Some((at * 127.0).round() as u8),
-            Heard::Struck | Heard::LetGo => None,
-        };
-        let moved = match (came.0, value) {
-            (Message::Cc(cc), Some(value)) => self.midi_actions.stands.moved((cc, came.1, came.2), value, now),
-            _ => Some(Moved { on: if heard == Heard::LetGo { On::Release } else { On::Press }, first: false }),
-        };
-        if let Some(bind) = moved.and_then(|moved| self.action_of(came, moved)) {
+        self.midi_actions.last.insert(came.0, (came.2.to_string(), came.1));
+        if let Some(bind) = self.midi_actions.moved(came, heard, now).and_then(|moved| self.action_of(came, moved)) {
             let asked = (bind.action.clone(), bind.args.clone());
             self.midi_actions.asked.push(asked);
         }
