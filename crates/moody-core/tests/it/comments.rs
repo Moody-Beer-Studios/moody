@@ -334,14 +334,87 @@ fn next_and_previous_comment_step_the_playhead_through_the_open_ones() {
     assert_eq!(a.s.view().conversation, Some(item));
 }
 
+/// Plays `order` as an arrangement of its own, and applies it.
+fn apply(s: &mut Session, order: &[(&str, u32)]) {
+    s.run("arrangement.new", json!(null)).unwrap();
+    while !s.project().props.arrangements[0].entries.is_empty() {
+        s.run("arrangement.remove_entry", json!({ "entry": 1 })).unwrap();
+    }
+    for (section, times) in order {
+        s.run("arrangement.add_entry", json!({ "section": section, "times": times })).unwrap();
+    }
+    s.run("arrangement.apply", json!(null)).unwrap();
+}
+
 #[test]
-fn applying_an_arrangement_leaves_a_comment_on_a_bar_where_it_is() {
+fn applying_an_arrangement_takes_a_comment_on_a_bar_along_to_where_its_music_first_plays() {
+    // Verse 4–8 s, chorus 8–12 s.
     let mut a = song();
-    let c = a.s.start_conversation(Target::Bar { at: 20 * BEAT }, "Chorus, bar 2").unwrap();
-    a.s.run("arrangement.new", json!(null)).unwrap();
-    a.s.run("arrangement.add_entry", json!({ "section": "Chorus" })).unwrap();
-    a.s.run("arrangement.apply", json!(null)).unwrap();
-    assert_eq!(on(&a.s, c), Target::Bar { at: 20 * BEAT });
+    let chorus = a.s.start_conversation(Target::Bar { at: 20 * BEAT }, "Chorus, bar 2").unwrap();
+    let verse = a.s.start_conversation(Target::Bar { at: 8 * BEAT }, "Verse, bar 1").unwrap();
+    let fill = a.s.start_conversation(Target::Stretch { start: 18 * BEAT, end: 22 * BEAT }, "This fill").unwrap();
+    apply(&mut a.s, &[("Chorus", 2), ("Verse", 1), ("Chorus", 1)]);
+    let after = |s: &Session| {
+        assert_eq!(on(s, chorus), Target::Bar { at: 4 * BEAT });
+        assert_eq!(on(s, fill), Target::Stretch { start: 2 * BEAT, end: 6 * BEAT });
+        assert_eq!(on(s, verse), Target::Bar { at: 16 * BEAT });
+    };
+    after(&a.s);
+    a.s.undo();
+    assert_eq!(on(&a.s, chorus), Target::Bar { at: 20 * BEAT });
+    assert_eq!(on(&a.s, fill), Target::Stretch { start: 18 * BEAT, end: 22 * BEAT });
+    assert_eq!(on(&a.s, verse), Target::Bar { at: 8 * BEAT });
+    a.s.redo();
+    after(&a.s);
+}
+
+#[test]
+fn a_comment_on_music_an_arrangement_leaves_out_is_on_the_section_that_went_until_undo() {
+    let mut a = song();
+    let verse = a.s.project().props.sections[0].id;
+    let bar = a.s.start_conversation(Target::Bar { at: 10 * BEAT }, "Too slow").unwrap();
+    let stretch = a.s.start_conversation(Target::Stretch { start: 9 * BEAT, end: 12 * BEAT }, "And here").unwrap();
+    let before = a.s.start_conversation(Target::Bar { at: 2 * BEAT }, "In no section").unwrap();
+    apply(&mut a.s, &[("Chorus", 1)]);
+    for c in [bar, stretch] {
+        assert_eq!(on(&a.s, c), Target::Section { section: verse });
+        assert!(!on(&a.s, c).exists_in(a.s.project()));
+    }
+    assert_eq!(on(&a.s, before), Target::Song);
+    a.s.undo();
+    assert_eq!(on(&a.s, bar), Target::Bar { at: 10 * BEAT });
+    assert_eq!(on(&a.s, stretch), Target::Stretch { start: 9 * BEAT, end: 12 * BEAT });
+    assert_eq!(on(&a.s, before), Target::Bar { at: 2 * BEAT });
+    a.s.redo();
+    assert_eq!(on(&a.s, bar), Target::Section { section: verse });
+}
+
+#[test]
+fn a_stretch_over_sections_an_arrangement_parts_keeps_what_still_lies_together() {
+    let over = |start: i64, end: i64, order: &[(&str, u32)]| {
+        let mut a = song();
+        let c = a.s.start_conversation(Target::Stretch { start: start * BEAT, end: end * BEAT }, "All this").unwrap();
+        apply(&mut a.s, order);
+        on(&a.s, c)
+    };
+    let stretch = |start: i64, end: i64| Target::Stretch { start: start * BEAT, end: end * BEAT };
+    // All of both sections: in either order they still touch, and a repeat is inside.
+    assert_eq!(over(8, 24, &[("Chorus", 1), ("Verse", 1)]), stretch(0, 16));
+    assert_eq!(over(8, 24, &[("Verse", 2), ("Chorus", 1)]), stretch(0, 24));
+    // The repeat after it is not part of it.
+    assert_eq!(over(16, 24, &[("Verse", 1), ("Chorus", 3)]), stretch(8, 16));
+    // The end of the verse and one beat of the chorus, parted: the longer piece.
+    assert_eq!(over(13, 17, &[("Chorus", 1), ("Verse", 1)]), stretch(13, 16));
+}
+
+#[test]
+fn applying_an_arrangement_leaves_a_comment_on_an_item_on_that_item_alone() {
+    let mut a = song();
+    // The item at 6–8 s is in the verse; its copies and the others land over where it was.
+    let c = a.s.start_conversation(Target::Items { items: vec![a.other] }, "This one").unwrap();
+    apply(&mut a.s, &[("Verse", 4)]);
+    assert_eq!(on(&a.s, c), Target::Items { items: vec![a.other] });
+    assert_eq!(a.s.project().item(a.other).unwrap().item.start, 2.0);
 }
 
 #[test]

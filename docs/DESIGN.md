@@ -2485,7 +2485,10 @@ conflict. (A note, in Moody, is a MIDI note.)
   time*, *Cut* and *Paste time* move a comment on time as they move a marker (a stretch
   whose time all went is a bar), *Moving a section* takes the comments on its bars along;
   each as a `move` line after the edit, which the undo step remembers so that undo and redo
-  write the old place back. Applying an arrangement leaves them on their bars. A comment is
+  write the old place back. Applying an arrangement takes a comment on time to where its
+  music first plays (a stretch keeps the longest part that still lies together); one whose
+  music is left out is on the section that went, and reads as such in the list, or on the
+  song when it was in no section. A comment is
   never an undo step; a deleted item's conversation stays, and undo gives it its item back.
   Only the author edits or deletes a message, only the starter a conversation. The actions
   are `comment.add` (on the selected items, else the time range, else the bar at the
