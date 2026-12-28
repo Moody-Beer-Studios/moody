@@ -24,7 +24,7 @@ fn record(rig: &mut Rig, during: impl FnOnce(&mut Rig)) -> String {
 fn armed(name: &str) -> Rig {
     let drive = Some(moody_engine::Drive::Stepped);
     let settings = Some("pre_roll_bars = 0\npost_roll = 0\n");
-    let mut rig = Rig::open_on(name, vec![flat("trouble.wav", 0.1)], None, settings, drive);
+    let mut rig = Rig::open_on(name, vec![flat(&format!("{name}.wav"), 0.1)], None, settings, drive);
     rig.arm(0, 1);
     rig.wait(0.5);
     rig
