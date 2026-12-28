@@ -10,7 +10,7 @@ use moody_analysis::{AnalysisCache, PitchCache, PlayedCache, default_cache_dir};
 use moody_assistant::mcp::{self, Song};
 use moody_assistant::relay::Link;
 use moody_core::{Lock, Session, Store};
-use moody_model::{ConversationId, EventId, SourceId};
+use moody_model::{ConversationId, EventId, Project, SourceId};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -100,13 +100,20 @@ struct Files {
     client: Arc<Mutex<String>>,
 }
 
+/// A session of the project in `store`.
+fn session(project: Project, store: &Store) -> Session {
+    let mut session = Session::new(project);
+    session.set_folder(Some(store.dir()));
+    session
+}
+
 impl Files {
     fn open(path: &Path, cache: PathBuf) -> Result<Files, String> {
         let (store, project) = Store::open(path).map_err(|e| e.to_string())?;
         let mut files = Files {
             path: path.to_path_buf(),
             document: modified(&store.document()),
-            session: Session::new(project),
+            session: session(project, &store),
             store,
             comments: None,
             analyses: AnalysisCache::new(&cache),
@@ -174,7 +181,7 @@ impl Song for Files {
         if modified(&self.store.document()) != self.document {
             // Saved in the window since: the song as it is now, its analyses kept.
             let (store, project) = Store::open(&self.path).map_err(|e| e.to_string())?;
-            let mut session = Session::new(project);
+            let mut session = session(project, &store);
             for source in &session.project().sources.clone() {
                 if let Some(analysis) = self.session.analysis(source.id) {
                     session.set_analysis(source.id, Arc::clone(analysis));

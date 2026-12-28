@@ -291,3 +291,25 @@ fn an_idea_moved_to_its_place_takes_everything_and_its_document_is_named_after_i
     assert!(moved.move_to(other.dir()).unwrap_err().0.contains("there already"));
     assert!(Store::is_project(moved.dir()));
 }
+
+#[test]
+fn a_copy_takes_along_the_files_inside_the_folder_that_its_fx_play_from() {
+    use moody_model::{FxKind, FxSlot, Pad, PadSound, Track};
+    let dir = scratch("store-copy-fx-files");
+    let store = Store::create(&dir.join("Song")).unwrap();
+    fs::create_dir_all(store.files_dir()).unwrap();
+    fs::write(store.files_dir().join("clap.wav"), b"clap").unwrap();
+    let builtin = |name: &str| FxSlot::new(FxKind::Builtin { name: name.into(), version: 1, params: Default::default() });
+    let pad = |file: &str| Pad { key: 36, name: "Pad".into(), sound: Some(PadSound::File(file.into())), choke: 0, out: None };
+    let mut track = Track::new("Drums");
+    track.props.fx = vec![FxSlot { pads: vec![pad("files/clap.wav"), pad("files/gone.wav")], ..builtin("drums") }];
+    let mut project = Project::new();
+    project.tracks.push(track);
+    project.props.master.fx = vec![FxSlot { file: Some("files/clap.wav".into()), ..builtin("sampler") }];
+
+    let (copy, _) = store.copy_to_sibling(&project).unwrap();
+    assert_eq!(fs::read(copy.files_dir().join("clap.wav")).unwrap(), b"clap");
+    let (_, opened) = Store::open(copy.dir()).unwrap();
+    let paths: Vec<String> = opened.fx_files().iter().map(|f| f.path.to_string()).collect();
+    assert_eq!(paths, ["files/clap.wav", "files/gone.wav", "files/clap.wav"]);
+}

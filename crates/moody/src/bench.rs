@@ -87,6 +87,7 @@ fn bench(args: Args) -> Result<(), String> {
     let cache = args.cache_dir.clone().unwrap_or_else(moody_analysis::default_cache_dir);
     let (store, project) = Store::open(&args.project).map_err(|e| e.to_string())?;
     let mut media = Media::new();
+    media.set_folder(store.dir());
     let audio = AudioCache::new(&cache);
     for source in &project.sources {
         match audio.open(&store.resolve(&source.path), &source.hash, moody_engine::own_source(&source.path)) {

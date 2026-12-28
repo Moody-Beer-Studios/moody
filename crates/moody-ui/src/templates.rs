@@ -12,7 +12,7 @@ use moody_core::templates::{self as core, drop_items, drop_song, drop_unused_sou
 use moody_core::{Store, new_idea_dir};
 use moody_model::{Project, Track, TrackId};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -389,6 +389,31 @@ impl App {
                     return self.message = format!("cannot copy {}: {e}", file.display());
                 }
                 source.path = here.source_path(&to);
+            }
+        }
+        // So do the files the fx play from, where they are in the folder of the other project.
+        let used: BTreeSet<String> = coming.fx_files().iter().filter(|f| f.track.is_some()).map(|f| f.path.to_string()).collect();
+        let mut moved = BTreeMap::new();
+        for path in used.into_iter().filter(|p| !Path::new(p).is_absolute()) {
+            let file = store.resolve(&path);
+            if !file.is_file() {
+                continue;
+            }
+            let Some(here) = self.ensure_store() else { return };
+            let files = here.files_dir();
+            let to = free_name(&files, &file);
+            let copied = fs::create_dir_all(&files).and_then(|()| match fs::hard_link(&file, &to) {
+                Ok(()) => Ok(()),
+                Err(_) => fs::copy(&file, &to).map(|_| ()),
+            });
+            if let Err(e) = copied {
+                return self.message = format!("cannot copy {}: {e}", file.display());
+            }
+            moved.insert(path, here.source_path(&to));
+        }
+        for op in project.move_fx_files(&moved) {
+            if let Err(e) = op.apply(&mut project) {
+                return self.message = e.to_string();
             }
         }
         let count = coming.tracks.len();

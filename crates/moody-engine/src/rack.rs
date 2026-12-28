@@ -14,6 +14,7 @@ use moody_model::board::{BOARD, Board, IN, OUT, ValueKey};
 use moody_model::{FxId, FxKind, FxSlot, Pad, PadSound, SendId, TrackId};
 use std::cell::UnsafeCell;
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -347,6 +348,8 @@ pub(crate) struct Made {
 pub struct Rack {
     factory: FxFactory,
     rate: f64,
+    /// The project's folder, which its fx's files are looked up in.
+    folder: PathBuf,
     fx: HashMap<FxId, Instance>,
     /// Each line with the most frames it can delay by.
     delays: HashMap<Edge, (DelayCell, usize)>,
@@ -373,6 +376,7 @@ impl Rack {
         Self {
             factory,
             rate: 0.0,
+            folder: PathBuf::new(),
             fx: HashMap::new(),
             delays: HashMap::new(),
             used_fx: HashSet::new(),
@@ -518,8 +522,12 @@ impl Rack {
         self.held.contains(&id)
     }
 
-    /// Starts a compile at `rate`. Instances prepared for another rate are dropped.
-    pub(crate) fn begin(&mut self, rate: f64) {
+    /// Starts a compile at `rate` of the project in `folder`. Instances prepared for another
+    /// rate are dropped.
+    pub(crate) fn begin(&mut self, rate: f64, folder: &Path) {
+        if self.folder != folder {
+            self.folder = folder.to_path_buf();
+        }
         if rate != self.rate {
             self.fx.clear();
             self.delays.clear();
@@ -586,7 +594,8 @@ impl Rack {
             let (latency, notes, meter) = (instance.latency, instance.notes, instance.meter);
             return Some(Made { cell, wet, held, latency, params, notes, meter });
         }
-        let mut fx = match &slot.board {
+        let whole = slot.whole_paths(&self.folder);
+        let mut fx = match &whole.board {
             Some(board) if slot.kind.name() == BOARD => make_board(board, &|id, node| match node.kind {
                 FxKind::Plugin { .. } => {
                     let cell = on_board.iter().find(|(n, _)| *n == id)?.1.clone();
@@ -594,7 +603,7 @@ impl Rack {
                 }
                 FxKind::Builtin { .. } => make_builtin_slot(node),
             }),
-            _ => (self.factory)(slot)?,
+            _ => (self.factory)(&whole)?,
         };
         let (can, now) = match self.known.remove(&slot.id) {
             Some(known) => (known.can, known.channels),

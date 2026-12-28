@@ -968,7 +968,7 @@ pub(crate) fn compile_metered(
     dry: &[TrackId],
 ) -> Plan {
     meters.order.clear();
-    rack.begin(rate);
+    rack.begin(rate, media.folder());
     // Under a frozen folder nothing is computed (T-7): the tracks in it play at most a file.
     let iced = crate::freeze::iced(project);
     let (project, nowhere) = match &iced {

@@ -1,8 +1,8 @@
-//! The Media panel (S-7, S-8), in the lower zone: one list of the audio files the project
-//! uses, each marked as offline (with why), outside the project, or in it. A file or a
+//! The Media panel (S-7, S-8), in the lower zone: one list of the files the project uses, its
+//! items' and those its fx play from (responses, captures, samples), each marked as offline (with why), outside the project, or in it. A file or a
 //! folder dropped on it, chosen with "Relink…" or named to `media.relink`, is looked
 //! through for the missing ones (`relink.rs`); "Collect" copies the files from outside
-//! into `audio/`. Both run in the background with a bar and a cancel, and what they find
+//! into `audio/`, or `files/` for one only fx play from. Both run in the background with a bar and a cancel, and what they find
 //! changes the document in one undo step, which points the project back where it was:
 //! the files on disk stay.
 //!
@@ -18,7 +18,7 @@ use crate::panel::{self, Lower, PAD};
 use crate::relink::{self, Found, How, Outcome, Scope, Task, ToCollect};
 use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
-use moody_model::{Content, Op, Source, SourceId};
+use moody_model::{Content, Op, Project, Source, SourceId, TrackId};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -60,6 +60,10 @@ pub struct MediaRow {
 pub(crate) struct MediaPanel {
     /// The sources whose file could not be read, with why.
     pub offline: BTreeMap<SourceId, String>,
+    /// The files only fx play from, in the order of the document, as `relink::fx_source` has
+    /// them, and the document and folder they were gathered from.
+    fx: Vec<Source>,
+    fx_of: Option<(u64, PathBuf)>,
     /// How the last search found each file it found.
     found: HashMap<SourceId, How>,
     pub task: Option<Task>,
@@ -69,6 +73,8 @@ pub(crate) struct MediaPanel {
     looked: bool,
     /// What finds offered and is not yet relinked: every file that fits, best first.
     offers: Vec<Found>,
+    /// The files of the project's folder that the collect running names from there.
+    loose: Vec<(SourceId, PathBuf)>,
     /// The missing files the last find looked for.
     looked_for: Vec<SourceId>,
     /// What the system's chooser is asked for: a folder to find in, or to relink from.
@@ -94,11 +100,14 @@ impl Default for MediaPanel {
     fn default() -> Self {
         MediaPanel {
             offline: BTreeMap::new(),
+            fx: Vec::new(),
+            fx_of: None,
             found: HashMap::new(),
             task: None,
             auto: false,
             looked: false,
             offers: Vec::new(),
+            loose: Vec::new(),
             looked_for: Vec::new(),
             choosing_find: false,
             chosen: None,
@@ -117,6 +126,8 @@ impl MediaPanel {
     /// Forgets what belonged to the project that was open.
     pub fn clear(&mut self) {
         self.offline.clear();
+        self.fx.clear();
+        self.fx_of = None;
         self.found.clear();
         self.task = None;
         self.auto = false;
@@ -244,18 +255,90 @@ impl App {
         self.files.offline.contains_key(&id)
     }
 
-    /// The files the project's items use, in the order of the document, with where each
-    /// stands. Sources no item uses are left out: nothing would be heard of them.
-    pub fn media_rows(&self) -> Vec<MediaRow> {
+    /// The sources the project's items use.
+    fn used_sources(&self) -> BTreeSet<SourceId> {
+        let tracks = self.session.project().all_tracks();
+        let items = tracks.into_iter().flat_map(|t| t.items());
+        items.filter_map(|i| if let Content::Audio { source, .. } = i.content { Some(source) } else { None }).collect()
+    }
+
+    /// The file a path of the document points at.
+    fn whole(&self, path: &str) -> PathBuf {
+        self.store().map_or_else(|| PathBuf::from(path), |s| s.resolve(path))
+    }
+
+    /// The file a line of the list is of: a source of the document, or one only fx play from.
+    pub(crate) fn media_source(&self, id: SourceId) -> Option<&Source> {
+        self.session.project().source(id).or_else(|| self.files.fx.iter().find(|s| s.id == id))
+    }
+
+    /// Gathers the files only fx play from when the document or its folder changed, and looks
+    /// whether those new to the list are there. A file that an item plays too is its source's
+    /// line.
+    fn gather_fx_files(&mut self) {
+        let of = (self.session.revision(), self.store().map(|s| s.dir().to_path_buf()).unwrap_or_default());
+        if self.files.fx_of.as_ref() == Some(&of) {
+            return;
+        }
+        self.files.fx_of = Some(of);
         let project = self.session.project();
-        let mut used = BTreeSet::new();
-        for track in project.all_tracks() {
-            for item in track.items() {
-                if let Content::Audio { source, .. } = item.content {
-                    used.insert(source);
-                }
+        let uses = project.fx_files();
+        if uses.is_empty() && self.files.fx.is_empty() {
+            return;
+        }
+        let used = self.used_sources();
+        let sources: BTreeSet<PathBuf> =
+            project.sources.iter().filter(|s| used.contains(&s.id)).map(|s| self.whole(&s.path)).collect();
+        let mut now: Vec<Source> = Vec::new();
+        for file in uses {
+            match now.iter_mut().find(|s| s.path == file.path) {
+                Some(there) => there.frames = there.frames.max(file.until),
+                None if sources.contains(&self.whole(file.path)) => {}
+                None => now.push(relink::fx_source(file.path, file.until)),
             }
         }
+        let was = std::mem::take(&mut self.files.fx);
+        for gone in was.iter().filter(|s| now.iter().all(|n| n.id != s.id)) {
+            self.files.offline.remove(&gone.id);
+            self.files.offers.retain(|o| o.source != gone.id);
+        }
+        for new in now.iter().filter(|s| was.iter().all(|w| w.id != s.id)) {
+            if !self.whole(&new.path).is_file() {
+                self.files.offline.insert(new.id, "not found".into());
+            }
+        }
+        self.files.fx = now;
+    }
+
+    /// The fx that play from the file at `path`, each once: "Amp on Guitar".
+    pub(crate) fn fx_playing(&self, path: &str) -> Vec<String> {
+        let (project, file) = (self.session.project(), self.whole(path));
+        let mut names: Vec<String> = Vec::new();
+        let mut seen = BTreeSet::new();
+        for used in project.fx_files().into_iter().filter(|f| self.whole(f.path) == file) {
+            if !seen.insert(used.fx) {
+                continue;
+            }
+            let track = used.track.and_then(|id| project.track(id));
+            let (chain, on) = track.map_or((&project.props.master.fx, "the master"), |t| (&t.props.fx, t.props.name.as_str()));
+            if let Some(slot) = chain.iter().find(|s| s.id == used.fx) {
+                names.push(format!("{} on {on}", crate::mixer::slot_title(slot)));
+            }
+        }
+        names
+    }
+
+    /// Whether a file of the project's folder is named by its whole path, which is lost when
+    /// the folder moves: Collect names it from the folder.
+    fn loose(&self, row: &MediaRow) -> bool {
+        row.state == State::Inside && Path::new(&row.source.path).is_absolute()
+    }
+
+    /// The files the project's items and fx use, in the order of the document, with where
+    /// each stands. Sources nothing uses are left out: nothing would be heard of them.
+    pub fn media_rows(&self) -> Vec<MediaRow> {
+        let project = self.session.project();
+        let used = self.used_sources();
         let inside = |s: &Source| {
             !Path::new(&s.path).is_absolute() || self.store().is_none_or(|st| s.path.starts_with(&*st.dir().to_string_lossy()))
         };
@@ -263,6 +346,7 @@ impl App {
             .sources
             .iter()
             .filter(|s| used.contains(&s.id))
+            .chain(&self.files.fx)
             .map(|s| MediaRow {
                 source: s.clone(),
                 name: relink::file_name(&s.path),
@@ -312,6 +396,7 @@ impl App {
         if self.files.ctx.is_none() {
             self.files.ctx = Some(ctx.clone());
         }
+        self.gather_fx_files();
         let picked = self.files.picked.borrow_mut().take();
         if let Some(path) = picked {
             if std::mem::take(&mut self.files.choosing_find) {
@@ -331,9 +416,13 @@ impl App {
         let offline = self.files.offline.len();
         if self.loading() == 0 && offline != self.files.told {
             if offline > self.files.told {
-                let project = self.session.project();
-                let names: Vec<String> =
-                    self.files.offline.keys().filter_map(|id| project.source(*id)).map(|s| relink::file_name(&s.path)).collect();
+                let names: Vec<String> = self
+                    .files
+                    .offline
+                    .keys()
+                    .filter_map(|id| self.media_source(*id))
+                    .map(|s| relink::file_name(&s.path))
+                    .collect();
                 self.message = match &names[..] {
                     [one] => format!("{one} is offline: File > Media files relinks it"),
                     [first, ..] => format!("{offline} audio files are offline ({first}, …): File > Media files relinks them"),
@@ -408,7 +497,7 @@ impl App {
         if !self.finder {
             return;
         }
-        let what = match self.files.chosen.and_then(|c| self.session.project().source(c)) {
+        let what = match self.files.chosen.and_then(|c| self.media_source(c)) {
             _ if find => "Choose a folder to look for the missing files in".to_string(),
             Some(source) => format!("Where is {}? Choose it, or a folder to look in", relink::file_name(&source.path)),
             None => "Choose a missing file, or a folder to look for the missing files in".to_string(),
@@ -427,8 +516,7 @@ impl App {
             self.message = why;
             return;
         }
-        let wanted: Vec<Source> =
-            self.files.offline.keys().filter_map(|id| self.session.project().source(*id)).cloned().collect();
+        let wanted: Vec<Source> = self.files.offline.keys().filter_map(|id| self.media_source(*id)).cloned().collect();
         if wanted.is_empty() {
             self.message = "no audio file is offline".into();
             return;
@@ -469,7 +557,7 @@ impl App {
             .offline
             .keys()
             .filter(|id| only.is_none_or(|o| o == **id))
-            .filter_map(|id| project.source(*id))
+            .filter_map(|id| self.media_source(*id))
             .cloned()
             .collect();
         if wanted.is_empty() {
@@ -481,7 +569,7 @@ impl App {
             let dir = store.map(|s| s.dir().to_path_buf());
             // The folders of the files that are there, each once, the project's own left out.
             let mut others: Vec<PathBuf> = Vec::new();
-            for s in project.sources.iter().filter(|s| !self.files.offline.contains_key(&s.id)) {
+            for s in project.sources.iter().chain(&self.files.fx).filter(|s| !self.files.offline.contains_key(&s.id)) {
                 let file = store.map_or_else(|| PathBuf::from(&s.path), |st| st.resolve(&s.path));
                 if let Some(folder) = file.parent().map(Path::to_path_buf)
                     && !others.contains(&folder)
@@ -523,8 +611,7 @@ impl App {
             None => {
                 for id in self.offered_sources() {
                     let of: Vec<&Found> = offers.iter().filter(|f| f.source == id).collect();
-                    let one_content = of.iter().all(|f| f.how != How::Length);
-                    if of.len() == 1 || one_content {
+                    if !relink::differ(&of) {
                         taken.push(of[0].clone());
                     } else {
                         waiting.push(id);
@@ -549,28 +636,68 @@ impl App {
         }
     }
 
-    /// Points the sources of `found` at their files in one undo step, and says so; whether
-    /// it did.
-    fn relink_to(&mut self, found: &[Found], wanted: usize) -> bool {
-        let store = self.store().cloned();
-        let path_of = |file: &Path| store.as_ref().map_or_else(|| file.to_string_lossy().into_owned(), |s| s.source_path(file));
+    /// Points the files in `to` at where they are now, with their hashes, in one undo step
+    /// called `title`: the source, and every fx that plays from the same file. A frozen track
+    /// stays frozen, as its sound does not change. How many are outside the project.
+    fn move_media(&mut self, title: &str, to: &[(SourceId, PathBuf, Option<String>)]) -> Result<usize, String> {
         let project = self.session.project();
-        let sources: Vec<Source> = found
-            .iter()
-            .filter_map(|f| {
-                let old = project.source(f.source)?;
-                Some(Source { path: path_of(&f.file), hash: f.hash.clone(), ..old.clone() })
-            })
-            .collect();
-        let outside = sources.iter().filter(|s| Path::new(&s.path).is_absolute()).count();
-        let result = self.session.edit("Relink media", |t| sources.into_iter().try_for_each(|s| t.apply(Op::SetSource(s))));
-        if let Err(e) = result {
-            self.message = e.to_string();
-            return false;
+        let (mut sources, mut moved, mut outside) = (Vec::new(), BTreeMap::new(), 0);
+        let mut same_sound = true;
+        for (id, file, hash) in to {
+            let Some(old) = self.media_source(*id) else { continue };
+            let path = self.store().map_or_else(|| file.to_string_lossy().into_owned(), |s| s.source_path(file));
+            outside += Path::new(&path).is_absolute() as usize;
+            let was = self.whole(&old.path);
+            for used in project.fx_files().into_iter().filter(|f| self.whole(f.path) == was) {
+                moved.insert(used.path.to_string(), path.clone());
+            }
+            if !relink::of_fx(old) {
+                let hash = hash.clone().unwrap_or_else(|| old.hash.clone());
+                same_sound &= hash == old.hash;
+                sources.push(Source { path, hash, ..old.clone() });
+            }
         }
+        let key = |project: &Project, id: TrackId| project.track(id).map(|t| moody_engine::freeze::key(project, t));
+        let frozen = project.all_tracks().into_iter().filter_map(|t| Some((t.id, t.props.freeze.as_ref()?.key.clone())));
+        let frozen: Vec<TrackId> =
+            frozen.filter(|(id, was)| same_sound && key(project, *id).as_ref() == Some(was)).map(|(id, _)| id).collect();
+        let result = self.session.edit(title, |t| {
+            t.move_files(sources, &moved)?;
+            for id in frozen {
+                let Some(now) = key(t.project(), id) else { continue };
+                let Some(mut props) = t.project().track(id).map(|t| t.props.clone()) else { continue };
+                if let Some(freeze) = props.freeze.as_mut().filter(|f| f.key != now) {
+                    freeze.key = now;
+                    t.apply(Op::SetTrack { id, props })?;
+                }
+            }
+            Ok(())
+        });
+        result.map(|()| outside).map_err(|e| e.to_string())
+    }
+
+    /// Points the files of `found` at where they were found in one undo step, and says so;
+    /// whether it did.
+    fn relink_to(&mut self, found: &[Found], wanted: usize) -> bool {
+        let to: Vec<_> = found.iter().map(|f| (f.source, f.file.clone(), Some(f.hash.clone()))).collect();
+        let fx: BTreeSet<SourceId> = self.files.fx.iter().map(|s| s.id).collect();
+        let outside = match self.move_media("Relink media", &to) {
+            Ok(outside) => outside,
+            Err(e) => {
+                self.message = e;
+                return false;
+            }
+        };
+        self.gather_fx_files();
         for f in found {
-            self.files.found.insert(f.source, f.how);
             self.files.offers.retain(|o| o.source != f.source);
+            if fx.contains(&f.source) {
+                // Its line goes by its new path; the engine reads the file as it compiles.
+                let path = self.store().map_or_else(|| f.file.to_string_lossy().into_owned(), |s| s.source_path(&f.file));
+                self.files.found.insert(SourceId::of_path(&path), f.how);
+                continue;
+            }
+            self.files.found.insert(f.source, f.how);
             let folder = self.store().map(|s| s.dir().to_path_buf());
             self.loader.load(f.source, f.file.clone(), f.hash.clone(), folder.as_deref());
         }
@@ -599,8 +726,17 @@ impl App {
         let files: Vec<ToCollect> = rows
             .iter()
             .filter(|r| r.state == State::Outside)
-            .map(|r| ToCollect { source: r.source.id, from: store.resolve(&r.source.path), hash: r.source.hash.clone() })
+            .map(|r| ToCollect {
+                source: r.source.id,
+                from: store.resolve(&r.source.path),
+                hash: r.source.hash.clone(),
+                into: if relink::of_fx(&r.source) { store.files_dir() } else { store.audio_dir() },
+            })
             .collect();
+        self.files.loose = rows.iter().filter(|r| self.loose(r)).map(|r| (r.source.id, store.resolve(&r.source.path))).collect();
+        if files.is_empty() && !self.files.loose.is_empty() {
+            return self.collected(Vec::new(), 0);
+        }
         if files.is_empty() {
             let offline = rows.iter().filter(|r| matches!(r.state, State::Offline(_))).count();
             self.message = match offline {
@@ -609,8 +745,42 @@ impl App {
             };
             return;
         }
-        self.files.task = Some(relink::collect(store.audio_dir(), files));
+        self.files.task = Some(relink::collect(files));
         self.open_task(Lower::Media);
+    }
+
+    /// Points the project at the copies a collect made, and names the files of its folder from
+    /// there, in one undo step.
+    fn collected(&mut self, copies: Vec<(SourceId, PathBuf)>, reused: usize) {
+        let loose = std::mem::take(&mut self.files.loose);
+        let fx = copies.iter().filter(|(id, _)| self.media_source(*id).is_some_and(relink::of_fx)).count();
+        let (copied, named, all) = (copies.len() - reused, loose.len(), copies.len());
+        let to: Vec<_> = copies.into_iter().chain(loose).map(|(id, file)| (id, file, None)).collect();
+        if let Err(e) = self.move_media("Collect media", &to) {
+            self.message = e;
+            return;
+        }
+        self.gather_fx_files();
+        let s = |n: usize| if n == 1 { "" } else { "s" };
+        let place = match fx {
+            0 => "audio/",
+            n if n == all => "files/",
+            _ => "audio/ and files/",
+        };
+        let mut text = match all {
+            0 => {
+                format!("{named} file{} in the project's folder now move{} with it", s(named), if named == 1 { "s" } else { "" })
+            }
+            _ => format!("Collected {copied} file{} into {place}", s(copied)),
+        };
+        if reused > 0 {
+            text += &format!(", {reused} there already");
+        }
+        let offline = self.files.offline.len();
+        if offline > 0 {
+            text += &format!("; {offline} offline not collected");
+        }
+        self.message = text;
     }
 
     /// Why no job may start now, if none may.
@@ -624,8 +794,6 @@ impl App {
     /// Points the project at what a job found or copied, in one undo step.
     fn media_done(&mut self, outcome: Outcome) {
         let label = self.files.task.as_ref().map(|t| t.label.clone()).unwrap_or_default();
-        let store = self.store().cloned();
-        let path_of = |file: &Path| store.as_ref().map_or_else(|| file.to_string_lossy().into_owned(), |s| s.source_path(file));
         match outcome {
             Outcome::Cancelled => self.message = format!("{label}: cancelled, nothing changed"),
             Outcome::Failed(why) => self.message = why,
@@ -650,11 +818,10 @@ impl App {
                     } else {
                         let further =
                             if label.ends_with("everywhere") { "" } else { ": A folder… or Everywhere looks further" };
-                        let project = self.session.project();
                         let none = match &self.files.looked_for[..] {
                             [one] => format!(
                                 "{} is not there",
-                                project.source(*one).map(|s| relink::file_name(&s.path)).unwrap_or_default()
+                                self.media_source(*one).map(|s| relink::file_name(&s.path)).unwrap_or_default()
                             ),
                             _ => format!("none of the {wanted} missing files is there"),
                         };
@@ -662,14 +829,13 @@ impl App {
                     }
                     return;
                 }
-                let project = self.session.project();
-                let named = |id: SourceId| project.source(id).map(|s| relink::file_name(&s.path)).unwrap_or_default();
+                let named = |id: SourceId| self.media_source(id).map(|s| relink::file_name(&s.path)).unwrap_or_default();
                 let twice: Vec<SourceId> = ids
                     .iter()
                     .copied()
                     .filter(|id| {
                         let of: Vec<&Found> = self.files.offers.iter().filter(|f| f.source == *id).collect();
-                        of.len() > 1 && of.iter().any(|f| f.how == How::Length)
+                        relink::differ(&of)
                     })
                     .collect();
                 let mut text = match (ids.len(), wanted) {
@@ -684,29 +850,7 @@ impl App {
                 }
                 self.message = text;
             }
-            Outcome::Collected { copies, reused } => {
-                let project = self.session.project();
-                let sources: Vec<Source> = copies
-                    .iter()
-                    .filter_map(|(id, file)| Some(Source { path: path_of(file), ..project.source(*id)?.clone() }))
-                    .collect();
-                let result =
-                    self.session.edit("Collect media", |t| sources.into_iter().try_for_each(|s| t.apply(Op::SetSource(s))));
-                if let Err(e) = result {
-                    self.message = e.to_string();
-                    return;
-                }
-                let copied = copies.len() - reused;
-                let offline = self.files.offline.len();
-                let mut text = format!("Collected {copied} file{} into audio/", if copied == 1 { "" } else { "s" });
-                if reused > 0 {
-                    text += &format!(", {reused} there already");
-                }
-                if offline > 0 {
-                    text += &format!("; {offline} offline not collected");
-                }
-                self.message = text;
-            }
+            Outcome::Collected { copies, reused } => self.collected(copies, reused),
         }
     }
 
@@ -749,7 +893,7 @@ impl App {
         // that stands the File block of the file shown, as tall as it is, while the list
         // keeps half the room.
         let hint = if offline { HINT_H } else { 0.0 };
-        let shown = self.files.shown.filter(|id| self.session.project().source(*id).is_some());
+        let shown = self.files.shown.filter(|id| self.media_source(*id).is_some());
         let block = shown.map(|id| crate::properties::lines_height(self.file_lines(id).len()));
         let block = block.map(|h| h.min((list.height() - hint) * 0.5));
         let foot = block
@@ -928,6 +1072,7 @@ impl App {
         let rows = self.media_rows();
         let offline = rows.iter().filter(|r| matches!(r.state, State::Offline(_))).count();
         let outside = rows.iter().filter(|r| r.state == State::Outside).count();
+        let loose = rows.iter().filter(|r| self.loose(r)).count();
         let y = layout.relink.center().y;
         let left = zone.left() + PAD;
         painter.text(pos2(left, y), Align2::LEFT_CENTER, "Media", FontId::proportional(13.0), t.text);
@@ -951,7 +1096,7 @@ impl App {
             button(r, "Find missing files", self.files.offers.is_empty(), !busy);
         }
         button(layout.relink, "Relink…", false, offline > 0 && !busy);
-        button(layout.collect, "Collect into project", offline == 0 && outside > 0, outside > 0 && !busy);
+        button(layout.collect, "Collect into project", offline == 0 && outside > 0, outside + loose > 0 && !busy);
 
         if let (Some((r, _)), Some(Task { outcome: Some(Outcome::Offered(_)), label, .. })) = (layout.job, &self.files.task) {
             // A find that is done: what it found, and where to look next.
@@ -1005,7 +1150,7 @@ impl App {
         }
         let clip = painter.with_clip_rect(list.shrink(1.0));
         if rows.is_empty() {
-            clip.text(list.center(), Align2::CENTER_CENTER, "The project uses no audio files yet", body.clone(), t.dim);
+            clip.text(list.center(), Align2::CENTER_CENTER, "The project uses no files yet", body.clone(), t.dim);
             return;
         }
         let name_w = (list.width() * 0.28).clamp(140.0, 280.0);
@@ -1046,8 +1191,11 @@ impl App {
             text(r.left() + 24.0, name_w - 28.0, &row.name, &body, name_ink);
             let path_w = r.width() - name_w - state_w - 16.0;
             text(r.left() + name_w, path_w, &row.source.path, &small, t.faint);
-            let length = format!("{:.1} s", row.source.secs());
-            text(r.right() - state_w, state_w - 8.0, &format!("{length} · {state}"), &small, state_ink);
+            let state = match relink::of_fx(&row.source) {
+                true => state,
+                false => format!("{:.1} s · {state}", row.source.secs()),
+            };
+            text(r.right() - state_w, state_w - 8.0, &state, &small, state_ink);
         }
         // The files found for a missing one, under it: where, how, and its Relink.
         for offer in &layout.offers {
@@ -1082,7 +1230,7 @@ impl App {
                 None => "Drop a file or a folder here to relink · click a missing line to choose the file for it",
             };
             let hint = crate::scroll::fitted(painter, hint, small, t.faint, list.width() - 24.0);
-            let y = layout.rows_area.bottom() + HINT_H * 0.5;
+            let y = list.bottom() - HINT_H * 0.5;
             hint_clip.galley(pos2(list.left() + 12.0, y - hint.size().y * 0.5), hint, t.faint);
         }
     }

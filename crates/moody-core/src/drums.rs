@@ -36,8 +36,6 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("pad", "The first pad, from 1 to 16", None),
         Param::text("paths", "Sound files' paths, a line each: the first on that pad, the rest on the empty pads after it", None),
     ];
-    const SLICE: &[Param] =
-        &[Param::text("folder", "The project's folder, where the paths of its files start; the window gives it", Some(""))];
     const KIT: &[Param] =
         &[Param::text("fx", "A Drum machine's id", None), Param::text("kit", "The kit: moody, boom, punch or tick", None)];
     const FX_PAD: [Param; 2] = [Param::text("fx", "A Drum machine's id", None), Param::num("pad", "The pad, from 1 to 16", None)];
@@ -64,7 +62,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("drums.pad_to_track", "Play a pad on a track of its own", GLOBAL, &FX_PAD, always, pad_to_track),
         edit("drums.pad_to_kit", "Play a pad in its kit again", GLOBAL, &FX_PAD, always, pad_to_kit),
         edit("drums.set_kit", "Load a kit into a drum machine", GLOBAL, KIT, always, set_kit),
-        edit("item.slice_to_pads", "Slice to a drum machine", TIMELINE, SLICE, has_audio, slice_to_pads),
+        edit("item.slice_to_pads", "Slice to a drum machine", TIMELINE, &[], has_audio, slice_to_pads),
     ]
 }
 
@@ -123,21 +121,21 @@ pub fn drum_machine_with(kit: Kit) -> FxSlot {
 }
 
 /// The sound a pad's `sound` argument names.
-fn sound_of(text: &str) -> Result<Option<PadSound>, Error> {
+fn sound_of(t: &Txn, text: &str) -> Result<Option<PadSound>, Error> {
     if text == "none" {
         return Ok(None);
     }
     if let Some(voice) = Voice::of(text) {
         return Ok(Some(PadSound::Voice(voice.name().into())));
     }
-    if !std::path::Path::new(text).is_file() {
+    if !t.whole(text).is_file() {
         let voices: Vec<&str> = Voice::ALL.iter().map(|v| v.name()).collect();
         return Err(Error::Refused(format!(
             "there is no file \"{text}\", nor a sound Moody makes of that name ({})",
             voices.join(", ")
         )));
     }
-    Ok(Some(PadSound::File(text.into())))
+    Ok(Some(PadSound::File(t.source_path(text))))
 }
 
 /// The name a pad takes from a file: its name without the extension.
@@ -200,7 +198,7 @@ fn set_pad(t: &mut Txn, a: &Args) -> Result<(), Error> {
         Some(c) if c.fract() != 0.0 || c > 4.0 => return Err(Error::Refused(format!("a choke group is 0 to 4, not {c}"))),
         c => c.map(|c| c as u8),
     };
-    let sound = text_arg(a, "sound").map(sound_of).transpose()?;
+    let sound = text_arg(a, "sound").map(|s| sound_of(t, s)).transpose()?;
     let name = text_arg(a, "name").map(str::to_string);
     change_pad(t, a, |pad| {
         if let Some(sound) = sound {
@@ -234,7 +232,7 @@ fn fill_pads(t: &mut Txn, a: &Args) -> Result<(), Error> {
     // The pad first, then the empty pads after it: a kit's sounds are not replaced.
     let free = pads[first..].iter_mut().enumerate().filter(|(n, p)| *n == 0 || p.sound.is_none()).map(|(_, p)| p);
     for (pad, path) in free.zip(&paths) {
-        pad.sound = sound_of(path)?;
+        pad.sound = sound_of(t, path)?;
         pad.name = file_name(path);
     }
     fx[at].pads = pads;
@@ -258,7 +256,7 @@ fn has_audio(s: &Session) -> bool {
 /// strongest 16), each slice a pad of a new Drum machine on a track under the item's, with a
 /// MIDI item where the item is that plays them as recorded. The item is muted, so the song
 /// sounds the same until a note is moved. One undo step.
-fn slice_to_pads(t: &mut Txn, a: &Args) -> Result<(), Error> {
+fn slice_to_pads(t: &mut Txn, _: &Args) -> Result<(), Error> {
     let placed =
         t.selected_items().into_iter().filter(|p| p.item.source().is_some()).min_by(|x, y| x.item.start.total_cmp(&y.item.start));
     let Some(placed) = placed else { return Err(Error::Refused("select an audio item to slice".into())) };
@@ -270,11 +268,6 @@ fn slice_to_pads(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let analysis =
         t.analysis.get(&source).ok_or_else(|| Error::Refused("its file is still being looked at for its hits".into()))?;
     let file = t.project().source(source).ok_or_else(|| Error::Refused("its file is not in the project".into()))?.clone();
-    let path = match std::path::Path::new(&file.path) {
-        p if p.is_absolute() => p.to_path_buf(),
-        p if !a.text("folder").trim().is_empty() => std::path::Path::new(a.text("folder").trim()).join(p),
-        _ => return Err(Error::Refused("the project's folder is needed to find the item's file".into())),
-    };
     // The strongest 16 attacks, in order.
     let mut hits = crate::transients::hits_of_item(analysis, &item);
     hits.sort_by(|x, y| y.1.total_cmp(&x.1));
@@ -294,7 +287,7 @@ fn slice_to_pads(t: &mut Txn, a: &Args) -> Result<(), Error> {
             match starts.get(n) {
                 Some(&from) => {
                     let to = starts.get(n + 1).copied().unwrap_or(end);
-                    let sound = PadSound::Slice { file: path.to_string_lossy().into_owned(), from: frame(from), to: frame(to) };
+                    let sound = PadSound::Slice { file: file.path.clone(), from: frame(from), to: frame(to) };
                     Pad { key, name: format!("Slice {}", n + 1), sound: Some(sound), choke: 0, out: None }
                 }
                 None => Pad { key, name: format!("Pad {}", n + 1), sound: None, choke: 0, out: None },

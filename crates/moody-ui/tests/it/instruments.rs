@@ -181,7 +181,8 @@ fn record_on_a_pad_records_the_inputs_until_stop_and_puts_the_take_on_the_pad() 
     rig.wait(0.5);
     rig.click(pad_tool(&rig, 2).center(), NONE);
     let Some(PadSound::File(path)) = pads(&rig)[5].sound.clone() else { panic!("{:?} {}", pads(&rig)[5], rig.app.message()) };
-    assert!(std::path::Path::new(&path).exists(), "{path}");
+    assert!(path.starts_with("audio/"), "named from the project's folder: {path}");
+    assert!(rig.app.store().unwrap().resolve(&path).exists(), "{path}");
     assert!(rig.texts_in(pad_tool(&rig, 2)).iter().any(|t| t == "Record…"));
 }
 

@@ -450,26 +450,26 @@ fn set_file(t: &mut Txn, a: &Args) -> Result<(), Error> {
         let mut board = slot.board().into_owned();
         let n = board.node_mut(node).ok_or_else(|| Error::Refused(format!("the board has no node {node}")))?;
         let mut own = FxSlot { file: n.file.clone(), ..FxSlot::new(n.kind.clone()) };
-        set_file_of(&mut own, a.text("path"))?;
+        set_file_of(t, &mut own, a.text("path"))?;
         (n.kind, n.file) = (own.kind, own.file);
         slot.board = Some(Box::new(board));
         return set_chain(t, chain, fx);
     }
-    set_file_of(&mut fx[at], a.text("path"))?;
+    set_file_of(t, &mut fx[at], a.text("path"))?;
     set_chain(t, chain, fx)
 }
 
 /// Sets the file `slot` plays from `path`, or takes it away when `path` is empty.
-fn set_file_of(slot: &mut FxSlot, path: &str) -> Result<(), Error> {
+fn set_file_of(t: &Txn, slot: &mut FxSlot, path: &str) -> Result<(), Error> {
     let refused = || Error::Refused("only a convolution, a cab, an amp or a sampler plays a file".into());
     let FxKind::Builtin { name, params, .. } = &mut slot.kind else { return Err(refused()) };
     // A sampler plays any sound file Moody reads.
     if name == crate::drums::SAMPLER {
         let path = path.trim();
-        if !path.is_empty() && !std::path::Path::new(path).is_file() {
+        if !path.is_empty() && !t.whole(path).is_file() {
             return Err(Error::Refused(format!("there is no file \"{path}\"")));
         }
-        slot.file = (!path.is_empty()).then(|| path.to_string());
+        slot.file = (!path.is_empty()).then(|| t.source_path(path));
         return Ok(());
     }
     // The values that can be the file, the one a file dropped sets, and what it is.
@@ -493,11 +493,11 @@ fn set_file_of(slot: &mut FxSlot, path: &str) -> Result<(), Error> {
             let named = if kind == "wav" { "a WAV file" } else { "a .nam file" };
             return Err(Error::Refused(format!("{what} {named}, not \"{path}\"")));
         }
-        if !file.is_file() {
+        if !t.whole(path).is_file() {
             return Err(Error::Refused(format!("there is no file \"{path}\"")));
         }
         params.insert(choices[0].into(), file_value as f64);
-        slot.file = Some(path.to_string());
+        slot.file = Some(t.source_path(path));
     }
     Ok(())
 }
