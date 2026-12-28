@@ -11,11 +11,13 @@ use crate::commands::{COMMANDS, Entry};
 use crate::field::TextField;
 use crate::gestures::Kind as Gest;
 use crate::gestures::overlays as places;
-use crate::keymap::{self, Chord, is_modifier};
-use crate::kit::{State, form};
+use crate::keymap::{self, Chord, is_modifier, plain};
+use crate::kit::{State, form, tag};
+use crate::midikeys::{Came, Message, MidiBind};
 use crate::palette::Choice;
 use crate::scroll::{self, Spans};
 use crate::settings::{self, SECTIONS, SETTINGS, SettingDef, Shape};
+use crate::switches::Stepped;
 use crate::templates;
 use crate::timeline::Press;
 use crate::visibility::SET_LINE;
@@ -206,6 +208,8 @@ pub struct SettingsRow {
     pub reset: Option<Rect>,
     /// Takes the key away: there when the action has one.
     pub remove: Option<Rect>,
+    /// The tags of the footswitches and pads that run the action, by what they say.
+    pub switches: Vec<(Rect, String)>,
 }
 
 pub(crate) struct SettingsWindow {
@@ -239,11 +243,12 @@ enum Mode {
         key: &'static str,
         field: TextField,
     },
-    /// Waiting for the key to bind an action to. `taken` is a key that was pressed and
-    /// already does something else: pressing it again moves it.
+    /// Waiting for the key or the switch to bind an action to. `taken` is a key that was
+    /// pressed and already does something else: pressing it again moves it; `stepped` a switch.
     Bind {
         entry: Entry,
         taken: Option<Chord>,
+        stepped: Option<Message>,
     },
     /// Waiting for a key, to list only what it does (Keys' "Find by key").
     Find,
@@ -266,6 +271,8 @@ enum Mode {
 enum Kind {
     Setting,
     Key,
+    /// An action with options, run by a switch: it has the switch's tag alone.
+    Switched,
     /// One of a list the app gives: chosen by running `command` with it as `param` (and
     /// `with`, an argument that is always the same); `reset` is the value that puts the
     /// default back.
@@ -328,6 +335,9 @@ struct Line {
     wide: bool,
     /// The key only works in the editor.
     editor: bool,
+    /// The footswitches and pads that run the action, and what it is given by them.
+    switches: Vec<MidiBind>,
+    given: String,
     kind: Kind,
     /// What stands small in a list's box, before its mark, or left of what is told.
     note: String,
@@ -377,6 +387,8 @@ impl Line {
             choices: &[],
             wide: true,
             editor: false,
+            switches: Vec::new(),
+            given: String::new(),
             kind,
             note: String::new(),
             aside: String::new(),
@@ -511,7 +523,7 @@ impl App {
             }
             // Part of a key only from three letters on: "s" is in most of them.
             let key = key.filter(|_| query.len() >= 3).unwrap_or_default();
-            strict(query, entry.title, entry.id, &[entry.also, &key])
+            strict(query, entry.title, entry.id, &[entry.also, &key, &tags(&self.switches_of(entry.id, &Value::Null))])
         };
         let mut found: Vec<(i32, usize, Entry)> =
             entries.into_iter().enumerate().filter_map(|(n, entry)| Some((score(&entry)?, n, entry))).collect();
@@ -604,6 +616,7 @@ impl App {
                 changed: now != default,
                 wide: false,
                 editor: now.is_some_and(|(_, context)| context == Some(Context::MidiEditor)),
+                switches: self.switches_of(entry.id, &Value::Null),
                 ..Line::bare(Place::Keys, entry.id, entry.id, entry.title, Kind::Key)
             }
         };
@@ -621,6 +634,31 @@ impl App {
         let mut lines: Vec<Line> = reaper.collect();
         let group = if lines.is_empty() { "" } else { "Every action" };
         lines.extend(keys.map(|l| Line { group, ..l }));
+        for line in self.switched_lines(query).into_iter().filter(|_| by_key.is_none()) {
+            // After the action without options, and after those with others.
+            let after = lines.iter().rposition(|l| l.id == line.id).map_or(lines.len(), |n| n + 1);
+            lines.insert(after, Line { group, ..line });
+        }
+        lines
+    }
+
+    /// A line for each action that switches run with options (`Set the tempo 127`), of those that
+    /// `query` finds.
+    fn switched_lines(&self, query: &str) -> Vec<Line> {
+        let mut lines: Vec<Line> = Vec::new();
+        for bind in self.keymap.midi.iter().filter(|b| !plain(&b.args)) {
+            if let Some(line) = lines.iter_mut().find(|l| l.switches[0].runs(&bind.action, &bind.args)) {
+                line.switches.push(bind.clone());
+                continue;
+            }
+            let Some(entry) = self.entry_of(&bind.action) else { continue };
+            lines.push(Line {
+                switches: vec![bind.clone()],
+                given: self.given_text(entry.id, &bind.args),
+                ..Line::bare(Place::Keys, entry.id, entry.id, entry.title, Kind::Switched)
+            });
+        }
+        lines.retain(|l| query.is_empty() || strict(query, l.title, l.tag, &[&l.given, &tags(&l.switches)]).is_some());
         lines
     }
 
@@ -1180,7 +1218,7 @@ impl App {
     }
 
     /// What an action is called, for a note.
-    fn title_of(&self, id: &str) -> String {
+    pub(crate) fn title_of(&self, id: &str) -> String {
         self.entry_of(id).map_or_else(|| id.to_string(), |entry| entry.title.trim_end_matches('…').to_string())
     }
 
@@ -1192,11 +1230,21 @@ impl App {
             Kind::Key => {
                 let Some(entry) = self.entry_of(line.id) else { return };
                 match entry.asks(&serde_json::Value::Null) {
-                    true => window.note = format!("{} needs arguments: bind it in the keymap file", self.title_of(line.id)),
+                    true => {
+                        let title = self.title_of(line.id);
+                        window.note = format!("{title} needs options: choose them in the palette, and bind it there");
+                    }
                     false => {
                         window.note.clear();
-                        window.mode = Mode::Bind { entry, taken: None };
+                        window.mode = Mode::Bind { entry, taken: None, stepped: None };
                     }
+                }
+            }
+            Kind::Switched => {
+                let row = window.layout.rows.iter().find(|row| row.index == window.selected);
+                let tag = row.and_then(|row| row.switches.first()).map(|(rect, _)| *rect);
+                if let (Some(rect), Some(bind)) = (tag, line.switches.first()) {
+                    self.open_switch_menu(window, rect, bind);
                 }
             }
             Kind::Setting => {
@@ -1362,6 +1410,37 @@ impl App {
         };
     }
 
+    /// Opens the menu of the switch `bind` under its tag; what it changes is said in the foot.
+    fn open_switch_menu(&mut self, window: &mut SettingsWindow, tag: Rect, bind: &MidiBind) {
+        window.note.clear();
+        (window.heard, window.listen) = (self.message.clone(), true);
+        self.midi_actions.menu = Some(bind.clone());
+        self.open_context_on(tag.left_bottom(), crate::context::Target::Switch);
+    }
+
+    /// Whether an action waits here for its key or its switch.
+    pub(crate) fn settings_binds(&self) -> bool {
+        self.settings_window.as_ref().is_some_and(|window| matches!(window.mode, Mode::Bind { .. }))
+    }
+
+    /// `came` was stepped on: the action that waits is run by it.
+    pub(crate) fn settings_steps(&mut self, came: Came) {
+        let Some(mut window) = self.settings_window.take() else { return };
+        if let Mode::Bind { entry, stepped, .. } = &mut window.mode {
+            window.note = match self.bind_switch(came, entry.id, &Value::Null, *stepped == Some(came.0)) {
+                Stepped::Asks(said) => {
+                    *stepped = Some(came.0);
+                    said
+                }
+                Stepped::Bound(said) | Stepped::Failed(said) => {
+                    window.mode = Mode::Browse;
+                    said
+                }
+            };
+        }
+        self.settings_window = Some(window);
+    }
+
     /// Goes to a place: shows it, or during a search moves the highlight to the first of
     /// what was found in it.
     fn settings_go(&mut self, window: &mut SettingsWindow, place: Place) {
@@ -1500,7 +1579,7 @@ impl App {
                     self.find_key(window, Chord::of(modifiers, key));
                 }
             }
-            Mode::Bind { entry, taken } => {
+            Mode::Bind { entry, taken, .. } => {
                 if key == Key::Escape {
                     window.note.clear();
                     window.mode = Mode::Browse;
@@ -1517,7 +1596,7 @@ impl App {
                         }
                         _ => {
                             let entry = *entry;
-                            let done = keymap::write_bind(&self.keymap_path, chord, entry.id);
+                            let done = keymap::write_bind(&self.keymap_path, chord, entry.id, &Value::Null);
                             self.load_keymap();
                             // A binding the file limits to the editor is still above it there.
                             let kept = self.keymap.lookup(chord, Context::MidiEditor).filter(|bind| bind.action != entry.id);
@@ -1631,13 +1710,14 @@ impl App {
             _ if row.reset.is_some_and(|reset| reset.contains(p)) => places::SET_RESET,
             _ if row.remove.is_some_and(|remove| remove.contains(p)) => places::SET_REMOVE,
             _ if row.buttons.iter().any(|(rect, _)| rect.contains(p)) => places::SET_RUN,
+            _ if row.switches.iter().any(|(rect, _)| rect.contains(p)) => places::SET_SWITCH,
             _ if !row.control.contains(p) => places::SET_ROW,
             _ if !row.choices.is_empty() => places::SET_CHOICES,
             Some(Kind::Setting | Kind::Typed { .. }) => places::SET_TYPED,
             Some(Kind::Key) => places::SET_KEY,
             Some(Kind::Pick { .. }) => places::SET_LISTED,
             Some(Kind::Run { .. } | Kind::Reveal) => places::SET_RUN,
-            Some(Kind::Told) | None => places::SET_ROW,
+            Some(Kind::Told | Kind::Switched) | None => places::SET_ROW,
         };
         self.did(on_value, Gest::Click);
         window.selected = row.index;
@@ -1647,6 +1727,10 @@ impl App {
             self.settings_reset(window, line);
         } else if row.remove.is_some_and(|remove| remove.contains(p)) {
             self.settings_unbind(window, row.id);
+        } else if let Some(at) = row.switches.iter().position(|(rect, _)| rect.contains(p)) {
+            if let Some(bind) = line.switches.get(at) {
+                self.open_switch_menu(window, row.switches[at].0, bind);
+            }
         } else if let Some(at) = row.buttons.iter().position(|(rect, _)| rect.contains(p)) {
             let act = line.buttons.get(at).map(|(_, act)| *act);
             self.settings_act(window, act);
@@ -1921,7 +2005,7 @@ impl App {
                     Kind::Key => {
                         let waiting = binding == Some(line.id);
                         let (label, ink) = match (waiting, line.value.is_empty()) {
-                            (true, _) => ("press a key", t.text),
+                            (true, _) => ("Press a key, or step on a switch", t.text),
                             (false, true) => ("no key", t.faint),
                             (false, false) => (line.value.as_str(), t.text),
                         };
@@ -1995,7 +2079,7 @@ impl App {
                         form::push(&painter, &t, control, label, State::Rest);
                         control
                     }
-                    Kind::Told => Rect::NOTHING,
+                    Kind::Told | Kind::Switched => Rect::NOTHING,
                 }
             };
             let mut x = if control.is_positive() { control.left() - 8.0 } else { edge };
@@ -2038,6 +2122,15 @@ impl App {
                 let ink = if line.bad { t.armed } else { t.dim };
                 x = painter.text(pos2(x, mid), Align2::RIGHT_CENTER, &line.aside, small.clone(), ink).left() - 8.0;
             }
+            // Beside the key, the switches that run it too.
+            let mut switches = Vec::new();
+            for bind in line.switches.iter().rev() {
+                let tag = tag::Tag { text: bind.trigger.tag(), both: false };
+                let at = tag::before(x, mid, &tag);
+                tag::draw(&painter, &t, at, &tag, State::hovered(at.rect, pointer.over));
+                switches.insert(0, (at.rect, tag.text));
+                x = at.rect.left() - 4.0;
+            }
             // A small button left of the value: what it says, where it is.
             let mut button = |label: &str| {
                 let rect = Rect::from_min_max(pos2(x - width_of(label, &small) - 14.0, mid - 10.0), pos2(x, mid + 10.0));
@@ -2062,6 +2155,10 @@ impl App {
             }
             let title = names.text(at, Align2::LEFT_CENTER, line.title, body.clone(), t.text);
             let mut after = title.right();
+            if !line.given.is_empty() {
+                let at = pos2(after + 5.0, mid);
+                after = names.text(at, Align2::LEFT_CENTER, &line.given, body.clone(), t.accent).right();
+            }
             // What it is called in the files and the palette: only on the row being looked at.
             let looked = n == window.selected || (list.contains(p_over) && rect.contains(p_over));
             if looked && !line.tag.is_empty() {
@@ -2087,6 +2184,7 @@ impl App {
                 changed: line.changed,
                 reset,
                 remove,
+                switches,
             });
         }
         let painter = outer;
@@ -2215,7 +2313,8 @@ impl App {
                 let kind = lines.get(window.selected).map(|line| line.kind);
                 let enter = match kind {
                     Some(Kind::Setting | Kind::Typed { .. }) => "Enter changes",
-                    Some(Kind::Key) => "Enter binds a key",
+                    Some(Kind::Key) => "Enter binds a key or a switch",
+                    Some(Kind::Switched) => "Enter opens its switch’s menu",
                     Some(Kind::Pick { .. }) => "Enter opens the list",
                     Some(Kind::Run { hint, .. }) => hint,
                     Some(Kind::Reveal) => "Enter shows the folder",
@@ -2231,7 +2330,9 @@ impl App {
             }
             Mode::Edit { .. } => "Enter keeps · Esc goes back".to_string(),
             Mode::Pick { .. } => "↑ ↓ and Enter choose · Esc goes back".to_string(),
-            Mode::Bind { entry, .. } => format!("Press the key for {} · Esc goes back", self.title_of(entry.id)),
+            Mode::Bind { entry, .. } => {
+                format!("Press the key, or step on the switch, for {} · Esc goes back", self.title_of(entry.id))
+            }
             Mode::Find => "Press the key to find what it does · Esc goes back".to_string(),
         };
         let (said, ink) = match window.note.is_empty() {
@@ -2287,6 +2388,11 @@ impl App {
 
 /// What a key typed whole scores: above any name.
 const EXACT: i32 = 1000;
+
+/// What the tags of `switches` say, for a search: "CC 64, Note 36".
+fn tags(switches: &[MidiBind]) -> String {
+    switches.iter().map(|b| b.trigger.tag()).collect::<Vec<_>>().join(", ")
+}
 
 /// How well `query` (lower case) finds a line. Every word of it must stand somewhere as
 /// it is typed, letter after letter: at the start of a word of the name is best, then

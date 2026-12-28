@@ -64,6 +64,7 @@ impl App {
             crate::updates::NEWS => self.show_news(),
             crate::updates::CHECK => self.look_now(),
             "keymap.open_file" => self.open_keymap_file(),
+            crate::switches::SET => self.set_switch(&args),
             crate::reaper::FROM_REAPER => self.keys_from_reaper(&args),
             crate::reaper::SAVE_SCRIPT => self.save_reaper_script(&args),
             "macros.open_file" => self.open_macros_file(),
@@ -359,7 +360,7 @@ impl App {
         } else if self.palette.is_some() {
             self.held.clear();
             self.palette_input(&events);
-        } else if self.settings_window.is_some() {
+        } else if self.settings_window.is_some() && self.context.is_none() {
             self.held.clear();
             self.settings_input(&events);
         } else if self.about.is_some() {

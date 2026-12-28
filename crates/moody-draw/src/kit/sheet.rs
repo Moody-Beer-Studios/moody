@@ -828,6 +828,14 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         tag::button(p, &t, small(line(4).left() + n as f32 * 30.0, line(4).top(), 20.0, 17.0), on, state);
     }
     rows.caption(line(4), "tag::button: rest, hover, on");
+    let mut right = line(5).right();
+    for (text, state) in [("CC 64", State::Rest), ("Note 44 let go", State::Hover)] {
+        let tag = of(text, false);
+        let at = tag::before(right, line(5).center().y, &tag);
+        tag::draw(p, &t, at, &tag, state);
+        right = at.rect.left() - 4.0;
+    }
+    rows.caption(line(5), "tag::before: a switch, hover");
 
     // The status line: a message cut to its room, a piece that comes and goes, standing
     // pieces, one under the pointer.

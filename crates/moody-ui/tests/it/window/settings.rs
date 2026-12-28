@@ -280,7 +280,7 @@ fn a_key_is_bound_in_the_settings_window_and_one_in_use_is_only_taken_when_press
     rig.text("pre-roll on or off");
     assert_eq!(found_in(&rig, "Keys").first(), Some(&"transport.toggle_pre_roll"));
     rig.key(Key::Enter, NONE);
-    assert!(drawn(&rig).contains(&"press a key".to_string()), "{:?}", drawn(&rig));
+    assert!(drawn(&rig).contains(&"Press a key, or step on a switch".to_string()), "{:?}", drawn(&rig));
     // J is free: it is bound at once and written to the file; its letter is not searched for.
     press_to_bind(&mut rig, Key::J, "j");
     assert_eq!(rig.app.settings_note(), "J is now Pre-roll on or off");

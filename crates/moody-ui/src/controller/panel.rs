@@ -36,6 +36,8 @@ pub(super) enum Does {
     Tie,
     Lay,
     Stop,
+    /// The pad that waits runs an action: the palette asks which.
+    Act,
     /// Ends asking for the keys or for a knob's press.
     Cancel,
     Row,
@@ -211,6 +213,10 @@ impl App {
         let button = |does, label: &str| (does, label.to_string());
         let drawing = self.drawing();
         let Some(laying) = &self.controllers.laying else {
+            if self.controllers.waits.as_ref().is_some_and(|w| self.is_struck(w.source)) {
+                let says = "Press a setting in an effect’s window, or";
+                return (says.into(), vec![button(Does::Act, "Run an action…")], vec![button(Does::Stop, "Stop")]);
+            }
             if self.controllers.waits.is_some() {
                 let says = "Press a setting in an effect’s window, or touch another control";
                 return (says.into(), Vec::new(), vec![button(Does::Stop, "Stop")]);
@@ -359,8 +365,13 @@ impl App {
             return self.tip(pointer, at.rect, piece.says(), "");
         }
         let plays = piece.sends.and_then(|s| self.tied(s)).and_then(|t| self.control_plays(&t));
+        let runs = piece.sends.and_then(|s| self.action_drawn(s));
         let (rect, says) = match &plays {
             _ if piece.kind == Kind::Keys => return,
+            None if runs.is_some() && at.label.contains(p) => {
+                let runs = runs.map(|b| self.runs_text(&b.action, &b.args)).unwrap_or_default();
+                (at.label, format!("{} runs {runs}. Click for when, and to take it off", at.says))
+            }
             Some(plays) if at.label.contains(p) => {
                 let more = if plays.more > 0 { format!(", and {} more", plays.more) } else { String::new() };
                 let says = format!(
@@ -508,6 +519,7 @@ impl App {
             Does::Tie => self.tie_knobs(),
             Does::Lay => self.lay_out(self.controllers.laying.is_none()),
             Does::Stop => _ = self.stop_waiting(),
+            Does::Act => self.ask_action(),
             Does::Cancel => self.lay(|_, l| l.asking = Asking::Nothing),
             Does::Row => self.lay(|_, l| l.row = !l.row),
             Does::Keys => self.lay(|_, l| (l.asking, l.chosen) = (Asking::Lowest, BTreeSet::new())),
@@ -560,6 +572,10 @@ impl App {
         let Some(source) = self.drawing().pieces[n].sends else { return };
         let Some(tied) = self.tied(source) else { return };
         let ties = self.ties_heard(&tied);
+        if let ([], None, Some(bind)) = (&ties[..], &self.controllers.waits, self.action_drawn(source)) {
+            self.midi_actions.menu = Some(bind.clone());
+            return self.open_context_on(label.left_bottom(), crate::context::Target::Switch);
+        }
         match (&ties[..], self.controllers.waits.as_ref().map(|w| w.source)) {
             (_, Some(waits)) if waits == source => _ = self.stop_waiting(),
             ([], _) | (_, Some(_)) => self.wait_for_value(source, false),

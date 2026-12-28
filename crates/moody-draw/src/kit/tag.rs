@@ -3,6 +3,9 @@
 //! value waits for it, and the look of a row while an effect learns: tinted where a press
 //! picks it, framed where it waits for a knob.
 //!
+//! The same tag stands beside an action's key where a footswitch or a pad runs the action
+//! (`midiactions`): `before`.
+//!
 //! `place` says where the tags of a row are without a painter, so that a press and the drawing
 //! agree. The zone says what a click on one opens (`moody-ui/src/mixer/tiepanel.rs`).
 
@@ -32,7 +35,7 @@ const WORDS_FONT: f32 = 10.5;
 /// What a tag says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tag {
-    /// "CC 21", "Note 36".
+    /// "CC 21", "Note 36"; of a switch also when it runs, "CC 66 each tap".
     pub text: String,
     /// It plays both ends of a bar.
     pub both: bool,
@@ -83,6 +86,12 @@ pub fn place(row: Rect, after: f32, end: f32, tags: &[Tag]) -> Vec<Placed> {
         Placed { rect, short }
     };
     tags.iter().map(place).collect()
+}
+
+/// Where `tag` is with its right end at `right` and `mid` its middle: beside a key, in a list
+/// of actions.
+pub fn before(right: f32, mid: f32, tag: &Tag) -> Placed {
+    Placed { rect: Rect::from_min_max(pos2(right - tag.width(false), mid - H * 0.5), pos2(right, mid + H * 0.5)), short: false }
 }
 
 /// `name` as far as it fits in `row` before the first of `tags`.
