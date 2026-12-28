@@ -1,8 +1,8 @@
 //! `moody render`: renders a project to files without a window or an audio device, as the
 //! Render panel would with the same preset (N-8). This reads the arguments; the rest is
 //! `moody_plugins::headless`, which the window's tests hold to what the window writes.
-//! Plug-ins load as in the window, from the scan's cache; a slot whose plug-in is missing
-//! renders dry and is reported, unless `--strict`.
+//! Plug-ins load as in the window, from the scan's cache; what is missing
+//! renders silent or dry and is reported, unless `--strict`.
 
 use moody_engine::render::{Depth, Format, MP3_BITRATES, MidiFiles, Normalize, Outcome, RangeSpec, SourceSpec};
 use moody_plugins::Headless;
@@ -34,7 +34,9 @@ every range, each a file. Without a preset or sources, the master over the whole
   --midi no|also|only    MIDI tracks write a .mid beside their audio, or alone
   --pattern PATTERN      the files' names: {project} {source} {range} {date} {rate} {bits} {format} {n}
   --out FOLDER           where the files go (default: Renders in the project's folder)
-  --strict               a missing plug-in fails the render instead of leaving its slot dry
+  --strict               a recording, an effect's file or a plug-in that a file misses fails
+                         the render before anything is written, instead of rendering silent
+                         or dry
   --settle SECONDS       how long each plug-in's memory must hold still once it is loaded
                          before the render starts, so that a sampler has its samples in
                          (default: the plugin_settle setting, 0.25 unless changed)

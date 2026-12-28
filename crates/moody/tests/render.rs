@@ -267,6 +267,36 @@ fn moody_render_renders_a_missing_plugin_dry_unless_strict() {
 }
 
 #[test]
+fn a_strict_render_fails_before_it_writes_when_a_recording_or_an_fx_file_it_plays_is_missing_and_only_then() {
+    let song = song();
+    std::fs::remove_file(song.store.audio_dir().join("low.wav")).unwrap();
+    let out = song.render(&[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("low.wav") && stderr.contains("it renders as silence"), "{stderr}");
+    let out = song.render(&["--strict", "--out", "Strict"]);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("failed: Night Bus - Master - Song.wav: “low.wav” cannot be read"), "{stderr}");
+    assert!(!song.store.dir().parent().unwrap().join("Strict").exists(), "nothing was written");
+    // The keys do not play it.
+    let out = song.render(&["--strict", "--source", "track:Keys"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("low.wav"));
+
+    let mut project = song.project.clone();
+    // Its fifth response is the file.
+    let params = [("response".to_string(), 5.0)].into();
+    let mut hall = FxSlot::new(FxKind::Builtin { name: "convolution".into(), version: 1, params });
+    hall.file = Some("files/hall.wav".into());
+    project.tracks[1].props.fx.push(hall);
+    song.store.save(&project).unwrap();
+    let out = song.render(&["--strict", "--source", "track:Keys"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("“hall.wav” is not there"));
+}
+
+#[test]
 fn moody_render_plays_a_frozen_track_from_its_file_without_its_plugins_and_live_when_the_file_is_lost() {
     let song = song();
     let mut project = song.project.clone();

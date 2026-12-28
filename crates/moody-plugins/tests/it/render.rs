@@ -10,6 +10,7 @@ use moody_engine::Audio;
 use moody_engine::render::{Depth, Instances, Job, Outcome, Range, Scope, Settings, Source as From, file_names};
 use moody_model::*;
 use moody_plugins::RenderTask;
+use serde_json::json;
 use std::path::Path;
 
 macro_rules! both {
@@ -262,4 +263,39 @@ fn a_render_that_reuses_the_playing_instances_while_another_plugin_loads_does_no
     assert_eq!(task.results()[0].as_ref().unwrap().outcome, Outcome::Wrote);
     s.wait(0.005);
     assert!(!s.engine.lending());
+}
+
+#[test]
+fn a_plugin_on_a_pedal_board_is_in_a_render_to_files_with_its_own_instance_and_with_the_playing_one() {
+    let mut s = Studio::new();
+    let track = s.track(s.dc, |_| {});
+    s.act("fx.add", json!({ "kind": "board", "track": track.to_string() }));
+    let board = s.fx(track)[0].id;
+    s.act("board.add_node", json!({ "fx": board.to_string(), "kind": CLAP.key, "into": "in>out" }));
+    let node = board.of_node(2);
+    s.plugins.wait_for_loads();
+    s.wait(0.05);
+    s.plugins.set_param(node, PARAM_GAIN, CLAP.value(0.5));
+    s.wait(0.01);
+    let dir = tempfile::tempdir().unwrap();
+    for instances in [Instances::Own, Instances::Playing] {
+        let job = job_with(&s, instances, &[(From::Master, Range::Song)], &dir.path().join(format!("{instances:?}")));
+        let mut task = RenderTask::start(&s.plugins, job, true);
+        let hung = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while !task.is_done() {
+            task.tick(true);
+            s.wait(0.005);
+            assert!(std::time::Instant::now() < hung, "the render never ended");
+        }
+        let result = task.results()[0].clone().unwrap();
+        assert_eq!(result.outcome, Outcome::Wrote);
+        let mid = Audio::load_wav(&result.path).unwrap().channels[0][RATE as usize / 2];
+        assert!((mid - 0.5).abs() < 1e-5, "{instances:?}: the board's plug-in is heard: {mid}");
+        drop(task);
+        s.wait(0.05);
+        assert_eq!(s.value(node, PARAM_ACTIVATIONS), Some(1.0), "{instances:?}: the playing one is as it was");
+    }
+    s.engine.play();
+    let heard = left(&s.wait(0.6));
+    assert!((heard[RATE as usize / 2] - 0.5).abs() < 1e-5, "and plays on: {}", heard[RATE as usize / 2]);
 }

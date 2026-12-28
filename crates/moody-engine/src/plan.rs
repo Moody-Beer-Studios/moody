@@ -1078,30 +1078,56 @@ impl Lanes<'_> {
     }
 }
 
+/// Whether a track's sound goes through, as mute and solo say.
+#[derive(Clone, Copy, Default)]
+struct Flow {
+    /// It plays what is on it.
+    own: bool,
+    /// Its output carries something to hear: under a solo, it is soloed, holds or receives
+    /// from what sounds.
+    live: bool,
+    /// Its way out is open.
+    open: bool,
+}
+
+/// The flow of every node, which its children and the tracks that send to it decide first.
+fn flow(nodes: &[Node], sends: &[(usize, &moody_model::Send, usize)], order: &[usize]) -> Vec<Flow> {
+    let any_solo = nodes.iter().any(|n| n.track.props.solo);
+    let mut out = vec![Flow::default(); nodes.len()];
+    for &i in order {
+        let node = &nodes[i];
+        let fed = sends.iter().any(|(from, send, to)| *to == i && out[*from].live && !send.mute);
+        let own = !node.muted && (!any_solo || node.solo || fed);
+        let pass = !own_mute(node.track) || node.solo || node.solo_below;
+        let child_live = nodes.iter().enumerate().any(|(c, child)| child.parent == Some(i) && out[c].live);
+        let live = pass && (own || child_live || fed);
+        out[i] = Flow { own, live, open: pass && (!any_solo || live) };
+    }
+    out
+}
+
+/// The tracks whose output carries something to hear, each with whether what is on it plays:
+/// not those muted or left out by a solo.
+pub(crate) fn sounding(project: &Project) -> HashMap<TrackId, bool> {
+    let nodes = nodes(&project.tracks);
+    let sends = sends(&nodes);
+    let flow = flow(&nodes, &sends, &order(&nodes, &sends));
+    nodes.iter().zip(flow).filter(|(_, f)| f.live).map(|(n, f)| (n.track.id, f.own)).collect()
+}
+
 fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: &mut Lanes, rack: &mut Rack) -> Plan {
     let rate = compiler.rate;
     let nodes = nodes(&project.tracks);
-    let any_solo = nodes.iter().any(|n| n.track.props.solo);
     let sends = sends(&nodes);
     let order = order(&nodes, &sends);
     let n = nodes.len();
-    // Whether a track's output carries something to hear, in processing order: under a
-    // solo, a track sounds when it is soloed, holds or receives from what sounds.
-    let mut live = vec![false; n];
-    let mut own_on = vec![false; n];
-    let mut open = vec![false; n];
+    let flow = flow(&nodes, &sends, &order);
     // Latency where a bus sums its inputs, and where it leaves the track.
     let (mut arrive, mut leave) = (vec![0usize; n], vec![0usize; n]);
     let mut chains: Vec<Option<(Vec<PlanFx>, usize)>> = (0..n).map(|_| None).collect();
     for &i in &order {
         let node = &nodes[i];
         let props = &node.track.props;
-        let fed = sends.iter().any(|(from, send, to)| *to == i && live[*from] && !send.mute);
-        own_on[i] = !node.muted && (!any_solo || node.solo || fed);
-        let pass = !own_mute(node.track) || node.solo || node.solo_below;
-        let child_live = nodes.iter().enumerate().any(|(c, child)| child.parent == Some(i) && live[c]);
-        live[i] = pass && (own_on[i] || child_live || fed);
-        open[i] = pass && (!any_solo || live[i]);
         // A frozen track's fx are in its file, and are not made: their plug-ins go.
         let auto = Some((&node.track.automation, &mut *lanes, arrive[i]));
         let (fx, latency) = match props.freeze {
@@ -1149,9 +1175,9 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             Some(freeze) => (compiler.frozen(freeze.id), Vec::new(), None),
             None => compiler.own(node.track),
         };
-        let monitor = monitor.filter(|_| own_on[i]);
+        let monitor = monitor.filter(|_| flow[i].own);
         let (fx, _) = chains[i].take().expect("every track has its chain");
-        let heard = own_on[i] && props.freeze.is_none();
+        let heard = flow[i].own && props.freeze.is_none();
         let midi = crate::midi::plan(node.track, &fx, heard, compiler.audition, compiler.mutes, compiler.tempo);
         let automation = &node.track.automation;
         // Its fader, pan and sends act on what leaves its chain.
@@ -1166,9 +1192,9 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             mute: mute_lane,
             gain_db: props.gain_db,
             pan_at: props.pan,
-            open: open[i],
+            open: flow[i].open,
         });
-        let gain = if open[i] {
+        let gain = if flow[i].open {
             let (fader, pan) = (db_to_gain(props.gain_db), balance(props.pan));
             [fader * pan[0], fader * pan[1]]
         } else {
@@ -1188,10 +1214,11 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
         let out_delay = rack.delay(Edge::Out(node.track.id), target_arrive - leave[i]).map(|d| (d, target_arrive - leave[i]));
         let mut plan_sends = Vec::new();
         for (_, send, to) in sends.iter().filter(|(from, ..)| *from == i) {
-            let level = if open[i] && !send.mute { db_to_gain(send.gain_db) } else { 0.0 };
-            let curve = lanes.of(automation, &AutoTarget::Send { send: send.id }, leave[i]).filter(|_| open[i] && !send.mute);
+            let level = if flow[i].open && !send.mute { db_to_gain(send.gain_db) } else { 0.0 };
+            let curve =
+                lanes.of(automation, &AutoTarget::Send { send: send.id }, leave[i]).filter(|_| flow[i].open && !send.mute);
             // A send whose mute is automated may sound though it is silent now.
-            let gated = auto.as_ref().is_some_and(|a| a.mute.is_some()) && open[i] && !send.mute;
+            let gated = auto.as_ref().is_some_and(|a| a.mute.is_some()) && flow[i].open && !send.mute;
             if level == 0.0 && curve.is_none() && !gated {
                 continue;
             }
@@ -1209,7 +1236,7 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             id: node.track.id,
             out_latency: target_arrive,
             shift: arrive[i] as f64 / rate,
-            own: own_on[i],
+            own: flow[i].own,
             items,
             post,
             post_shift: leave[i] as f64 / rate,

@@ -2413,7 +2413,10 @@ background while you keep working.
   project as the window would open it: what the crash journal holds (a crash's, or the
   unsaved changes of a Moody that has it open) is read in, never written. Plug-ins load
   from the scan's cache (scanned again first when the cache lacks one the project uses);
-  a missing one is reported and its slot rendered dry, unless `--strict`. There is no time
+  a missing one is reported and its slot rendered dry, and a recording or an effect's file
+  that cannot be read is reported and rendered without. Only what a file hears counts
+  (`Job::missing`): not what is muted, bypassed, frozen or outside its range, and nothing
+  for a `.mid`. With `--strict` any of them fails the render before it writes. There is no time
   selection without a window. The window and it start every job from the same code
   (`render::prepare`, `moody_plugins::headless`), and a test renders the same presets
   both ways, WAV and FLAC, dithered, stems, a section, another rate, mono and an unsaved
