@@ -46,8 +46,15 @@ const AT_ONCE: &[&str] =
     &["transport.", "view.", "render.panel", "media.panel", "click.panel", "arrangement.panel", "snap.toggle", "job."];
 const AT_ONCE_WHOLE: &[&str] = &["project.save", "track.freeze", "track.toggle_freeze", "item.flatten", "item.render_in_place"];
 /// What undo does not bring back: files written over, moved or removed.
-const ASKED: &[&str] =
-    &["render.start", "render.master", "render.selected_stems", "media.collect", "track.remove_preset", "project.save_version"];
+const ASKED: &[&str] = &[
+    "render.start",
+    "render.master",
+    "render.selected_stems",
+    "render.anyway",
+    "media.collect",
+    "track.remove_preset",
+    "project.save_version",
+];
 
 /// Something it wants to do that waits for a yes.
 #[derive(Clone, Debug, PartialEq)]

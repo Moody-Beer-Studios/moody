@@ -309,6 +309,32 @@ pub struct Settings {
     /// Each file to the target by itself; else the files of a pass (the master and the
     /// stems of a range) share one gain, the loudest meeting it, so the stems still add up.
     pub normalize_each: bool,
+    /// What becomes of a render whose files would miss something (`Job::missing`).
+    pub missing: WhenMissing,
+}
+
+/// What to do when a file would be without something it plays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WhenMissing {
+    /// Say so, and render without it when told to.
+    #[default]
+    Ask,
+    /// Write nothing.
+    Stop,
+}
+
+impl WhenMissing {
+    /// As a preset names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            WhenMissing::Ask => "ask",
+            WhenMissing::Stop => "stop",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<WhenMissing> {
+        [WhenMissing::Ask, WhenMissing::Stop].into_iter().find(|w| w.name().eq_ignore_ascii_case(text.trim()))
+    }
 }
 
 /// What a render's files are normalized to.
@@ -388,6 +414,7 @@ impl Default for Settings {
             stem_fx: true,
             normalize: Normalize::Off,
             normalize_each: false,
+            missing: WhenMissing::Ask,
         }
     }
 }

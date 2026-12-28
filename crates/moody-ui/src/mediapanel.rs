@@ -310,6 +310,15 @@ impl App {
         self.files.fx = now;
     }
 
+    /// The line of the file at `path` that a render missed, offline from now on if it was not.
+    pub(crate) fn lost_file(&mut self, path: &Path) -> Option<SourceId> {
+        self.gather_fx_files();
+        let sources = self.session.project().sources.iter().chain(&self.files.fx);
+        let id = sources.into_iter().find(|s| self.whole(&s.path) == path)?.id;
+        self.files.offline.entry(id).or_insert_with(|| "not found".into());
+        Some(id)
+    }
+
     /// The fx that play from the file at `path`, each once: "Amp on Guitar".
     pub(crate) fn fx_playing(&self, path: &str) -> Vec<String> {
         let (project, file) = (self.session.project(), self.whole(path));

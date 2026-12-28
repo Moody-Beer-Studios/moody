@@ -8,7 +8,7 @@
 
 use super::{
     Channels, DEFAULT_FOLDER, DEFAULT_PATTERN, Depth, Format, Instances, MP3_BITRATES, MidiFiles, Normalize, Range, Scope,
-    Settings, Source,
+    Settings, Source, WhenMissing,
 };
 use moody_model::{SectionId, TrackId};
 use serde::Deserialize;
@@ -230,6 +230,7 @@ struct PresetFile {
     stem_fx: Option<bool>,
     normalize: Option<String>,
     normalize_each: Option<bool>,
+    missing: Option<String>,
 }
 
 /// The top of a preset file Moody writes.
@@ -245,6 +246,7 @@ const HEADER: &str = "\
 # format: wav, flac or mp3; bitrate: an MP3's, kbps (320 when left out)
 # stem_fx = false: stems without their tracks' fx (instruments still play)
 # normalize: off, peak:-1 (dBTP) or lufs:-14; normalize_each: each file alone, not the stems as a set
+# missing: ask (render without what is missing once told to) or stop (write nothing then)
 ";
 
 impl Preset {
@@ -325,6 +327,9 @@ impl Preset {
                 Normalize::parse(normalize).ok_or(format!("normalize is off, peak:-1 or lufs:-14, not \"{normalize}\""))?;
         }
         settings.normalize_each = file.normalize_each.unwrap_or(false);
+        if let Some(missing) = &file.missing {
+            settings.missing = WhenMissing::parse(missing).ok_or(format!("missing is ask or stop, not \"{missing}\""))?;
+        }
         let sources = file.sources.iter().map(|s| SourceSpec::parse(s)).collect::<Result<Vec<_>, _>>()?;
         let ranges = file.ranges.iter().map(|r| RangeSpec::parse(r)).collect::<Result<Vec<_>, _>>()?;
         let cells = file
@@ -388,6 +393,9 @@ impl Preset {
         }
         if s.normalize_each {
             out += "normalize_each = true\n";
+        }
+        if s.missing != WhenMissing::Ask {
+            out += &format!("missing = {}\n", quote(s.missing.name()));
         }
         out
     }

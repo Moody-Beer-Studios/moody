@@ -10,6 +10,8 @@
 //! change it. Everything the panel starts is a command, so the palette, the menus and keys
 //! reach it too.
 
+mod missing;
+
 use crate::app::App;
 use crate::field::{TextField, Typed};
 use crate::gestures::Kind;
@@ -19,17 +21,18 @@ use crate::panel::{self, BUTTON_H, Lower};
 use crate::scroll::{self, Spans};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
+pub use missing::MissingLayout;
 use moody_engine::render::{
-    BITRATES, Channels, Depth, FileResult, Format, Instances, MidiFiles, Normalize, Outcome, Place, Preset, RATES, RangeSpec,
-    Reading, Scope, Settings, SourceSpec, TOKENS, Wave, file_names, global_presets_dir, output_dir, prepare, presets_in,
-    project_presets_dir, project_rate, today, unknown_tokens,
+    BITRATES, Channels, Depth, FileResult, Format, Instances, Job, MidiFiles, Normalize, Outcome, Place, Preset, RATES,
+    RangeSpec, Reading, Refused, Scope, Settings, SourceSpec, TOKENS, Wave, WhenMissing, file_names, global_presets_dir,
+    output_dir, prepare, presets_in, project_presets_dir, project_rate, today, unknown_tokens,
 };
 pub use moody_engine::render::{Range, Source};
 use moody_model::TrackId;
 use moody_plugins::RenderTask;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const GAP: f32 = 6.0;
@@ -68,6 +71,8 @@ pub enum Control {
     Normalize(Normalize),
     /// Each file to the target by itself, or the stems of a range as a set.
     NormalizeEach(bool),
+    /// Ask before a render without what is missing, or do not render then.
+    Missing(WhenMissing),
 }
 
 /// A field typed into in place.
@@ -149,9 +154,15 @@ pub(crate) struct RenderPanel {
     jobs_scroll: f32,
     preview_scroll: f32,
     settings_scroll: f32,
+    missing_scroll: f32,
+    /// What the ticked files would be without, what that was asked of, and the render that
+    /// waits to be told to go on.
+    lost: missing::Lost,
+    lost_of: Option<missing::Of>,
+    asking: Option<missing::Asking>,
     /// A button that opens the palette, pressed: it opens on the release, as the palette
     /// closes on a press outside it.
-    asking: Option<(&'static str, Rect)>,
+    held_button: Option<(&'static str, Rect)>,
     /// The files asked to be shown in the Finder, latest last.
     pub revealed: Vec<PathBuf>,
     /// The project folder the ticks and settings are of, and what of them is in its
@@ -189,7 +200,11 @@ impl Default for RenderPanel {
             jobs_scroll: 0.0,
             preview_scroll: 0.0,
             settings_scroll: 0.0,
+            missing_scroll: 0.0,
+            lost: Default::default(),
+            lost_of: None,
             asking: None,
+            held_button: None,
             revealed: Vec::new(),
             kept_for: None,
             kept: None,
@@ -221,6 +236,8 @@ pub struct RenderLayout {
     pub save: Rect,
     pub output: Rect,
     pub render: Rect,
+    /// What is missing, over the names, while anything is.
+    pub missing: Option<MissingLayout>,
     /// The names of the files that will be written: the folder's line on top, then a line
     /// per name in sight (by its place in `render_preview`) within `names_area`, where they
     /// scroll; `names_h` is how tall they are all together.
@@ -260,6 +277,7 @@ impl RenderLayout {
             save: none,
             output: none,
             render: none,
+            missing: None,
             preview: none,
             names: Vec::new(),
             names_area: none,
@@ -335,6 +353,8 @@ fn setting_rows(settings: &Settings, project: u32, with_stems: bool) -> Vec<(&'s
     }
     rows.extend([("Stems", stems), ("Channels", channels), ("MIDI", midi), ("Plug-ins", plugins)]);
     rows.push(("Stem fx", vec![(Control::StemFx(true), "On".into()), (Control::StemFx(false), "Off".into())]));
+    let missing = [(WhenMissing::Ask, "Ask first"), (WhenMissing::Stop, "Don’t render")];
+    rows.push(("Missing", missing.into_iter().map(|(w, t)| (Control::Missing(w), t.to_string())).collect()));
     let normalize = [
         (Normalize::Off, "Off"),
         (Normalize::Peak(Normalize::PEAK), "Peak"),
@@ -366,6 +386,7 @@ fn chosen(settings: &Settings, control: Control) -> bool {
         Control::StemFx(on) => settings.stem_fx == on,
         Control::Normalize(n) => std::mem::discriminant(&settings.normalize) == std::mem::discriminant(&n),
         Control::NormalizeEach(each) => settings.normalize_each == each,
+        Control::Missing(when) => settings.missing == when,
     }
 }
 
@@ -832,6 +853,8 @@ impl App {
                 }
             }
             "render.save_preset" => self.save_render_preset(args),
+            "render.anyway" => self.render_anyway(),
+            "render.not" => self.render_not(),
             "render.cancel" => {
                 for job in &mut self.render.jobs {
                     job.task.cancel();
@@ -980,9 +1003,23 @@ impl App {
         self.start_render(label, cells, settings);
     }
 
-    /// Starts a job of `cells` with `settings`, from the project as it is now. The panel
-    /// opens to show it.
+    /// Starts a job of `cells` with `settings`, from the project as it is now, or asks first
+    /// when its files would miss something. The panel opens to show it.
     pub(crate) fn start_render(&mut self, label: String, cells: Vec<(Source, Range)>, settings: Settings) {
+        self.render_now(label, cells, settings, false);
+    }
+
+    /// The job of `cells`. A frozen track whose file is lost renders live, as it plays. The
+    /// job holds its own copy of the project and the audio: what is edited from now on is not
+    /// in it.
+    fn render_job(&self, scope: &Scope, settings: Settings, cells: &[(Source, Range)], folder: &Path) -> (Job, Vec<Refused>) {
+        let live: Vec<_> = self.freezes.live.keys().copied().collect();
+        let heard = moody_engine::freeze::heard(self.session.project(), &live).into_owned();
+        prepare(scope, settings, cells, folder, heard, self.media.clone())
+    }
+
+    /// As `start_render`; `anyway` when it was told to go on without what is missing.
+    fn render_now(&mut self, label: String, cells: Vec<(Source, Range)>, settings: Settings, anyway: bool) {
         if self.loading() > 0 {
             self.message = "audio files are still loading: render when they are in".into();
             return;
@@ -991,11 +1028,7 @@ impl App {
         let (name, date) = (store.name(), today());
         let scope = self.render_scope(&name, &date);
         let folder = output_dir(&settings, store.dir());
-        // A frozen track whose file is lost renders live, as it plays. The job holds its
-        // own copy of the project and the audio: what is edited from now on is not in it.
-        let live: Vec<_> = self.freezes.live.keys().copied().collect();
-        let heard = moody_engine::freeze::heard(self.session.project(), &live).into_owned();
-        let (job, refused) = prepare(&scope, settings, &cells, &folder, heard, self.media.clone());
+        let (job, refused) = self.render_job(&scope, settings.clone(), &cells, &folder);
         let early = refused
             .into_iter()
             .map(|((source, range), why)| {
@@ -1007,7 +1040,11 @@ impl App {
                 FileResult::not_written(what, PathBuf::new(), Outcome::Failed(why))
             })
             .collect();
-        let task = RenderTask::start(&self.plugins, job, false);
+        if !anyway && self.ask_missing(&label, &cells, &settings, &job) {
+            return;
+        }
+        // A plug-in that will not load once it is rendering is found out only then.
+        let task = RenderTask::start(&self.plugins, job, settings.missing == WhenMissing::Stop);
         // Let go of, it lets go of what it asked to be lent.
         if task.borrows() && self.recording() {
             self.message =
@@ -1035,6 +1072,7 @@ impl App {
     /// have none, and says when one is done.
     pub(crate) fn tick_renders(&mut self, ctx: &egui::Context) {
         self.keep_render_panel();
+        self.follow_missing();
         if self.render.ctx.is_none() {
             self.render.ctx = Some(ctx.clone());
         }
@@ -1203,8 +1241,12 @@ impl App {
         let o = output.shrink2(vec2(8.0, 6.0));
         out.render = Rect::from_min_size(o.min, vec2(o.width(), 24.0));
         let jobs = self.render.jobs.len();
-        let preview_bottom = if jobs == 0 { o.bottom() } else { (out.render.bottom() + 6.0 + o.height() * 0.4).min(o.bottom()) };
-        out.preview = Rect::from_min_max(pos2(o.left(), out.render.bottom() + 6.0), pos2(o.right(), preview_bottom));
+        // What is missing pushes the names down.
+        out.missing = self.missing_layout(Rect::from_min_max(pos2(o.left(), out.render.bottom() + 6.0), o.max));
+        let top = out.missing.as_ref().map_or(out.render.bottom(), |m| m.rect.bottom()) + 6.0;
+        let preview_bottom =
+            if jobs == 0 { o.bottom() } else { (top + (o.bottom() - top) * 0.4).max(top + 2.0 * LINE_H).min(o.bottom()) };
+        out.preview = Rect::from_min_max(pos2(o.left(), top), pos2(o.right(), preview_bottom));
         // Under the line that names the folder.
         let names = Rect::from_min_max(pos2(o.left(), out.preview.top() + LINE_H - 2.0), out.preview.max);
         let count = self.render_preview().len().max(1);
@@ -1285,7 +1327,7 @@ impl App {
         }
         self.follow_zone_grip(pointer);
         if released
-            && let Some((id, rect)) = self.render.asking.take()
+            && let Some((id, rect)) = self.render.held_button.take()
             && hover.is_some_and(|p| rect.contains(p))
         {
             self.does(Kind::Click);
@@ -1295,10 +1337,12 @@ impl App {
         // the names to be written, the jobs.
         if let Some(p) = over {
             let d = crate::scroll::wheel(&events);
+            let missing = layout.missing.as_ref().is_some_and(|m| m.rect.contains(p));
             let list = match () {
                 _ if d == egui::Vec2::ZERO => None,
                 _ if layout.matrix.contains(p) => Some(places::RENDER_MATRIX),
                 _ if d.y == 0.0 => None,
+                _ if missing => Some(places::RENDER_MISSING),
                 _ if layout.settings.contains(p) => Some(places::RENDER_SETTINGS),
                 _ if layout.names_area.contains(p) => Some(places::RENDER_NAMES),
                 _ if layout.jobs_area.contains(p) => Some(places::RENDER_JOBS),
@@ -1311,6 +1355,8 @@ impl App {
                 self.render.scroll -= d;
             } else if layout.settings.contains(p) {
                 self.render.settings_scroll -= d.y;
+            } else if missing {
+                self.render.missing_scroll -= d.y;
             } else if layout.names_area.contains(p) {
                 self.render.preview_scroll -= d.y;
             } else if layout.jobs_area.contains(p) {
@@ -1320,6 +1366,8 @@ impl App {
         let most = |total: f32, room: f32| (total - room).max(0.0);
         self.render.jobs_scroll = self.render.jobs_scroll.clamp(0.0, most(layout.jobs_h, layout.jobs_list.height()));
         self.render.preview_scroll = self.render.preview_scroll.clamp(0.0, most(layout.names_h, layout.names_area.height()));
+        let missing = layout.missing.as_ref().map_or(0.0, |m| most(m.list_h, m.list.height()));
+        self.render.missing_scroll = self.render.missing_scroll.clamp(0.0, missing);
         let settings = most(layout.settings_h, layout.settings.height() - 8.0);
         self.render.settings_scroll = self.render.settings_scroll.clamp(0.0, settings);
         let (rows, columns) = self.matrix_size();
@@ -1404,6 +1452,7 @@ impl App {
                 Control::Normalize(n) if chosen(s, Control::Normalize(n)) => {}
                 Control::Normalize(n) => s.normalize = n,
                 Control::NormalizeEach(each) => s.normalize_each = each,
+                Control::Missing(when) => s.missing = when,
             }
             return;
         }
@@ -1423,13 +1472,14 @@ impl App {
         }
         if in_settings && layout.load.contains(p) {
             self.press_on(places::RENDER_PRESET);
-            self.render.asking = Some(("render.load_preset", layout.load));
+            self.render.held_button = Some(("render.load_preset", layout.load));
         } else if in_settings && layout.save.contains(p) {
             self.press_on(places::RENDER_PRESET);
-            self.render.asking = Some(("render.save_preset", layout.save));
+            self.render.held_button = Some(("render.save_preset", layout.save));
         } else if layout.render.contains(p) {
             self.did(places::RENDER_START, Kind::Click);
             self.run_command("render.start", Value::Null);
+        } else if self.press_missing(p, layout) {
         } else if !layout.jobs_list.contains(p) {
             self.press_on(places::RENDER_REST);
         } else if let Some((path, _)) = layout.files.iter().find(|(_, r)| r.contains(p)) {
@@ -1678,8 +1728,14 @@ impl App {
         let ready = preview.iter().filter(|p| p.is_ok()).count();
         let s = if ready == 1 { "" } else { "s" };
         let r = layout.render;
-        let can = ready > 0;
-        crate::kit::form::primary(painter, t, r, &format!("Render {ready} file{s}"), can);
+        if self.render.refuses() {
+            crate::kit::form::primary(painter, t, r, "Not while something is missing", false);
+        } else {
+            crate::kit::form::primary(painter, t, r, &format!("Render {ready} file{s}"), ready > 0);
+        }
+        if let Some(missing) = &layout.missing {
+            self.draw_missing(painter, missing);
+        }
 
         // The names, as they will be written, or why a tick cannot be.
         let p = layout.preview;

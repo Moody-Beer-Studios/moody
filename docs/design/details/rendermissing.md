@@ -1,6 +1,6 @@
 # Render says what is missing
 
-A proposal on the design page, `#rendermissing` (2026-12-28, issue #418). Mock part
+On the design page, `#rendermissing` (decided 2026-12-29, issue #418). Mock part
 `window-layout/mock/54-rendermissing.js`, demos `rmiss`, `rmissask`, `rmissone`, `rmissstop` and `rmissmidi`.
 
 ## In the code
@@ -12,14 +12,14 @@ A proposal on the design page, `#rendermissing` (2026-12-28, issue #418). Mock p
 - `Plugins::missing_in(&job)` asks it with why a plug-in cannot run.
 - `moody render` tells what is missing and goes on; with `--strict` it fails before it writes.
 
-## To build
-
-- The list at the top of the panel's third column, for the ticked cells and the settings as they are. It is asked again when
-  the ticks, the settings, the project, the media or the plug-ins change, not every frame.
-- *Find…* starts Media files' look for that file, *Show* selects the plug-in's track.
-- *Render* with something missing asks in the same box. *Render with preset…*, *Render master* and the other commands
-  open the panel with the question.
-- `Settings::missing` (*Ask first*, *Don't render*), in a preset as `missing = "stop"`. `moody render` with such a
-  preset is strict.
-- The rig: a render with a missing recording writes nothing until it is answered, and then writes; unticking the
-  source takes the line away; *Only .mid* has no list; *Don't render* holds from the panel and from a preset.
+- The panel (`moody-ui/src/render/missing.rs`): the list under the *Render* button and over the names, for the ticked
+  cells and the settings as they are. It is asked again when the ticks, the settings, the project, the selected range, the
+  offline files or the plug-ins change (`Of`), not every frame, and not while audio is still being read. A line is 48 points;
+  the list takes at most 60 % of the column and scrolls.
+- *Find…* runs `media.find_file`, *Show* selects the plug-in's first track and brings its row into sight.
+- `start_render` asks (`ask_missing`) with what is missing at that moment, whichever command it came from. The question of
+  what is ticked follows the ticks; that of another command names it (*Master: 3 things are missing*) and goes when they
+  change. `render.anyway` and `render.not` are the answers.
+- `Settings::missing` (`WhenMissing`), in a preset as `missing = "stop"`. `moody render` with such a preset is strict, and
+  so is a plug-in that turns out not to load once the render runs.
+- Tests: `moody-ui/tests/it/render_missing.rs`, `moody/tests/render.rs`.

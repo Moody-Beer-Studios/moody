@@ -716,7 +716,7 @@ fn an_arrangement_is_a_column_of_the_render_panel_and_renders_as_long_as_it_play
 }
 
 /// Clicks the setting `control`, the settings scrolled to it first when it is out of sight.
-fn set(rig: &mut Rig, control: Control) {
+pub(crate) fn set(rig: &mut Rig, control: Control) {
     for _ in 0..40 {
         if let Some(r) = rig.panel().button(control) {
             return rig.click(r.center(), NONE);

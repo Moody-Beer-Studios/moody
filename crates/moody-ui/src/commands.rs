@@ -1017,6 +1017,9 @@ pub(crate) const COMMANDS: &[Command] = &[
         "plug-in windows, instrument, editors, built-ins, eq window, open all, close all",
     ),
     Command { id: OPEN_EDITOR, title: "Open plug-in editor", also: "", params: OPEN_EDITOR_PARAMS, listed: false },
+    // The answers to a render that something is missing for: only while it asks.
+    Command { id: "render.anyway", title: "Render without what is missing", also: "", params: &[], listed: false },
+    Command { id: "render.not", title: "Don’t render without what is missing", also: "", params: &[], listed: false },
     Command {
         id: "render.reveal",
         title: "Show the rendered file in the Finder",
