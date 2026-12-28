@@ -349,7 +349,7 @@ impl App {
     /// The windows take the pointer before what lies under them asks for it.
     pub(crate) fn fx_windows_pointer(&mut self, ctx: &egui::Context) {
         self.read_open_fx(ctx);
-        self.follow_ties(ctx.input(|i| i.time));
+        self.follow_ties(ctx);
         // A window whose fx left the project goes with it.
         let gone: Vec<FxId> = self.fx_windows().into_iter().filter(|fx| self.find_fx(*fx).is_none()).collect();
         self.mixer.windows.open.retain(|w| !gone.contains(&w.fx));

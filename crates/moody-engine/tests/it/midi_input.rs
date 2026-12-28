@@ -5,7 +5,7 @@
 
 use crate::midi::{Song, factory, hz, onset};
 use moody_engine::sim::{OUTPUT_LATENCY_NS, RATE};
-use moody_engine::{Drive, Engine, Media, SIM_INPUT};
+use moody_engine::{Drive, Engine, Media, SIM_INPUT, TakenKind, TakenMidi, TakenPort};
 use moody_model::*;
 
 const LATENCY: f64 = OUTPUT_LATENCY_NS as f64 / 1e9;
@@ -82,8 +82,8 @@ fn a_note_that_plays_a_tied_value_reaches_no_armed_track_and_is_still_told() {
     engine.sim_midi(SIM_INPUT, 0.0, [0x90, 36, 100]);
     engine.advance(0.05);
     assert_eq!(sounding(), 1);
-    let tied = |port: &str| vec![moody_engine::TiedNote { port: port.into(), ch: 0, pitch: 36 }];
-    engine.set_tied_notes(tied(SIM_INPUT));
+    let tied = |port: &str| vec![TakenMidi { port: TakenPort::Named(port.into()), ch: Some(0), what: TakenKind::Note(36) }];
+    engine.set_taken_midi(tied(SIM_INPUT));
     engine.advance(0.05);
     assert_eq!(sounding(), 0, "one held as it was tied does not hang");
     engine.controls();
@@ -98,11 +98,36 @@ fn a_note_that_plays_a_tied_value_reaches_no_armed_track_and_is_still_told() {
     engine.sim_midi(SIM_INPUT, 0.0, [0x90, 37, 100]);
     engine.advance(0.05);
     assert_eq!(sounding(), 1);
-    engine.set_tied_notes(tied("Another"));
+    engine.set_taken_midi(tied("Another"));
     engine.advance(0.05);
     engine.sim_midi(SIM_INPUT, 0.0, [0x90, 36, 100]);
     engine.advance(0.05);
     assert_eq!(sounding(), 1);
+}
+
+#[test]
+fn a_controller_and_a_program_that_run_actions_are_told_and_not_recorded() {
+    let mut song = Song::new();
+    armed(&mut song, true);
+    let mut engine = engine(&song);
+    engine.listen_controls(true);
+    let taken = |what| TakenMidi { port: TakenPort::Real, ch: None, what };
+    engine.set_taken_midi(vec![taken(TakenKind::Cc(64)), taken(TakenKind::Program(5))]);
+    engine.play();
+    engine.advance(0.05);
+    engine.record_midi(vec![(song.track, MidiIn::default())]);
+    let from = engine.pos();
+    for bytes in [[0xb3, 64, 127], [0xb0, 1, 9], [0xc0, 5, 0], [0xc0, 6, 0], [0x90, 60, 90], [0x80, 60, 0]] {
+        engine.sim_midi(SIM_INPUT, 0.0, bytes);
+        engine.advance(0.05);
+    }
+    let told: Vec<[u8; 3]> = engine.controls().iter().map(|c| c.bytes).collect();
+    assert_eq!(told.len(), 6, "{told:?}");
+    let until = engine.pos();
+    let take = &engine.finish_midi(from, until)[0];
+    let kept: Vec<(ControlKind, u16)> = take.controls.iter().map(|(_, c)| (c.kind, c.value)).collect();
+    assert_eq!(kept, [(ControlKind::Cc(1), 9), (ControlKind::Program { bank: None }, 6)]);
+    assert_eq!(take.notes.len(), 1);
 }
 
 #[test]

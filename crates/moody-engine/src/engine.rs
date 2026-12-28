@@ -20,6 +20,7 @@ use crate::pool::{Pool, Threads};
 use crate::processor::{Cmd, Control, Listen, Processor, Scratch};
 use crate::rack::{FxFactory, Lend, Rack};
 use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
+use crate::reference::{Reference, Referred, Referring};
 use crate::sim::{self, Drive, SimDevice, SimSpec};
 use moody_dsp::fx::Fx;
 use moody_dsp::resample::Quality;
@@ -152,6 +153,8 @@ pub struct Engine {
     input_fallback: Option<String>,
     /// The monitor section (X-8).
     listen: Listen,
+    /// What the mix is held against, and whether it is heard (`reference.rs`).
+    referring: Referring,
     last_poll: Instant,
     /// `Event::Broken` has been said.
     told_broken: bool,
@@ -288,6 +291,7 @@ impl Engine {
             fallback: None,
             input_fallback: None,
             listen: Listen::default(),
+            referring: Referring::default(),
             last_poll: Instant::now(),
             told_broken: false,
             retry_at: None,
@@ -785,6 +789,21 @@ impl Engine {
         }
     }
 
+    /// Has the simulated input drop its next buffer and say so, as a device that is late does.
+    pub fn sim_input_xrun(&mut self) {
+        if let Some(sim) = &self.sim {
+            sim.trouble.drop_buffer();
+        }
+    }
+
+    /// Plays the simulated input `factor` times as loud, cut off at full scale as a converter
+    /// does.
+    pub fn sim_input_level(&mut self, factor: f32) {
+        if let Some(sim) = &self.sim {
+            sim.trouble.play_at(factor);
+        }
+    }
+
     /// Makes the simulated devices these, the first the system's default.
     pub fn sim_set_devices(&mut self, devices: Vec<SimSpec>) {
         if let Some(sim) = &mut self.sim {
@@ -1076,6 +1095,15 @@ impl Engine {
         if self.kernels.take_planned() {
             self.recompile();
         }
+        if self.rack.comparing.let_go(!self.playing()) {
+            self.recompile();
+        }
+        self.referring.resumed &= !self.playing();
+        // The device is gone or runs at another rate: the song waits, as after a lost device.
+        if self.referring.heard && !self.reference_fits() {
+            self.referring.resume = false;
+            self.hear_reference(false);
+        }
         self.midi.pump();
         if self.midi.wanted() && self.midi_polled.elapsed() >= Duration::from_secs(1) {
             self.midi_polled = Instant::now();
@@ -1203,6 +1231,25 @@ impl Engine {
         self.recompile();
     }
 
+    /// Compares `fx` with what goes into it, equally loud, or nothing any more
+    /// (`compare.rs`): one at a time, and heard with the fx first. A bypassed fx runs while
+    /// it is compared. Only the plan changes, never the document, and a render has none.
+    pub fn compare(&mut self, fx: Option<FxId>) {
+        if self.rack.comparing.set(fx) {
+            self.recompile();
+        }
+    }
+
+    /// Hears the fx compared without it, or with it again. At once, and with no new plan.
+    pub fn compare_without(&mut self, without: bool) {
+        self.rack.comparing.without(without);
+    }
+
+    /// The fx compared, which side is heard and what matches it.
+    pub fn compared(&self) -> Option<crate::Compared> {
+        self.rack.comparing.now()
+    }
+
     /// Lets these tracks hear the input (R-8); an empty list ends it. Only the plan
     /// changes, never the document, and a render never hears it.
     pub fn set_monitors(&mut self, monitors: Vec<Monitor>) {
@@ -1245,8 +1292,80 @@ impl Engine {
         self.open()
     }
 
-    /// Starts the transport, once what plays first is in memory (or after a moment).
+    /// The passage to hold the mix against, or none. One that takes the place of another
+    /// while it is heard is heard from its start; without one, the mix is heard again.
+    pub fn set_reference(&mut self, reference: Option<Arc<Reference>>) {
+        if reference.is_none() {
+            self.hear_reference(false);
+        }
+        let gain = reference.as_ref().map_or(1.0, |r| r.gain(self.control.shared.reference.mix()));
+        self.control.send(Cmd::Reference(reference.clone().map(|r| (r, gain))));
+        self.referring.reference = reference;
+        self.refer();
+    }
+
+    /// Hears the reference in the mix's place, as loud as the mix was when it last played,
+    /// or the mix again. The song stands still meanwhile and goes on from there if it
+    /// played. Whether the reference is heard: not without one made for the device's rate.
+    pub fn hear_reference(&mut self, on: bool) -> bool {
+        let on = on && self.reference_fits();
+        if on == self.referring.heard {
+            return on;
+        }
+        (self.referring.heard, self.referring.running) = (on, on);
+        self.refer();
+        if on {
+            // A start just asked for may not have been told of yet.
+            self.referring.resume = self.playing() || self.referring.resumed;
+            if self.referring.resume {
+                // To the place it was heard at, wherever the renderer lets it stop.
+                let (at, leg) = (self.pos(), self.leg());
+                self.stop();
+                self.control.send(leg.map_or(Cmd::Seek(at), |leg| Cmd::SeekLeg(at, leg)));
+            }
+        } else if std::mem::take(&mut self.referring.resume) {
+            self.play();
+            self.referring.resumed = true;
+        }
+        on
+    }
+
+    /// Stops the reference where it is, or goes on from there, while it is heard.
+    pub fn run_reference(&mut self, on: bool) {
+        self.referring.running = on && self.referring.heard;
+        self.refer();
+    }
+
+    /// The reference there is, and what is heard of it.
+    pub fn reference(&self) -> Option<Referred> {
+        let reference = self.referring.reference.as_ref()?;
+        let said = &self.control.shared.reference;
+        let mix = said.mix();
+        Some(Referred {
+            heard: self.referring.heard,
+            running: self.referring.running,
+            secs: said.secs(),
+            mix,
+            gain_db: mix.map(|mix| reference.gain_db(mix)),
+            held_back: mix.is_some_and(|mix| reference.held_back(mix)),
+        })
+    }
+
+    fn reference_fits(&self) -> bool {
+        self.referring.reference.as_ref().is_some_and(|r| Some(r.rate()) == self.rate())
+    }
+
+    fn refer(&mut self) {
+        let Referring { heard, running, .. } = self.referring;
+        let gain = self.referring.reference.as_ref().map_or(1.0, |r| r.gain(self.control.shared.reference.mix()));
+        self.control.send(Cmd::Refer { heard, running, gain });
+    }
+
+    /// Starts the transport, once what plays first is in memory (or after a moment). The
+    /// mix is heard again, if the reference was.
     pub fn play(&mut self) {
+        self.referring.resume = false;
+        self.hear_reference(false);
         self.reader.read(None, true);
         // A start makes the session the renderer renders until the next: the tracks it
         // may render now, which the device's processor hands over before it starts.
@@ -1263,6 +1382,7 @@ impl Engine {
     }
 
     pub fn stop(&mut self) {
+        self.referring.resumed = false;
         self.control.send(Cmd::Stop);
     }
 
@@ -1829,8 +1949,8 @@ impl Engine {
         self.midi.trackpad_in()
     }
 
-    /// Keeps the controllers and notes that come in, for `controls`, while `on`: while
-    /// values are tied to MIDI or one is being learnt. Opens the MIDI ports.
+    /// Keeps the controllers, notes and programs that come in, for `controls`, while `on`: while
+    /// values are tied to MIDI, one is being learnt or a message runs an action. Opens the MIDI ports.
     pub fn listen_controls(&mut self, on: bool) {
         if on {
             self.open_midi();
@@ -1838,14 +1958,26 @@ impl Engine {
         self.midi.set_controls(on);
     }
 
-    /// The notes that play a tied value, and are not heard or recorded on any track.
-    pub fn set_tied_notes(&mut self, notes: Vec<crate::midi_io::TiedNote>) {
-        if let Some(tied) = self.midi.set_tied(notes) {
-            self.control.send(Cmd::Tied(tied));
+    /// The messages that play a tied value or run an action, and are not heard or recorded on
+    /// any track.
+    pub fn set_taken_midi(&mut self, taken: Vec<crate::midi_io::TakenMidi>) {
+        if let Some(taken) = self.midi.set_taken(taken) {
+            self.control.send(Cmd::Taken(taken));
         }
     }
 
-    /// The controllers and notes heard since the last call, oldest first.
+    /// Calls `waker` whenever a message comes in from a real port, on that port's thread.
+    pub fn set_midi_waker(&mut self, waker: Option<crate::midi_io::MidiWaker>) {
+        self.midi.set_waker(waker);
+    }
+
+    /// Whether the waker was called a moment ago: what came in may still be on its way
+    /// through the audio thread.
+    pub fn midi_stirred(&self) -> bool {
+        self.midi.stirred()
+    }
+
+    /// The controllers, notes and programs heard since the last call, oldest first.
     pub fn controls(&mut self) -> Vec<crate::midi_io::ControlIn> {
         self.midi.take_controls()
     }

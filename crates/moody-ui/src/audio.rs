@@ -136,6 +136,16 @@ impl App {
         self.engine.sim_xrun();
     }
 
+    /// On the simulated devices: the input's next buffer never comes, and it says so.
+    pub fn simulate_input_xrun(&mut self) {
+        self.engine.sim_input_xrun();
+    }
+
+    /// On the simulated devices: plays the input `factor` times as loud, cut off at full scale.
+    pub fn simulate_input_level(&mut self, factor: f32) {
+        self.engine.sim_input_level(factor);
+    }
+
     /// Runs the simulated device (`Drive::Stepped`) on for `secs` and returns what every
     /// one of its outputs played, interleaved.
     pub fn hear_all_outputs(&mut self, secs: f64) -> Vec<f32> {

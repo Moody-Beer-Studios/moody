@@ -1,7 +1,7 @@
 //! Recording without a device: buffers are handed to the processor and to the recorder
 //! with made-up timestamps, as the two callbacks would.
 
-use moody_engine::{Audio, Cmd, Plan, Processor, Recorder, TakeSpec};
+use moody_engine::{Audio, Cmd, Drive, Engine, Plan, Processor, Recorder, TakeSpec};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -132,6 +132,8 @@ fn audio_the_ring_had_no_room_for_becomes_silence_of_the_same_length() {
     let audio = Audio::load_wav(&dir.join("take.wav")).unwrap();
     assert_eq!(audio.frames() as u64, pushed);
     assert_eq!(audio.channels[0].iter().filter(|s| **s == 0.0).count() as u64, take.lost);
+    assert_eq!(take.dropouts, [2_000], "where the ring was full");
+    assert_eq!(take.clips, [(0, 2_000), (3_000, 3_001)], "at full scale but for the silence");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -158,4 +160,39 @@ fn the_round_trip_is_found_in_a_recording_of_the_probe() {
     // An input that hears nothing of the output gives no clear answer.
     let hum: Vec<f32> = (0..96_000).map(|n| 0.01 * (n as f32 * 0.0065).sin()).collect();
     assert!(moody_engine::round_trip(&probe.reference, &hum, 48_000, start).is_none_or(|(_, clear)| clear < 3.0));
+}
+
+#[test]
+fn a_take_says_where_it_clipped_and_a_hole_the_input_reports_becomes_silence() {
+    let dir = scratch("trouble");
+    let mut engine = Engine::simulated(Drive::Stepped);
+    engine.open().unwrap();
+    engine.record(vec![TakeSpec { path: dir.join("take.wav"), first: 0, count: 2 }]).unwrap();
+    engine.play();
+    engine.advance(1.0);
+    // Loud for one pluck, which rings at full scale for many cycles: one place.
+    engine.sim_input_level(4.0);
+    engine.advance(0.3);
+    engine.sim_input_level(1.0);
+    engine.advance(0.7);
+    engine.sim_input_xrun();
+    engine.advance(1.0);
+    let take = engine.finish().remove(0).unwrap();
+    let rate = take.rate as f64;
+    assert_eq!(take.clips.len(), 1, "{take:?}");
+    assert!((take.clips[0].0 as f64 / rate - 1.0).abs() < 0.05, "{take:?}");
+    assert_eq!(take.dropouts.len(), 1, "{take:?}");
+    assert!((take.dropouts[0] as f64 / rate - 2.0).abs() < 0.02, "{take:?}");
+    // One buffer never came. What follows it lies where it would have without the hole.
+    assert_eq!(take.lost, 256);
+    assert_eq!(take.frames, 3 * 48_000);
+    let audio = Audio::load_wav(&dir.join("take.wav")).unwrap();
+    let at = take.dropouts[0] as usize;
+    assert!(audio.channels[0][at..at + 256].iter().all(|s| *s == 0.0));
+    let early = &audio.channels[0][at + 24_000 - 48_000..at + 40_000 - 48_000];
+    let late = &audio.channels[0][at + 24_000..at + 40_000];
+    // The pluck of the second before was not loud any more; a period of the plucks is half a second.
+    let far = early.iter().zip(late).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(far < 1e-3, "{far}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

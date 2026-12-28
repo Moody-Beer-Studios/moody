@@ -59,6 +59,7 @@
 <p>The words are English. Say them on their own, with a short silence before and after: inside a sentence they almost always do nothing. Bar numbers are the hardest to hear, so look at the strip to see what it understood. The take ends just before you spoke, and the sound after that is kept behind its edge. When Moody isn’t sure it heard you, it asks and does nothing.</p>
 <p>It listens through the computer’s own microphone, beside the interface your guitar comes in by. Choose another one in Settings › Voice, where every word is listed too. If you record through the microphone that listens, say “Moody” first (“Moody, stop”), so that singing “stop” stops nothing. Wear headphones: the less of the song the microphone hears, the better it hears you. Listening is off when Moody starts, happens on your computer, and nothing it hears is kept or sent.</p>
 <p>On a Mac you can also say whole sentences, beginning with “Moody”. See <a href="talking.html#aloud">Talking to Moody</a>.</p>
+<p>With a footswitch or a pad on a MIDI controller you can <a href="midi.html#actions">record and try again with your foot</a>.</p>
 
 <h2>The click</h2>
 <p><kbd>C</kbd> turns the click on and off. The first time, that adds a click track at the top. The click is made of items like any other: move, trim or split one to have the click play only where you want it.</p>
@@ -69,6 +70,15 @@
 
 <h2>Capture: the take you didn't record</h2>
 <p>An armed track keeps the last five minutes of its input, whether you are recording or not. Played something good while just running through the song? <em>Capture what was played</em> (<kbd>⇧R</kbd>) puts it on the track, where it was played against the song. The status line says how much a capture would bring back.</p>
+
+<h2>What the status line says after a take</h2>
+<p>When a take lands, the status line gives its peak. If something went wrong it says that first, with the bar, so you know where to listen:</p>
+<ul>
+<li><strong>Clipped.</strong> Your input was too loud there and the signal was cut off. Turn the gain down on the interface and play it again. With more than one track it says which.</li>
+<li><strong>The input dropped out.</strong> The device skipped a bit of sound. There is a short silence in the take; what comes after it is still in its place.</li>
+<li><strong>Playback dropped out.</strong> You heard a gap while you played. The take itself is whole, but listen whether it threw you off.</li>
+</ul>
+<p>Last comes the round trip: how far the take was moved back to where you played it. <em>Measured</em> means you measured it, <em>as the devices report</em> that Moody took the devices' word for it. <a href="start.html">Measuring</a> it once is better.</p>
 
 <h2>Takes and lanes</h2>
 <p>Record over something and the new take plays where it lies; what was there is kept underneath. Press <kbd>T</kbd> to open the selected track's lanes and see every take.</p>

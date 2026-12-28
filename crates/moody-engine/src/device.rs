@@ -254,6 +254,7 @@ impl Input {
         let config = default.config();
         let (rate, channels) = (config.sample_rate, config.channels);
         let (mut feed, monitor) = make(rate, channels);
+        let dropouts = feed.dropouts();
         let latency = Arc::new(Latency::default());
         let told = latency.clone();
         let data = move |input: &[f32], info: &cpal::InputCallbackInfo| {
@@ -263,10 +264,9 @@ impl Input {
         };
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();
-        let on_error = move |e: cpal::Error| {
-            if e.kind() != cpal::ErrorKind::Xrun {
-                flag.store(true, Relaxed);
-            }
+        let on_error = move |e: cpal::Error| match e.kind() {
+            cpal::ErrorKind::Xrun => drop(dropouts.fetch_add(1, Relaxed)),
+            _ => flag.store(true, Relaxed),
         };
         let stream = device.build_input_stream(config, data, on_error, None).and_then(|s| {
             let _ = latency.0.set(device_latency_ns(device, false, rate));

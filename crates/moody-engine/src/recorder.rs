@@ -53,6 +53,8 @@ pub struct Feed {
     latency_ns: Arc<AtomicU64>,
     /// Where the output hears the input from, when it is monitored (R-8).
     monitor: Option<MonitorOut>,
+    /// The dropouts the input's device reported.
+    dropouts: Arc<AtomicU32>,
 }
 
 impl Feed {
@@ -86,6 +88,11 @@ impl Feed {
     /// Hands every buffer to the output as well, to be monitored.
     pub(crate) fn tap(&mut self, monitor: MonitorOut) {
         self.monitor = Some(monitor);
+    }
+
+    /// Where the device's error callback, which has no feed, counts its dropouts.
+    pub(crate) fn dropouts(&self) -> Arc<AtomicU32> {
+        self.dropouts.clone()
     }
 }
 
@@ -192,7 +199,19 @@ pub struct Take {
     pub lost: u64,
     /// The highest level in the file, linear: what the input gave, as the meter showed it.
     pub peak: f32,
+    /// Where in the file the input clipped, from its first such frame to past its last. What
+    /// clips again within `CLIP_APART` is one place.
+    pub clips: Vec<(u64, u64)>,
+    /// The frames where the input dropped out: its device said so, or audio was lost on
+    /// the way to the disk.
+    pub dropouts: Vec<u64>,
 }
+
+/// A sample this high was cut off by the converter: a hair under 1, as the highest value of
+/// a 16-bit input is.
+pub const CLIPPED: f32 = 0.9999;
+/// Seconds between two clipped places of a take.
+pub const CLIP_APART: f64 = 0.25;
 
 enum Msg {
     Open {
@@ -234,13 +253,24 @@ struct Writing {
     fits: bool,
     writer: Result<hound::WavWriter<BufWriter<File>>, Error>,
     peak: f32,
+    clips: Vec<(u64, u64)>,
 }
 
 impl Writing {
-    fn write(&mut self, samples: impl Iterator<Item = f32>) {
+    /// Writes `samples`, whose first is of frame `at` of the file. What clips within `apart`
+    /// frames of the last is one place with it.
+    fn write(&mut self, samples: impl Iterator<Item = f32>, at: u64, apart: u64) {
         let Ok(writer) = &mut self.writer else { return };
-        for s in samples {
+        let width = self.spec.count.max(1) as u64;
+        for (n, s) in samples.enumerate() {
             self.peak = self.peak.max(s.abs());
+            if s.abs() >= CLIPPED {
+                let frame = at + n as u64 / width;
+                match self.clips.last_mut() {
+                    Some((_, end)) if frame <= *end + apart => *end = frame + 1,
+                    _ => self.clips.push((frame, frame + 1)),
+                }
+            }
             if let Err(e) = writer.write_sample(s) {
                 self.writer = Err(Error(format!("{}: {e}", self.spec.path.display())));
                 return;
@@ -256,6 +286,11 @@ struct Job {
     channels: u16,
     frames: u64,
     lost: u64,
+    dropouts: Vec<u64>,
+    /// The input said it dropped out, and the hole in its stamps is not yet met.
+    hole: bool,
+    /// When the last buffer ended, on the device's clock.
+    ended_ns: Option<u64>,
     unflushed: u64,
     round_trip: Option<f64>,
     used_round_trip: f64,
@@ -291,7 +326,7 @@ impl Job {
                     };
                     hound::WavWriter::create(&spec.path, wav).map_err(|e| Error(format!("{}: {e}", spec.path.display())))
                 };
-                Writing { fits: writer.is_ok(), spec, writer, peak: 0.0 }
+                Writing { fits: writer.is_ok(), spec, writer, peak: 0.0, clips: Vec::new() }
             })
             .collect();
         let width = |t: &Writing| if t.fits { t.spec.count as usize } else { 0 };
@@ -313,6 +348,9 @@ impl Job {
             channels,
             frames: 0,
             lost: 0,
+            dropouts: Vec::new(),
+            hole: false,
+            ended_ns: None,
             unflushed: 0,
             round_trip,
             used_round_trip: round_trip.unwrap_or(0.0),
@@ -408,16 +446,42 @@ impl Job {
         self.bins.ready.clear();
     }
 
+    /// The input dropped out here. What the same hole makes known twice is said once.
+    fn dropped(&mut self) {
+        if self.dropouts.last().is_none_or(|last| self.frames > last + self.rate as u64 / 10) {
+            self.dropouts.push(self.frames);
+        }
+    }
+
+    /// Frames the device never gave between the last buffer and this one, once it has said that
+    /// it dropped out: by the stamps, which jitter too much to be asked otherwise.
+    fn hole_before(&mut self, chunk: &Chunk) -> u32 {
+        let rate = self.rate as f64;
+        let ended = self.ended_ns.replace(chunk.at_ns + (chunk.frames as f64 * 1e9 / rate) as u64);
+        let Some(ended) = ended.filter(|_| self.hole) else { return 0 };
+        let known = chunk.lost as f64;
+        let missing = (chunk.at_ns as f64 - ended as f64) * rate / 1e9 - known;
+        // Two seconds without a buffer is a clock that jumped, not a dropout.
+        if missing < chunk.frames as f64 / 2.0 || missing > 2.0 * rate {
+            return 0;
+        }
+        self.hole = false;
+        missing.round() as u32
+    }
+
     fn write(&mut self, chunk: &Chunk, samples: &[f32], syncs: &VecDeque<Sync>) {
-        if chunk.lost > 0 {
+        let apart = (CLIP_APART * self.rate as f64) as u64;
+        let lost = chunk.lost + self.hole_before(chunk);
+        if lost > 0 {
+            self.dropped();
             // Keep later audio in its place.
             for take in &mut self.takes {
-                let n = chunk.lost as usize * take.spec.count as usize;
-                take.write(std::iter::repeat_n(0.0, n));
+                let n = lost as usize * take.spec.count as usize;
+                take.write(std::iter::repeat_n(0.0, n), self.frames, apart);
             }
-            self.bin(chunk.lost as u64, None);
-            self.frames += chunk.lost as u64;
-            self.lost += chunk.lost as u64;
+            self.bin(lost as u64, None);
+            self.frames += lost as u64;
+            self.lost += lost as u64;
         }
         self.place_wraps(chunk);
         let estimates = self.estimates.len();
@@ -435,7 +499,8 @@ impl Job {
         let channels = self.channels as usize;
         for take in &mut self.takes {
             let (first, count) = (take.spec.first as usize, take.spec.count as usize);
-            take.write(samples.chunks_exact(channels).flat_map(|frame| frame[first..first + count].iter().copied()));
+            let samples = samples.chunks_exact(channels).flat_map(|frame| frame[first..first + count].iter().copied());
+            take.write(samples, self.frames, apart);
         }
         self.bin(chunk.frames as u64, Some(samples));
         self.frames += chunk.frames as u64;
@@ -465,9 +530,9 @@ impl Job {
         *live = Live { recording: live.recording, ..Live::default() };
         drop(live);
         let (rate, frames, lost, round_trip) = (self.rate, self.frames, self.lost, self.used_round_trip);
-        let passes = self.passes;
+        let (passes, dropouts) = (self.passes, self.dropouts);
         let done = |take: Writing| {
-            let Writing { spec, writer, peak, .. } = take;
+            let Writing { spec, writer, peak, clips, .. } = take;
             writer?.finalize().map_err(|e| Error(format!("{}: {e}", spec.path.display())))?;
             Ok(Take {
                 path: spec.path,
@@ -479,6 +544,8 @@ impl Job {
                 round_trip,
                 lost,
                 peak,
+                clips,
+                dropouts: dropouts.clone(),
             })
         };
         self.takes.into_iter().map(done).collect()
@@ -493,6 +560,9 @@ struct Worker {
     scratch: Vec<f32>,
     live: Arc<Mutex<Live>>,
     capture: Capture,
+    /// The dropouts the input has reported, and how many of them were dealt with.
+    dropouts: Arc<AtomicU32>,
+    dropped: u32,
 }
 
 /// A poisoned lock only means a panic elsewhere; the data is still good to draw.
@@ -512,6 +582,11 @@ impl Worker {
             }
             self.recent.push_back(sync);
         }
+        let dropouts = self.dropouts.load(Relaxed);
+        let dropped = std::mem::replace(&mut self.dropped, dropouts) != dropouts;
+        if let Some(job) = &mut self.job {
+            job.hole |= dropped;
+        }
         let Some(line) = &mut self.line else { return };
         while let Ok(chunk) = line.chunks.pop() {
             self.scratch.clear();
@@ -529,6 +604,9 @@ impl Worker {
                 job.write(&chunk, &self.scratch, &self.recent);
             }
             self.capture.take(chunk.lost, &self.scratch, chunk.at_ns, chunk.latency_ns, &self.recent, recording);
+        }
+        if let Some(job) = self.job.as_mut().filter(|job| dropped && job.hole) {
+            job.dropped();
         }
     }
 
@@ -592,6 +670,8 @@ pub struct Recorder {
     live: Arc<Mutex<Live>>,
     /// Seconds capture holds, as f64 bits.
     held: Arc<AtomicU64>,
+    /// The dropouts the input's device has reported.
+    dropouts: Arc<AtomicU32>,
 }
 
 impl Recorder {
@@ -602,10 +682,28 @@ impl Recorder {
         let live = Arc::new(Mutex::new(Live::default()));
         let held = Arc::new(AtomicU64::new(0));
         let capture = Capture::new(held.clone());
-        let worker =
-            Worker { syncs, recent: VecDeque::new(), line: None, job: None, scratch: Vec::new(), live: live.clone(), capture };
+        let dropouts = Arc::new(AtomicU32::new(0));
+        let worker = Worker {
+            syncs,
+            recent: VecDeque::new(),
+            line: None,
+            job: None,
+            scratch: Vec::new(),
+            live: live.clone(),
+            capture,
+            dropouts: dropouts.clone(),
+            dropped: 0,
+        };
         std::thread::spawn(move || worker.run(inbox));
-        Self { ctl, peak: Arc::new(AtomicU32::new(0)), peaks: Mutex::new(Arc::new([])), latency_ns: Arc::default(), live, held }
+        Self {
+            ctl,
+            peak: Arc::new(AtomicU32::new(0)),
+            peaks: Mutex::new(Arc::new([])),
+            latency_ns: Arc::default(),
+            live,
+            held,
+            dropouts,
+        }
     }
 
     /// Connects an input of this format; the feed goes to its callback. Replaces the
@@ -628,6 +726,7 @@ impl Recorder {
             peaks,
             latency_ns: self.latency_ns.clone(),
             monitor: None,
+            dropouts: self.dropouts.clone(),
         }
     }
 

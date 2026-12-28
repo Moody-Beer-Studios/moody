@@ -7,10 +7,13 @@
 //! action = "item.duplicate"
 //! ```
 //!
+//! A `[[midi]]` in it runs an action from a MIDI message (`midikeys.rs`).
+//!
 //! Keys are matched by where they are on the keyboard, named as on a US layout, so that
 //! a modifier never changes which binding a key belongs to (`[` stays `[` with ⇧ held).
 //! Anything in the file that cannot be used is reported, never passed over.
 
+use crate::midikeys::MidiBind;
 use eframe::egui::{Key, Modifiers};
 use moody_core::Context;
 use serde_json::{Value, json};
@@ -29,6 +32,16 @@ pub(crate) const HEADER: &str = "\
 # action = \"item.duplicate\"   # the palette (cmd+K) shows every action's id
 # args = { }                  # optional
 # when = \"timeline\"           # optional
+#
+# A footswitch, a pad or a program change runs an action too:
+#
+# [[midi]]
+# message = \"cc 64\"           # cc, note or program, 0 to 127
+# action = \"transport.toggle_record\"
+# input = \"MiniLab mkII\"      # optional: this MIDI input alone
+# channel = 1                 # optional: this channel alone, 1 to 16
+# on = \"press\"               # or \"release\", or \"both\" for a switch that stays down
+# args = { }                  # what the action needs
 ";
 
 /// What the Control key of a Mac is in a built-in binding. Elsewhere Ctrl is the command
@@ -154,6 +167,8 @@ pub(crate) struct Keymap {
     /// From the file. These are looked at before the built-in ones.
     user: Vec<Bind>,
     builtin: Vec<Bind>,
+    /// What MIDI messages run, from the file.
+    pub midi: Vec<MidiBind>,
     /// What in the file could not be used, and why.
     pub problems: Vec<String>,
 }
@@ -370,6 +385,9 @@ pub fn written() -> Vec<WrittenKey> {
     binds
 }
 
+/// Says why an action cannot be run with these arguments.
+pub(crate) type Check<'a> = &'a dyn Fn(&str, &Value) -> Result<(), String>;
+
 /// A TOML value as the JSON that actions take their arguments in.
 fn to_json(item: &Item) -> Option<Value> {
     if let Some(table) = item.as_table_like() {
@@ -395,8 +413,18 @@ fn when(name: &str) -> Result<Option<Context>, String> {
     }
 }
 
+/// The `args` of a binding.
+pub(crate) fn read_args(table: &Table) -> Result<Value, String> {
+    match table.get("args") {
+        Some(item) => {
+            to_json(item).filter(Value::is_object).ok_or("args must be a table of numbers, texts and true or false".into())
+        }
+        None => Ok(Value::Null),
+    }
+}
+
 /// One `[[bind]]` of the file.
-fn read_bind(table: &Table, check: &dyn Fn(&str, &Value) -> Result<(), String>) -> Result<Bind, String> {
+fn read_bind(table: &Table, check: Check) -> Result<Bind, String> {
     if let Some((unknown, _)) = table.iter().find(|(name, _)| !["key", "action", "args", "when"].contains(name)) {
         return Err(format!("\"{unknown}\" is not part of a binding (key, action, args, when)"));
     }
@@ -406,10 +434,7 @@ fn read_bind(table: &Table, check: &dyn Fn(&str, &Value) -> Result<(), String>) 
     };
     let chord = Chord::parse(text("key")?.ok_or("there is no key")?)?;
     let action = text("action")?.ok_or("there is no action")?.to_string();
-    let args = match table.get("args") {
-        Some(item) => to_json(item).filter(Value::is_object).ok_or("args must be a table of numbers, texts and true or false")?,
-        None => Value::Null,
-    };
+    let args = read_args(table)?;
     let when = text("when")?.map(when).transpose()?.flatten();
     if action != NONE {
         check(&action, &args)?;
@@ -420,12 +445,13 @@ fn read_bind(table: &Table, check: &dyn Fn(&str, &Value) -> Result<(), String>) 
 impl Keymap {
     /// The built-in bindings alone.
     pub fn builtin() -> Self {
-        Self { user: Vec::new(), builtin: builtin(), problems: Vec::new() }
+        Self { user: Vec::new(), builtin: builtin(), midi: Vec::new(), problems: Vec::new() }
     }
 
     /// The built-in bindings with those of the file at `path` over them. `check` says
-    /// whether an action exists and takes the arguments given.
-    pub fn load(path: &Path, check: &dyn Fn(&str, &Value) -> Result<(), String>) -> Self {
+    /// whether an action exists and takes the arguments given, `check_whole` also whether it
+    /// needs no more: a footswitch cannot be asked for the rest.
+    pub fn load(path: &Path, check: Check, check_whole: Check) -> Self {
         let mut keymap = Self::builtin();
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
@@ -444,10 +470,14 @@ impl Keymap {
             }
         };
         for (name, item) in doc.iter() {
-            let Some(tables) = item.as_array_of_tables().filter(|_| name == "bind") else {
-                keymap.problems.push(format!("\"{name}\" is not understood: bindings are written as [[bind]]"));
+            let Some(tables) = item.as_array_of_tables().filter(|_| ["bind", "midi"].contains(&name)) else {
+                keymap.problems.push(format!("\"{name}\" is not understood: bindings are written as [[bind]] or [[midi]]"));
                 continue;
             };
+            if name == "midi" {
+                crate::midikeys::read_all(tables, check_whole, &mut keymap.midi, &mut keymap.problems);
+                continue;
+            }
             for (n, table) in tables.iter().enumerate() {
                 // The tools are gone (design page `#tools`): a key bound to one is let go.
                 if table.get("action").and_then(Item::as_str).is_some_and(|a| a.starts_with("tool.")) {
@@ -506,7 +536,7 @@ impl Keymap {
 
     /// This keymap without the file: what "default" means for a key.
     pub fn defaults(&self) -> Keymap {
-        Keymap { user: Vec::new(), builtin: self.builtin.clone(), problems: Vec::new() }
+        Keymap { user: Vec::new(), builtin: self.builtin.clone(), midi: Vec::new(), problems: Vec::new() }
     }
 
     /// The keys `action` has without the file, with no arguments.
@@ -694,7 +724,7 @@ mod tests {
             "[[bind]]\nkey = \"x\"\naction = \"item.split_at_cursor\"\n\n[[bind]]\nkey = \"s\"\naction = \"none\"\n\n\
              [[bind]]\nkey = \"g\"\nwhen = \"timeline\"\naction = \"cursor.move_by_bars\"\nargs = { bars = 2 }\n",
         );
-        let keymap = Keymap::load(&path, &known);
+        let keymap = Keymap::load(&path, &known, &known);
         assert_eq!(keymap.problems, Vec::<String>::new());
         let action = |key: &str| keymap.lookup(Chord::parse(key).unwrap(), Context::Timeline).map(|b| b.action.as_str());
         assert_eq!(action("x"), Some("item.split_at_cursor"));
@@ -719,7 +749,7 @@ mod tests {
              [[bind]]\nkey = \"q\"\nactoin = \"item.glue\"\n\n[[bind]]\nkey = \"w\"\nwhen = \"mixer\"\naction = \"item.glue\"\n\n\
              [macro]\nname = 1\n",
         );
-        let keymap = Keymap::load(&path, &known);
+        let keymap = Keymap::load(&path, &known, &known);
         let expected = [
             "bind 1 (x): there is no action \"item.split\"",
             "bind 3 (y): the key is bound twice; it stays item.glue",
@@ -727,13 +757,13 @@ mod tests {
             "bind 5 (z): unknown argument",
             "bind 6 (q): \"actoin\" is not part of a binding (key, action, args, when)",
             "bind 7 (w): there is no context \"mixer\" (global, timeline, editor)",
-            "\"macro\" is not understood: bindings are written as [[bind]]",
+            "\"macro\" is not understood: bindings are written as [[bind]] or [[midi]]",
         ];
         assert_eq!(keymap.problems, expected);
         assert_eq!(keymap.lookup(Chord::parse("y").unwrap(), Context::Timeline).map(|b| b.action.as_str()), Some("item.glue"));
 
         std::fs::write(&path, "[[bind]]\nkey = \"x\"\n\n[[bind\nkey = 3\n").unwrap();
-        let broken = Keymap::load(&path, &known);
+        let broken = Keymap::load(&path, &known, &known);
         assert_eq!(broken.problems.len(), 1);
         assert!(broken.problems[0].starts_with("line 4: "), "{}", broken.problems[0]);
         // A file that cannot be read leaves the built-in bindings in place.
@@ -760,7 +790,7 @@ mod tests {
         write_binds(&path, &binds, "From REAPER").unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# mine") && text.contains("# From REAPER\n"), "{text}");
-        let keymap = Keymap::load(&path, &known);
+        let keymap = Keymap::load(&path, &known, &known);
         assert_eq!(keymap.problems, Vec::<String>::new());
         let action =
             |key: &str, context| keymap.lookup(Chord::parse(key).unwrap(), context).map(|b| (b.action.as_str(), b.args.clone()));
@@ -782,7 +812,7 @@ mod tests {
         write_bind(&path, Chord::parse("j").unwrap(), "item.glue").unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# kept\n[[bind]]\nkey = \"k\"") && !text.contains("old"), "{text}");
-        let keymap = Keymap::load(&path, &known);
+        let keymap = Keymap::load(&path, &known, &known);
         assert_eq!(keymap.problems, Vec::<String>::new());
         assert_eq!(keymap.lookup(Chord::parse("j").unwrap(), Context::Timeline).map(|b| b.action.as_str()), Some("item.glue"));
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
