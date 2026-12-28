@@ -21,6 +21,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Every effect's settings, easier to use](details/fxpanels.md) | `#fxpanels` | Built, waiting for Beer to try it | 390, 391: rows by mode and their order, Freeze and Hold, the pictures that are dragged, Clean |  |
 | [Play an effect's settings by MIDI](details/midilearn.md) | `#midilearn` | Built, waiting for Beer to try it with a controller | PR 392: any built-in's values, learnt row after row, both ends of a bar, catch, pads, the panel of a tag. PR 393: knobs that turn without end | Plug-ins, faders (the page's open question) |
 | [Your MIDI controller as a panel](details/controller.md) | `#controller` | Built, waiting for Beer to try it with a controller | PR 394: the window and its drawing, laid out by touch and by hand, turned on the screen, tied from its side, pads that play the armed track | Pads that run Moody's actions and ready-made drawings (the page's open questions) |
+| [Run Moody's actions by MIDI](details/midiactions.md) | `#midiactions` | Built in part | this PR: `[[midi]]` in `keymap.toml`, on press, release or each tap, kept from the tracks | Binding one from the window (the page's proposal) |
 | [Gate, delay, saturator, tuner](details/builtins.md) | `#builtins` | Built |  |  |
 | [An effect with and without, equally loud](details/compare.md) | `#compare` | Proposed; the engine's part built |  | Built: `Engine::compare`, the plain sound beside an fx, measured and turned to match. To build once decided: A/B in an fx window's bar, its line, `B`, the menu line, the mark in the chains. |
 | [The mix against a finished recording](details/reference.md) | `#reference` | Proposed; the engine's part built |  | The window: *Ref*, its window, the tinted display and the bar, the list. |
@@ -43,6 +44,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Copies that stay the same](details/linked.md) | `#linked` | Proposal |  | Everything (issue #422). |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
 | [An input that is not there](details/inputs.md) | `#inputs` | Built | 344, 348 (design), this PR | Built as drawn (2026-12-22). Nothing left to build. |
+| [What went wrong with a take](details/takemarks.md) | `#takemarks` | Built in part | this PR: the status line says where a take clipped or dropped out, and how its round trip is known | The marks on the take and the list (the page's proposal) |
 | [Settings › Audio, laid out again](details/audioset.md) | `#audioset` | Built | 349 (design), this PR | Built as drawn (2026-12-22), with the differences in the details. Left: the MIDI ports move to Settings › MIDI with `#velocity`. |
 | [Drop the take, record again](details/retry.md) | `#retry` | Built | 405 |  |
 | [Record with your voice](details/voice.md) | `#voice` | Built, waiting for Beer to try it | 407 | Not tried with a real microphone. |

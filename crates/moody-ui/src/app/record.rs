@@ -308,7 +308,20 @@ impl App {
         }
         let last_pos = punch.start;
         self.began_at = Some(at);
-        self.recording = Some(Recording { punch, tracks, midi, tail: None, looped, wrapped: false, last_pos, at, tried: 1 });
+        let dropouts = self.engine.load().xruns;
+        self.recording = Some(Recording {
+            punch,
+            tracks,
+            midi,
+            tail: None,
+            looped,
+            wrapped: false,
+            last_pos,
+            at,
+            tried: 1,
+            dropouts,
+            gaps: Vec::new(),
+        });
         self.message.clear();
         if !self.playing {
             // Capture begins with the transport, bars before the take if there is pre-roll.
@@ -349,7 +362,9 @@ impl App {
     /// When the post-roll is over.
     pub(super) fn follow_recording(&mut self, ctx: &egui::Context) {
         let pos = self.cursor();
+        let dropouts = self.engine.load().xruns;
         if let Some(recording) = self.recording.as_mut().filter(|r| r.tail.is_none()) {
+            recording.hear_dropouts(dropouts, pos);
             recording.wrapped |= recording.went_round(pos);
             recording.last_pos = pos;
         }
@@ -378,9 +393,14 @@ impl App {
         self.read_live();
         let mut waves = std::mem::take(&mut self.live);
         self.live_midi.clear();
-        let recording = self.recording.take()?;
+        let (dropouts, pos) = (self.engine.load().xruns, self.cursor());
+        let mut recording = self.recording.take()?;
+        recording.hear_dropouts(dropouts, pos);
         let done = self.engine.finish();
+        let measured = self.round_trip_now().0.is_some();
         let mut notes = Vec::new();
+        // What went wrong comes first: the line may be cut short.
+        let mut trouble = Vec::new();
         let (midi, short_midi) =
             self.finish_midi_recording(recording.punch.start, recording.punch.from, until, recording.looped, &mut notes);
         self.engine.stop();
@@ -423,8 +443,11 @@ impl App {
                 notes.push("stopped before the take began".to_string());
                 continue;
             };
-            if take.lost > 0 {
-                notes.push(format!("{} frames were lost", take.lost));
+            let name = self.session.project().track(*track).filter(|_| recording.tracks.len() > 1).map(|t| t.props.name.as_str());
+            for said in self.take_trouble(&take, &passes, name) {
+                if !trouble.contains(&said) {
+                    trouble.push(said);
+                }
             }
             let source = Source {
                 id: SourceId::new(),
@@ -436,7 +459,7 @@ impl App {
             };
             files.push((source.id, take.path.clone(), hash));
             notes.push(take_level(take.peak));
-            notes.push(format!("round trip {:.1} ms", take.round_trip * 1e3));
+            notes.push(super::trouble::round_trip(take.round_trip, measured));
             if let Some(wave) = waves.iter_mut().find(|w| w.track == *track) {
                 wave.start = Some(heard.file_start);
                 wave.ended = Some((source.id, heard.from, heard.until));
@@ -458,6 +481,8 @@ impl App {
         }
         waves.retain(|w| w.ended.is_some());
         notes.dedup();
+        trouble.extend(self.playback_trouble(&recording, until));
+        notes.splice(0..0, trouble);
         let went_round = recording.wrapped || !short.takes.is_empty() || !short.midi.is_empty();
         Some(Ended { recorded, midi, short, waves, files, notes, went_round, at: recording.at, tried: recording.tried })
     }

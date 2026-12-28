@@ -20,7 +20,8 @@ use crate::fxview::pair;
 use crate::fxview::panel;
 use crate::kit::tag::{self, Tag};
 use crate::menu::MenuItem;
-use moody_engine::{ControlIn, TiedNote};
+use crate::midikeys::Message;
+use moody_engine::{ControlIn, TakenKind, TakenMidi, TakenPort};
 use moody_model::board::{Board, Control, Steps, Tie, Told};
 
 /// The command that waits for the controller or note to tie a value to.
@@ -98,8 +99,8 @@ pub(crate) struct Ties {
     learning: Option<Learning>,
     /// Whether the engine keeps what comes in.
     listening: bool,
-    /// The notes the engine keeps from the armed tracks.
-    notes: Vec<TiedNote>,
+    /// What the engine keeps from the armed tracks.
+    taken: Vec<TakenMidi>,
     moved: Option<Moved>,
     knobs: HashMap<(FxId, String), Knob>,
     /// A control is held on the screen: what it moves does not rest until it is let go.
@@ -521,7 +522,8 @@ impl App {
 
     /// Every frame: listens for MIDI while a value is tied or being learnt, ties what learning
     /// waits for, and plays the tied values.
-    pub(crate) fn follow_ties(&mut self, now: f64) {
+    pub(crate) fn follow_ties(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
         if let Some(fx) = self.mixer.ties.learning.as_ref().map(|l| l.fx) {
             let column = self.mixer.open_fx == Some(fx) && self.mixer_layout().is_some_and(|l| l.params.is_some());
             if self.find_fx(fx).is_none() || !column && !self.mixer.windows.is_open(fx) {
@@ -531,15 +533,21 @@ impl App {
         self.follow_controller();
         let tied = self.tied_slots();
         let note = |t: &Tie| match t.control {
-            Control::Note(pitch) => Some(TiedNote { port: t.port.clone(), ch: t.channel.saturating_sub(1), pitch }),
+            Control::Note(pitch) => Some(TakenMidi {
+                port: if t.port.is_empty() { TakenPort::Any } else { TakenPort::Named(t.port.clone()) },
+                ch: Some(t.channel.saturating_sub(1)),
+                what: TakenKind::Note(pitch),
+            }),
             Control::Cc(_) => None,
         };
-        let notes: Vec<TiedNote> = tied.iter().flat_map(|(_, ties)| ties.iter().filter_map(note)).collect();
-        if notes != self.mixer.ties.notes {
-            self.engine.set_tied_notes(notes.clone());
-            self.mixer.ties.notes = notes;
+        let mut taken: Vec<TakenMidi> = tied.iter().flat_map(|(_, ties)| ties.iter().filter_map(note)).collect();
+        taken.extend(self.keymap.midi.iter().map(|b| b.trigger.taken()));
+        if taken != self.mixer.ties.taken {
+            self.engine.set_taken_midi(taken.clone());
+            self.mixer.ties.taken = taken;
         }
-        let want = self.mixer.ties.learning.is_some() || !tied.is_empty() || self.controller_shown();
+        let bound = !self.keymap.midi.is_empty();
+        let want = self.mixer.ties.learning.is_some() || !tied.is_empty() || self.controller_shown() || bound;
         if want != self.mixer.ties.listening {
             self.engine.listen_controls(want);
             self.mixer.ties.listening = want;
@@ -547,6 +555,7 @@ impl App {
         if self.mixer.ties.moved.as_ref().is_some_and(|m| now - m.last > REST) && !self.mixer.ties.held {
             self.rest_ties();
         }
+        self.wake_for_actions(ctx, bound);
         if !want {
             return self.mixer.ties.knobs.clear();
         }
@@ -557,8 +566,11 @@ impl App {
             if self.controller_hears(&m, now) {
                 continue;
             }
-            let Some((control, heard)) = heard(&m) else { continue };
-            self.control_does((control, m.ch + 1, m.port), heard, now);
+            if let Some((control, heard)) = heard(&m) {
+                self.control_does((control, m.ch + 1, m.port), heard, now);
+            } else if m.bytes[0] & 0xf0 == 0xc0 && !self.learning() {
+                self.action_heard((Message::Program(m.bytes[1]), m.ch + 1, &m.port), Heard::Struck, now);
+            }
         }
     }
 
@@ -573,11 +585,13 @@ impl App {
             return;
         }
         let drawn = self.drawn_steps(&source);
-        for (fx, ties) in self.tied_slots() {
-            for tie in ties.iter().filter(|t| t.hears(source.0, source.1, &source.2)) {
-                let steps = tie.steps.or(drawn);
-                self.play_tie(fx, tie, steps, heard, now);
-            }
+        let ties = self.ties_heard(&source);
+        // What plays a value of the project runs no action beside it.
+        if ties.is_empty() {
+            self.action_heard((Message::of(source.0), source.1, &source.2), heard, now);
+        }
+        for (fx, tie) in ties {
+            self.play_tie(fx, &tie, tie.steps.or(drawn), heard, now);
         }
     }
 

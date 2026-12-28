@@ -18,6 +18,7 @@ use moody_model::{Control, ControlKind, MidiIn, Note, TRACKPAD_PORT, TrackId};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// The MIDI ports there are, by name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -135,8 +136,8 @@ pub struct MidiTake {
     pub ended: Option<f64>,
 }
 
-/// A controller moved, the pitch bent, or a note struck or let go, on a port: what plays the
-/// values tied to MIDI, and what a learn ties.
+/// A controller moved, the pitch bent, a program chosen, or a note struck or let go, on a port:
+/// what plays the values tied to MIDI, what a learn ties, and what runs actions.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ControlIn {
     pub port: String,
@@ -145,24 +146,79 @@ pub struct ControlIn {
     pub bytes: [u8; 3],
 }
 
-/// Notes that play a value and nothing else: a pad that freezes a reverb is not heard on the
-/// armed track, nor recorded.
+/// Messages that play a value or run an action and nothing else: a pad that freezes a reverb,
+/// or a footswitch that records, is not heard on the armed track, nor recorded.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct TiedNotes(Vec<TiedNote>);
+pub struct Taken(Vec<TakenMidi>);
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct TiedNote {
-    /// Empty is any.
-    pub port: String,
-    /// 0 to 15.
-    pub ch: u8,
-    pub pitch: u8,
+pub struct TakenMidi {
+    pub port: TakenPort,
+    /// 0 to 15; none is any.
+    pub ch: Option<u8>,
+    pub what: TakenKind,
 }
 
-impl TiedNotes {
+#[derive(Clone, Debug, PartialEq)]
+pub enum TakenPort {
+    /// Moody's own (`TRACKPAD_PORT`) too.
+    Any,
+    /// Every port of the system's.
+    Real,
+    Named(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TakenKind {
+    Note(u8),
+    Cc(u8),
+    Program(u8),
+}
+
+impl TakenKind {
+    fn is(self, bytes: [u8; 3]) -> bool {
+        match self {
+            Self::Note(n) => matches!(bytes[0] & 0xf0, 0x80 | 0x90 | 0xa0) && bytes[1] == n,
+            Self::Cc(n) => bytes[0] & 0xf0 == 0xb0 && bytes[1] == n,
+            Self::Program(n) => bytes[0] & 0xf0 == 0xc0 && bytes[1] == n,
+        }
+    }
+}
+
+impl Taken {
     pub(crate) fn has(&self, port: &str, bytes: [u8; 3]) -> bool {
-        matches!(bytes[0] & 0xf0, 0x80 | 0x90 | 0xa0)
-            && self.0.iter().any(|n| n.ch == bytes[0] & 15 && n.pitch == bytes[1] && (n.port.is_empty() || n.port == port))
+        self.0.iter().any(|t| {
+            let from = match &t.port {
+                TakenPort::Any => true,
+                TakenPort::Real => port != TRACKPAD_PORT,
+                TakenPort::Named(name) => name == port,
+            };
+            from && t.ch.is_none_or(|ch| ch == bytes[0] & 15) && t.what.is(bytes)
+        })
+    }
+}
+
+/// How long after a message the window is told that more may be on its way from the audio
+/// thread, which hands it on once a buffer.
+const STIRRED: Duration = Duration::from_millis(100);
+
+/// Called on the port's thread when a message comes in.
+pub type MidiWaker = Arc<dyn Fn() + Send + Sync>;
+
+/// Wakes the window when a message comes in, while it waits for one.
+#[derive(Default)]
+struct Stir {
+    waker: Option<MidiWaker>,
+    last: Option<Instant>,
+}
+
+impl Stir {
+    fn stirred(stir: &Mutex<Stir>) {
+        let mut stir = lock(stir);
+        let Some(waker) = stir.waker.clone() else { return };
+        stir.last = Some(Instant::now());
+        drop(stir);
+        waker();
     }
 }
 
@@ -249,10 +305,11 @@ pub(crate) struct MidiIo {
     /// were last opened.
     outputs_wanted: Vec<String>,
     outputs_seen: Vec<String>,
-    /// While values are tied to MIDI or one is being learnt: the controllers and notes heard
-    /// since last asked.
+    /// While values are tied to MIDI or one is being learnt, or a message runs an action: the
+    /// controllers, notes and programs heard since last asked.
     controls: Option<Vec<ControlIn>>,
-    tied: TiedNotes,
+    taken: Taken,
+    stir: Arc<Mutex<Stir>>,
 }
 
 impl MidiIo {
@@ -279,7 +336,8 @@ impl MidiIo {
             last: None,
             stand: None,
             controls: None,
-            tied: TiedNotes::default(),
+            taken: Taken::default(),
+            stir: Arc::default(),
         }
     }
 
@@ -290,15 +348,24 @@ impl MidiIo {
         }
     }
 
-    /// The notes only values are played by from now on; what the audio thread is to be told,
+    /// The messages kept from the tracks from now on; what the audio thread is to be told,
     /// when they are others than they were.
-    pub(crate) fn set_tied(&mut self, notes: Vec<TiedNote>) -> Option<Box<TiedNotes>> {
-        if self.tied.0 == notes {
+    pub(crate) fn set_taken(&mut self, taken: Vec<TakenMidi>) -> Option<Box<Taken>> {
+        if self.taken.0 == taken {
             return None;
         }
         self.pump();
-        self.tied = TiedNotes(notes);
-        Some(Box::new(self.tied.clone()))
+        self.taken = Taken(taken);
+        Some(Box::new(self.taken.clone()))
+    }
+
+    pub(crate) fn set_waker(&mut self, waker: Option<MidiWaker>) {
+        lock(&self.stir).waker = waker;
+    }
+
+    /// Whether a message came in a moment ago.
+    pub(crate) fn stirred(&self) -> bool {
+        lock(&self.stir).last.is_some_and(|at| at.elapsed() < STIRRED)
     }
 
     /// The controllers and notes heard since the last call, oldest first.
@@ -389,7 +456,7 @@ impl MidiIo {
                 *lock(&self.pad_in.sink) = at.map(|at| PadSink::Sim(sim.clone(), at as u16));
             }
             None => {
-                let (real, pad) = connect(&self.open, producer);
+                let (real, pad) = connect(&self.open, producer, &self.stir);
                 *lock(&self.pad_in.sink) = pad;
                 self.real = Some(real);
             }
@@ -463,12 +530,12 @@ impl MidiIo {
             let port = self.open.get(e.port as usize).map_or("", String::as_str);
             let ch = e.bytes[0] & 15;
             if let Some(controls) = &mut self.controls
-                && matches!(e.bytes[0] & 0xf0, 0x80 | 0x90 | 0xb0 | 0xe0)
+                && matches!(e.bytes[0] & 0xf0, 0x80 | 0x90 | 0xb0 | 0xc0 | 0xe0)
                 && controls.len() < 1024
             {
                 controls.push(ControlIn { port: port.to_string(), ch, bytes: e.bytes });
             }
-            if self.tied.has(port, e.bytes) {
+            if self.taken.has(port, e.bytes) {
                 continue;
             }
             // Played while stopped: at the playhead, a stretch from the first message.
@@ -681,7 +748,7 @@ fn take(track: TrackId, events: &[Heard], from: f64, until: f64, playing: bool) 
 
 /// Connects every input port named, each message pushed on the ring with the time it came;
 /// the trackpad's port is Moody's own, pushed on the same ring by what plays it.
-fn connect(names: &[String], producer: rtrb::Producer<RawMidi>) -> (Real, Option<PadSink>) {
+fn connect(names: &[String], producer: rtrb::Producer<RawMidi>, stir: &Arc<Mutex<Stir>>) -> (Real, Option<PadSink>) {
     let producer = Arc::new(Mutex::new(producer));
     let mut connections = Vec::new();
     let mut open = Vec::new();
@@ -695,7 +762,7 @@ fn connect(names: &[String], producer: rtrb::Producer<RawMidi>) -> (Real, Option
         let Ok(input) = midir::MidiInput::new("Moody") else { continue };
         let Some(port) = input.ports().into_iter().find(|p| input.port_name(p).ok().as_deref() == Some(name)) else { continue };
         let index = open.len() as u16;
-        let ring = producer.clone();
+        let (ring, stir) = (producer.clone(), stir.clone());
         let callback = move |stamp_us: u64, message: &[u8], _: &mut ()| {
             // System messages (clock, sysex) are not played.
             let (Some(&status), true) = (message.first(), message.len() <= 3) else { return };
@@ -712,6 +779,7 @@ fn connect(names: &[String], producer: rtrb::Producer<RawMidi>) -> (Real, Option
                 crate::device::shared_ns()
             };
             let _ = lock(&ring).push(RawMidi { at_ns, port: index, bytes });
+            Stir::stirred(&stir);
         };
         if let Ok(connection) = input.connect(&port, "Moody", callback, ()) {
             connections.push(connection);

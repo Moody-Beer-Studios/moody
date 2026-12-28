@@ -494,9 +494,9 @@ impl App {
         }
     }
 
-    /// Whether `source` plays a value, or would be learnt.
+    /// Whether `source` plays a value or runs an action, or would be learnt.
     fn is_taken(&self, source: Source) -> bool {
-        self.learning() || self.tied(source).is_some_and(|t| !self.ties_heard(&t).is_empty())
+        self.learning() || self.tied(source).is_some_and(|t| !self.ties_heard(&t).is_empty() || self.runs_action(&t))
     }
 
     /// Plays `bytes` on the armed track that hears the controller, as the real one would;

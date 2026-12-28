@@ -26,7 +26,7 @@
 //! microphone does. Every event also goes out (`Heard`) with the transport position its
 //! player heard when playing it, for recording and capture.
 
-use crate::midi_io::TiedNotes;
+use crate::midi_io::Taken;
 use crate::midi_out::{Inbox, OutMsg, Outbox};
 use crate::plan::{Held, PlanFx};
 use moody_dsp::midi::{MidiEvent, Transport};
@@ -266,8 +266,8 @@ const CHASE: usize = 131;
 /// The audio thread's MIDI: made off it, never allocating on it.
 pub(crate) struct MidiRt {
     input: Option<Box<LiveIn>>,
-    /// The notes that play a tied value, which no track hears.
-    tied: Option<Box<TiedNotes>>,
+    /// The messages that play a tied value or run an action, which no track hears.
+    taken: Option<Box<Taken>>,
     heard: rtrb::Producer<Heard>,
     live: Vec<(u16, [u8; 3])>,
     sounding: Vec<Sounding>,
@@ -300,7 +300,7 @@ impl MidiRt {
         let (out, sent) = crate::midi_out::ring();
         let rt = Self {
             input: None,
-            tied: None,
+            taken: None,
             heard,
             live: Vec::with_capacity(LIVE),
             sounding: Vec::with_capacity(MOST),
@@ -407,13 +407,13 @@ impl MidiRt {
         std::mem::replace(&mut self.input, input)
     }
 
-    /// Puts in other notes that play values alone, handing back those it had. What the
+    /// Puts in other messages that no track hears, handing back those it had. What the
     /// instruments hold is ended: the end of a note that became one would not come.
-    pub(crate) fn set_tied(&mut self, notes: Box<TiedNotes>) -> Option<Box<TiedNotes>> {
+    pub(crate) fn set_taken(&mut self, taken: Box<Taken>) -> Option<Box<Taken>> {
         for s in &mut self.sounding {
             s.flush_live = true;
         }
-        self.tied.replace(notes)
+        self.taken.replace(taken)
     }
 
     /// Takes in what the ports sent since the last callback and passes it on with the
@@ -424,8 +424,8 @@ impl MidiRt {
         let Some(input) = &mut self.input else { return };
         while let Ok(raw) = input.events.pop() {
             let name = input.ports.get(raw.port as usize).map_or("", String::as_str);
-            let tied = self.tied.as_ref().is_some_and(|t| t.has(name, raw.bytes));
-            if self.live.len() < LIVE && !tied {
+            let taken = self.taken.as_ref().is_some_and(|t| t.has(name, raw.bytes));
+            if self.live.len() < LIVE && !taken {
                 self.live.push((raw.port, raw.bytes));
             }
             // A time more than a second off this buffer's is of another clock: taken as now.

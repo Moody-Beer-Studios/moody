@@ -789,6 +789,21 @@ impl Engine {
         }
     }
 
+    /// Has the simulated input drop its next buffer and say so, as a device that is late does.
+    pub fn sim_input_xrun(&mut self) {
+        if let Some(sim) = &self.sim {
+            sim.trouble.drop_buffer();
+        }
+    }
+
+    /// Plays the simulated input `factor` times as loud, cut off at full scale as a converter
+    /// does.
+    pub fn sim_input_level(&mut self, factor: f32) {
+        if let Some(sim) = &self.sim {
+            sim.trouble.play_at(factor);
+        }
+    }
+
     /// Makes the simulated devices these, the first the system's default.
     pub fn sim_set_devices(&mut self, devices: Vec<SimSpec>) {
         if let Some(sim) = &mut self.sim {
@@ -1934,8 +1949,8 @@ impl Engine {
         self.midi.trackpad_in()
     }
 
-    /// Keeps the controllers and notes that come in, for `controls`, while `on`: while
-    /// values are tied to MIDI or one is being learnt. Opens the MIDI ports.
+    /// Keeps the controllers, notes and programs that come in, for `controls`, while `on`: while
+    /// values are tied to MIDI, one is being learnt or a message runs an action. Opens the MIDI ports.
     pub fn listen_controls(&mut self, on: bool) {
         if on {
             self.open_midi();
@@ -1943,14 +1958,26 @@ impl Engine {
         self.midi.set_controls(on);
     }
 
-    /// The notes that play a tied value, and are not heard or recorded on any track.
-    pub fn set_tied_notes(&mut self, notes: Vec<crate::midi_io::TiedNote>) {
-        if let Some(tied) = self.midi.set_tied(notes) {
-            self.control.send(Cmd::Tied(tied));
+    /// The messages that play a tied value or run an action, and are not heard or recorded on
+    /// any track.
+    pub fn set_taken_midi(&mut self, taken: Vec<crate::midi_io::TakenMidi>) {
+        if let Some(taken) = self.midi.set_taken(taken) {
+            self.control.send(Cmd::Taken(taken));
         }
     }
 
-    /// The controllers and notes heard since the last call, oldest first.
+    /// Calls `waker` whenever a message comes in from a real port, on that port's thread.
+    pub fn set_midi_waker(&mut self, waker: Option<crate::midi_io::MidiWaker>) {
+        self.midi.set_waker(waker);
+    }
+
+    /// Whether the waker was called a moment ago: what came in may still be on its way
+    /// through the audio thread.
+    pub fn midi_stirred(&self) -> bool {
+        self.midi.stirred()
+    }
+
+    /// The controllers, notes and programs heard since the last call, oldest first.
     pub fn controls(&mut self) -> Vec<crate::midi_io::ControlIn> {
         self.midi.take_controls()
     }
