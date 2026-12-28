@@ -10,12 +10,15 @@ use super::{Session, Step};
 use crate::Error;
 use moody_model::{
     ASSISTANT, ASSISTANT_NAME, AuthorId, Comments, ConversationId, Event, EventId, ItemId, LaneId, Op, PPQ, Project, Proposal,
-    Target, TempoMap, What,
+    Section, Target, TempoMap, What,
 };
 use std::collections::{BTreeSet, HashMap};
 
 /// Two times closer than this are the same.
 const NEAR: f64 = 1e-9;
+/// A place kept in ticks may lie this much, seconds, to the wrong side of a section's edge
+/// that is not on one.
+const EDGE: f64 = 1e-3;
 
 /// Who writes the comments made in this session: on this computer, in the settings.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,9 +35,70 @@ pub(crate) enum TimeMove {
     /// A section from `start`, `len` long, went to `to` (where it lands once its own time
     /// has closed up): what was in it goes along.
     Carry { start: f64, len: f64, to: f64 },
+    /// An arrangement was applied: the song is `legs` one after another, and what lies in
+    /// none of them went. `regions` are the sections as they were, to say what went.
+    Arrange { legs: Vec<(f64, f64)>, regions: Vec<Section> },
 }
 
 impl TimeMove {
+    /// Where a place goes; none when its music went.
+    fn place(&self, t: f64) -> Option<f64> {
+        let TimeMove::Arrange { legs, .. } = self else { return Some(self.map(t)) };
+        let mut to = 0.0;
+        for (a, b) in legs {
+            // Music that plays more often keeps its comments where it first plays.
+            if t >= a - EDGE && t < b - EDGE {
+                return Some(to + (t - a).max(0.0));
+            }
+            to += b - a;
+        }
+        None
+    }
+
+    /// Where a stretch goes: all of it where its music still lies together, else the longest
+    /// part that does (the first of equals); none when all of it went.
+    fn stretch(&self, start: f64, end: f64) -> Option<(f64, f64)> {
+        let TimeMove::Arrange { legs, .. } = self else { return Some((self.map(start), self.map(end))) };
+        // Runs of its pieces that touch in the new order: where each piece lies now, and what
+        // it was, to leave off a repeat at a run's end.
+        let mut runs: Vec<Vec<(f64, f64, f64, f64)>> = Vec::new();
+        let mut to = 0.0;
+        for (a, b) in legs {
+            let (lo, hi) = (start.max(*a), end.min(*b));
+            if hi - lo > EDGE {
+                let piece = (to + lo - a, to + hi - a, lo, hi);
+                match runs.last_mut() {
+                    Some(run) if run.last().is_some_and(|p| piece.0 - p.1 <= EDGE) => run.push(piece),
+                    _ => runs.push(vec![piece]),
+                }
+            }
+            to += b - a;
+        }
+        let mut best: Option<(f64, f64)> = None;
+        for run in &mut runs {
+            while let Some((last, before)) = run.split_last()
+                && before.iter().any(|p| last.2 >= p.2 - EDGE && last.3 <= p.3 + EDGE)
+            {
+                run.pop();
+            }
+            let (a, b) = (run[0].0, run[run.len() - 1].1);
+            if best.is_none_or(|(x, y)| b - a > y - x + EDGE) {
+                best = Some((a, b));
+            }
+        }
+        best
+    }
+
+    /// What a comment is on once its music at `t` went: the section it was in, gone with it,
+    /// so that it reads as one on something deleted, or outside every section the song.
+    fn left_out(&self, t: f64) -> Target {
+        let regions = match self {
+            TimeMove::Arrange { regions, .. } => &regions[..],
+            _ => &[],
+        };
+        moody_model::region_at(regions, t).map_or(Target::Song, |s| Target::Section { section: s.id })
+    }
+
     fn map(&self, t: f64) -> f64 {
         let splice = |t: f64, at: f64, cut: f64, len: f64| {
             if t <= at + NEAR {
@@ -49,6 +113,7 @@ impl TimeMove {
             TimeMove::Splice { at, cut, len } => splice(t, at, cut, len),
             TimeMove::Carry { start, len, to } if t >= start - NEAR && t < start + len - NEAR => to + (t - start),
             TimeMove::Carry { start, len, to } => splice(splice(t, start, len, 0.0), to, 0.0, len),
+            TimeMove::Arrange { .. } => self.place(t).unwrap_or(t),
         }
     }
 }
@@ -320,6 +385,8 @@ impl Session {
 ///   item that grew over one it is on that went, from beside it (a glue). Ids that went
 ///   stay named, so that an undo brings their pins back.
 /// - on time: along with the time the edit moved; a stretch whose time all went is a bar.
+///   When an arrangement is applied, to where its music first plays, or with none left to
+///   the section that went.
 pub(crate) fn follow(
     project: &Project,
     comments: &Comments,
@@ -357,10 +424,13 @@ pub(crate) fn follow(
     let now = |id: ItemId| project.item(id).map(|r| (r.lane.id, r.item.start, r.item.start + r.item.len));
     let overlaps = |a: (f64, f64), b: (f64, f64)| a.0 < b.1 - NEAR && b.0 < a.1 - NEAR;
 
+    // An arrangement puts other items over where these were: the ids say which are the same.
+    let arranged = time.moves.iter().any(|m| matches!(m, TimeMove::Arrange { .. }));
+
     let mut out = Vec::new();
     for c in comments.conversations() {
         let on = match &c.on {
-            Target::Items { items } => {
+            Target::Items { items } if !arranged => {
                 let mut items = items.clone();
                 let touched: Vec<(ItemId, LaneId, f64, f64)> =
                     items.iter().filter_map(|id| old.get(id).and_then(|(l, a, b)| l.map(|l| (*id, l, *a, *b)))).collect();
@@ -386,14 +456,7 @@ pub(crate) fn follow(
                 }
                 Target::Items { items }
             }
-            Target::Bar { at } if !time.moves.is_empty() => Target::Bar { at: moved(project, time, *at) },
-            Target::Stretch { start, end } if !time.moves.is_empty() => {
-                let (start, end) = (moved(project, time, *start), moved(project, time, *end));
-                match end > start {
-                    true => Target::Stretch { start, end },
-                    false => Target::Bar { at: start },
-                }
-            }
+            on @ (Target::Bar { .. } | Target::Stretch { .. }) if !time.moves.is_empty() => moved(project, time, on),
             on => on.clone(),
         };
         if on != c.on {
@@ -403,10 +466,30 @@ pub(crate) fn follow(
     out
 }
 
-/// Where a place in ticks lands after the moves: through seconds, as they were counted
-/// before the edit and as they are after it.
-fn moved(project: &Project, time: &TimeMoves, ticks: i64) -> i64 {
-    let before = time.tempo.as_ref().unwrap_or(&project.props.tempo);
-    let secs = time.moves.iter().fold(secs_at(before, ticks), |t, m| m.map(t));
-    ticks_at(&project.props.tempo, secs)
+/// Where a comment on a bar or a stretch lands after the moves: through seconds, as they
+/// were counted before the edit and as they are after it.
+fn moved(project: &Project, time: &TimeMoves, on: &Target) -> Target {
+    let after = &project.props.tempo;
+    let before = time.tempo.as_ref().unwrap_or(after);
+    let (start, end) = match on {
+        Target::Bar { at } => (*at, None),
+        Target::Stretch { start, end } => (*start, Some(*end)),
+        on => return on.clone(),
+    };
+    let (mut start, mut end) = (secs_at(before, start), end.map(|e| secs_at(before, e)));
+    for m in &time.moves {
+        let went = match end {
+            Some(e) => m.stretch(start, e).map(|(a, b)| (a, Some(b))),
+            None => m.place(start).map(|a| (a, None)),
+        };
+        match went {
+            Some(to) => (start, end) = to,
+            None => return m.left_out(start),
+        }
+    }
+    let (start, end) = (ticks_at(after, start), end.map(|e| ticks_at(after, e)));
+    match end {
+        Some(end) if end > start => Target::Stretch { start, end },
+        _ => Target::Bar { at: start },
+    }
 }
