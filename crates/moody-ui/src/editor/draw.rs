@@ -163,7 +163,7 @@ impl App {
         if item.mute {
             what = format!("{what} · muted: M unmutes");
         }
-        let first = [layout.follow_view, layout.piano, layout.grid]
+        let first = [layout.linked.map(|(_, r)| r), layout.follow_view, layout.piano, layout.grid]
             .into_iter()
             .flatten()
             .next()
@@ -173,6 +173,7 @@ impl App {
             let galley = crate::scroll::fitted(painter, what, body.clone(), ink, room);
             painter.galley(pos2(head.left(), head_y - galley.size().y * 0.5), galley, ink);
         }
+        self.draw_linked_button(painter, layout, hover);
         let current = self.editor.maps.of_track(placed.track).map(|m| m.name.clone());
         let button = |r: Rect, text: &str, on: bool| crate::kit::button::text(painter, t, r, text, State::hovered(r, hover), on);
         let grouped =

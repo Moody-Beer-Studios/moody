@@ -58,6 +58,10 @@ id!(SetId);
 id!(GroupId);
 id!(ArrangementId);
 id!(
+    /// What linked copies of an item have in common (`Item::link`).
+    LinkId
+);
+id!(
     /// A conversation in the comments (O-1): it stays the same while what it is on changes.
     ConversationId
 );

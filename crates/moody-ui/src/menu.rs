@@ -186,7 +186,18 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         &[
             &["item.split_at_cursor", "item.split_at", "item.split_at_range", "item.glue"],
             &["item.remove_silence", "track.remove_silence"],
-            &["item.duplicate", "item.duplicate_to"],
+            &[
+                "item.duplicate",
+                "item.duplicate_to",
+                "›Linked copies",
+                "item.duplicate_linked",
+                "range.duplicate_linked",
+                "range.paste_linked",
+                "-",
+                "item.select_linked",
+                "item.make_independent",
+                "‹",
+            ],
             &[
                 "›Move and trim",
                 "item.move_by",

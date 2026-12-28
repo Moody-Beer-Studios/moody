@@ -1,6 +1,6 @@
 # Let the last chorus be different
 
-A proposal on the design page, `#variations` (2026-12-28, issue #423). Mock part `window-layout/mock/51-variations.js`,
+Decided as drawn on the design page, `#variations` (2026-12-28, issue #423). Mock part `window-layout/mock/51-variations.js`,
 demos `vary`, `varybefore` and `varyplay`. It needs [linked copies](linked.md) first.
 
 ## The model

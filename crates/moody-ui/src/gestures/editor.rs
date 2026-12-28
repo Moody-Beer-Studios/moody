@@ -51,6 +51,7 @@ pub(crate) const DRUM_EMPTY: Place = Place(Z, "Empty space of the drum grid");
 pub(crate) const DRUM_GHOST: Place = Place(Z, "Ghost hit in the drum grid");
 pub(crate) const VIEW_BUTTON: Place = Place(Z, "Editor button: Waveform or Pitch");
 pub(crate) const GAIN_MENU: Place = Place(Z, "Editor button: Gain line ▾");
+pub(crate) const LINKED_BUTTON: Place = Place(Z, "Editor button: Changes 3 items ▾");
 pub(crate) const GAIN_POINT: Place = Place(Z, "Gain point in the Waveform view");
 pub(crate) const GAIN_LINE: Place = Place(Z, "Gain line between its points");
 pub(crate) const WAVEFORM: Place = Place(Z, "Waveform off the gain line");
@@ -97,6 +98,7 @@ const BUTTONS: &[Place] = &[
     CHANNEL_BUTTON,
     VIEW_BUTTON,
     GAIN_MENU,
+    LINKED_BUTTON,
     PITCH_WAVE,
     PITCH_DO,
     PITCH_AMOUNT,
@@ -153,6 +155,7 @@ const NO_MENU: &[Place] = &[
     CONTROL_LANE,
     VIEW_BUTTON,
     GAIN_MENU,
+    LINKED_BUTTON,
     GAIN_POINT,
     GAIN_LINE,
     WAVEFORM,
@@ -274,6 +277,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("On an audio item: Waveform | Pitch, after its name"),
     on(&[GAIN_MENU], Click, Keys::ANY, "Opens the gain line's menu under it, on the press: Clear the gain line (back to 0 dB) and Even out words (the words between the item's transients moved towards their median level), each one undo step. The item shown becomes the selection.")
         .when("In the Waveform view"),
+    on(&[LINKED_BUTTON], Click, Keys::ANY, "Opens its menu under it, on the press: Select the linked items, which hold the same music and change together, and Make independent, which lets this one go its own way. The item shown becomes the selection.")
+        .when("On a linked item"),
     on(&[PITCH_WAVE], Click, Keys::ANY, "Shows or hides the item's sound behind the notes, faint, on the press; kept with the view.")
         .when("In the Pitch view"),
     on(&[PITCH_DO], Click, Keys::ANY, "Correct centres the selected notes (all when none) at the strength chosen and sends each to a semitone; Vibrato and Ends set their vibrato, or the amounts of their In and Out, to the amount chosen; As sung puts them back. On the press, one undo step.")
@@ -562,6 +567,6 @@ pub(crate) const LINES: &[Gesture] = &[
     on(ENDS, Escape, Keys::ANY, "Takes the trim back and ends the drag. Before it started it lets go of the press, and letting go places no playhead."),
     on(&[RULER], Escape, Keys::ANY, "Lets go of the playhead, which stays where it got to."),
     on(&[KEY_BUTTON, KEY_ROOT, KEY_SCALE, KEY_FRAME], Escape, Keys::ANY, "Closes the key chooser; a key the press set stays."),
-    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, STEP, GRID_CHOICE, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, LANE_NAME, VIEW_BUTTON, GAIN_MENU, PITCH_NOTE, PITCH_GROUND], Escape, Keys::ANY, AS_NO_BUTTON),
+    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, STEP, GRID_CHOICE, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, LANE_NAME, VIEW_BUTTON, GAIN_MENU, LINKED_BUTTON, PITCH_NOTE, PITCH_GROUND], Escape, Keys::ANY, AS_NO_BUTTON),
     on(&[TRACKPAD_BUTTON, TRACKPAD_MODE, TRACKPAD_CHOICE, TRACKPAD_PAD, TRACKPAD_REST], Escape, Keys::ANY, "As with no button down; while the trackpad plays, Escape gives it back first (Set pads)."),
 ];

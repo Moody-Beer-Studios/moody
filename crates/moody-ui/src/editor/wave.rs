@@ -208,7 +208,8 @@ impl App {
         let view = if track.is_some_and(|t| self.editor.pitch.contains(&t)) { AudioView::Pitch } else { AudioView::Waveform };
         // The head: the item's name, then Waveform | Pitch, then the view's own buttons.
         let (top, h) = (head.top() + 1.0, HEAD_H - 2.0);
-        let waveform_button = Rect::from_min_size(pos2(head.left() + 200.0, top), vec2(76.0, h));
+        let (linked, from) = self.linked_button(head, item.id);
+        let waveform_button = Rect::from_min_size(pos2(from, top), vec2(76.0, h));
         let pitch_button = Rect::from_min_size(pos2(waveform_button.right() + 3.0, top), vec2(52.0, h));
         let gain_menu = Rect::from_min_size(pos2(pitch_button.right() + 10.0, top), vec2(84.0, h));
         let room = head.right() - panel::BUTTON_H - 8.0;
@@ -231,6 +232,7 @@ impl App {
             window: parts.window,
             close: parts.close,
             item: Some(item.id),
+            linked,
             drums: false,
             follow_view: None,
             piano: None,
@@ -723,11 +725,13 @@ impl App {
             what = format!("{what} · muted: M unmutes");
         }
         let ink = if item.mute { t.text } else { t.dim };
-        let room = w.waveform_button.left().min(layout.window.left()) - 8.0 - head.left();
+        let first = layout.linked.map_or(w.waveform_button, |(_, r)| r);
+        let room = first.left().min(layout.window.left()) - 8.0 - head.left();
         if room > 20.0 {
             let galley = crate::scroll::fitted(painter, what, FontId::proportional(11.0), ink, room);
             painter.galley(pos2(head.left(), head.center().y - galley.size().y * 0.5), galley, ink);
         }
+        self.draw_linked_button(painter, layout, hover);
         let grouped =
             |r: Rect, text: &str, on: bool| crate::kit::button::grouped(painter, t, r, text, State::hovered(r, hover), on);
         crate::kit::button::group(painter, t, w.waveform_button, w.pitch_button);

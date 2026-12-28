@@ -25,6 +25,7 @@ mod item_controls;
 mod items;
 mod journal;
 mod landing;
+mod linked;
 mod lock;
 mod m5_seams;
 mod macros;

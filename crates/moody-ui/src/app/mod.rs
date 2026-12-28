@@ -1124,7 +1124,7 @@ impl App {
             args["crossfade_max"] = json!(self.settings.num("crossfade_max"));
         }
         // Automation follows items unless the setting says not (DESIGN §8).
-        const FOLLOWING: [&str; 3] = ["item.move_by", "item.duplicate", "item.duplicate_to"];
+        const FOLLOWING: [&str; 4] = ["item.move_by", "item.duplicate", "item.duplicate_linked", "item.duplicate_to"];
         if FOLLOWING.contains(&id) && args.get("automation").is_none() {
             if args.is_null() {
                 args = json!({});

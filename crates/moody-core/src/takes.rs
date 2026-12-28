@@ -369,6 +369,7 @@ fn move_item(t: &mut Txn, args: &Args, copy: bool) -> Result<(), Error> {
         };
         if copy {
             moved.id = ItemId::new();
+            moved.link = None;
             t.view.selection.items.insert(moved.id);
             t.apply(Op::InsertItem { lane: to, item: moved.clone() })?;
         } else if to == from {

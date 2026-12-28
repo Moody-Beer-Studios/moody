@@ -25,6 +25,7 @@ pub mod drums;
 mod history;
 mod journal;
 mod levels;
+pub mod link;
 mod lock;
 mod macros;
 mod midi;

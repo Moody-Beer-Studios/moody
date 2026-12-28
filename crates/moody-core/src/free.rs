@@ -13,7 +13,8 @@ use crate::actions::{ActionDef, TIMELINE, edit};
 use crate::session::{Session, Txn};
 use crate::transients::sensitivity;
 use moody_analysis::{Analysis, Beats, beats, threshold};
-use moody_model::{BPM_RANGE, Content, Item, ItemId, Midi, Op, PPQ, Signature, SourceId, TempoMap, TempoPoint, TrackId};
+use moody_model::{BPM_RANGE, Content, Item, ItemId, LinkId, Midi, Op, PPQ, Signature, SourceId, TempoMap, TempoPoint, TrackId};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// How far from one steady tempo every beat may lie for the map to have that one tempo.
@@ -158,11 +159,26 @@ fn set_map(t: &mut Txn, tempo: TempoMap) -> Result<(), Error> {
     let mut props = t.project().props.clone();
     let old = std::mem::replace(&mut props.tempo, tempo.clone());
     t.apply(Op::SetProject { props })?;
-    for p in t.items() {
+    // Linked copies at places the new map counts differently hold different ticks for what
+    // sounds the same: the sound stays, and those leave the link of the first.
+    let mut links: BTreeMap<LinkId, Item> = BTreeMap::new();
+    let mut items = t.items();
+    items.sort_by(|a, b| a.item.start.total_cmp(&b.item.start));
+    for p in items {
         let Content::Midi(midi) = &p.item.content else { continue };
         let content = Content::Midi(retick(midi, p.item.start, &old, &tempo));
-        if content != p.item.content {
-            t.apply(Op::SetItem(Item { content, ..p.item.clone() }))?;
+        let mut item = Item { content, ..p.item.clone() };
+        if let Some(link) = &mut item.link {
+            let origin = p.item.start - midi.offset;
+            let first = old.secs_at(old.beat_at(origin) - link.at as f64 / PPQ as f64);
+            link.at = ((tempo.beat_at(origin) - tempo.beat_at(first)) * PPQ as f64).round() as i64;
+            let id = link.id;
+            if !links.entry(id).or_insert_with(|| item.clone()).same_music(&item) {
+                item.link = None;
+            }
+        }
+        if item != p.item {
+            t.apply(Op::SetItem(item))?;
         }
     }
     Ok(())

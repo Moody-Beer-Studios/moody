@@ -74,9 +74,11 @@ pub enum Icon {
     Update,
     /// A note of the tempo, against a time of its own.
     Note,
+    /// An item that holds the same music as others.
+    Link,
 }
 
-pub const ALL: [Icon; 63] = [
+pub const ALL: [Icon; 64] = [
     Icon::Select,
     Icon::Comment,
     Icon::Range,
@@ -140,6 +142,7 @@ pub const ALL: [Icon; 63] = [
     Icon::Layout,
     Icon::Update,
     Icon::Note,
+    Icon::Link,
 ];
 
 impl Icon {
@@ -238,6 +241,9 @@ impl Icon {
             Icon::Plus => r#"<path d="M8 3v10M3 8h10"/>"#,
             Icon::Close => r#"<path d="M4 4l8 8M12 4l-8 8"/>"#,
             Icon::Note => r#"<circle class="f" cx="6" cy="12" r="2.2"/><path d="M7.6 12V3l3.6 3"/>"#,
+            Icon::Link => {
+                r#"<path d="M6.8 9.2l2.4-2.4M7.4 5l1.5-1.5a2.55 2.55 0 013.6 3.6L11 8.6M8.6 11l-1.5 1.5a2.55 2.55 0 01-3.6-3.6L5 7.4"/>"#
+            }
             Icon::Down => r#"<path d="M4 6l4 4 4-4"/>"#,
             Icon::RightFilled => r#"<path class="f" d="M5.5 3.5L11 8l-5.5 4.5z"/>"#,
             Icon::DownFilled => r#"<path class="f" d="M3.5 5.5L8 11l4.5-5.5z"/>"#,
