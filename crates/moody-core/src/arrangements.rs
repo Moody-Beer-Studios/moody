@@ -7,7 +7,7 @@ use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, edit};
 use crate::args::Param;
 use crate::ripple::{RangeClip, splice, take};
-use crate::session::{Session, Txn};
+use crate::session::{Session, TimeMove, Txn};
 use moody_model::{Arrangement, ArrangementId, Entry, KeyChange, MAX_REPEATS, Op, Project, Section, SectionId};
 use std::collections::BTreeSet;
 
@@ -320,9 +320,13 @@ fn apply(t: &mut Txn, which: &Arrangement) -> Result<(), Error> {
     ];
     let end = ends.into_iter().fold(0.0, f64::max);
     let end = tempo.bar_start_secs(tempo.bar_at_secs(end).floor() as u32 + 1);
-    // Comments on bars stay on the bars they are on: emptying the song and pasting it back
-    // would put every one at the start. Whether they should follow their section is open.
-    t.carrying = true;
+    // Comments on bars go with their music, said once: emptying the song and pasting it back
+    // would put every one at the start.
+    let carrying = std::mem::replace(&mut t.carrying, true);
+    if !carrying {
+        let regions = before.props.sections.iter().filter(|s| !s.is_marker()).cloned().collect();
+        t.time.moves.push(TimeMove::Arrange { legs: legs.iter().map(|l| (l.start, l.end)).collect(), regions });
+    }
     splice(t, 0.0, end, None)?;
 
     // The stretches, one after another. A section keeps its id where it first comes back.
@@ -356,6 +360,7 @@ fn apply(t: &mut Txn, which: &Arrangement) -> Result<(), Error> {
         }
         at += clip.len;
     }
+    t.carrying = carrying;
 
     // The arrangement is the timeline as it lies now; the keys go on the bars they came to.
     let project = t.project();
