@@ -958,6 +958,10 @@ impl Processor {
             }
             instance.reset();
             fx.wet.forget();
+            if let Some((side, _)) = &fx.compare {
+                // SAFETY: as the fx's own cell.
+                unsafe { side.get() }.jump();
+            }
         }
         // What follows the rings is the device's processor's.
         if self.ahead.role == Role::Renderer {
@@ -2568,6 +2572,22 @@ fn switched(fx: &PlanFx, instance: &mut dyn moody_dsp::fx::Fx, wet: f32) {
     }
 }
 
+/// Keeps what goes into an fx that is compared with it (`compare.rs`).
+fn keep_plain(fx: &PlanFx, l: &[f32], r: Option<&[f32]>) {
+    if let Some((side, latency)) = &fx.compare {
+        // SAFETY: the processor's thread runs the plan, one cell at a time.
+        unsafe { side.get() }.keep(l, r, *latency);
+    }
+}
+
+/// Puts what went into an fx that is compared in the place of what came out, if that is heard.
+fn choose_side(fx: &PlanFx, l: &mut [f32], r: Option<&mut [f32]>, step: f32) {
+    if let Some((side, _)) = &fx.compare {
+        // SAFETY: as `keep_plain`.
+        unsafe { side.get() }.choose(l, r, step);
+    }
+}
+
 fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], notes: Option<(usize, &[MidiEvent], u32)>, dry: &mut Dry) {
     let n = l.len();
     for (place, fx) in chain.iter().enumerate() {
@@ -2582,18 +2602,20 @@ fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], notes: Option<(usiz
             continue;
         }
         give_notes(instance.as_mut(), place, notes);
+        keep_plain(fx, l, Some(r));
         if wet == to {
             instance.process(l, r);
-            continue;
+        } else {
+            dry.l[..n].copy_from_slice(l);
+            dry.r[..n].copy_from_slice(r);
+            ease(l, wet, to, dry.step);
+            ease(r, wet, to, dry.step);
+            instance.process(l, r);
+            crossfade(l, &dry.l[..n], wet, to, dry.step);
+            let wet = crossfade(r, &dry.r[..n], wet, to, dry.step);
+            switched(fx, instance.as_mut(), wet);
         }
-        dry.l[..n].copy_from_slice(l);
-        dry.r[..n].copy_from_slice(r);
-        ease(l, wet, to, dry.step);
-        ease(r, wet, to, dry.step);
-        instance.process(l, r);
-        crossfade(l, &dry.l[..n], wet, to, dry.step);
-        let wet = crossfade(r, &dry.r[..n], wet, to, dry.step);
-        switched(fx, instance.as_mut(), wet);
+        choose_side(fx, l, Some(r), dry.step);
     }
 }
 
@@ -2611,15 +2633,17 @@ fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], notes: Opt
             continue;
         }
         give_notes(instance.as_mut(), place, notes);
+        keep_plain(fx, x, None);
         if wet == to {
             instance.process_mono(x, spare);
-            continue;
+        } else {
+            dry.l[..n].copy_from_slice(x);
+            ease(x, wet, to, dry.step);
+            instance.process_mono(x, spare);
+            let wet = crossfade(x, &dry.l[..n], wet, to, dry.step);
+            switched(fx, instance.as_mut(), wet);
         }
-        dry.l[..n].copy_from_slice(x);
-        ease(x, wet, to, dry.step);
-        instance.process_mono(x, spare);
-        let wet = crossfade(x, &dry.l[..n], wet, to, dry.step);
-        switched(fx, instance.as_mut(), wet);
+        choose_side(fx, x, None, dry.step);
     }
 }
 

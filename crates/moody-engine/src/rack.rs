@@ -165,7 +165,7 @@ pub(crate) struct Rt<T>(UnsafeCell<T>);
 unsafe impl<T: std::marker::Send> Sync for Rt<T> {}
 
 impl<T> Rt<T> {
-    fn new(value: T) -> Self {
+    pub(crate) fn new(value: T) -> Self {
         Self(UnsafeCell::new(value))
     }
 
@@ -263,7 +263,7 @@ pub(crate) struct Delay {
 }
 
 impl Delay {
-    fn new(frames: usize) -> Self {
+    pub fn new(frames: usize) -> Self {
         let cap = (frames + 1).next_power_of_two();
         Self { l: vec![0.0; cap], r: vec![0.0; cap], at: 0 }
     }
@@ -279,6 +279,11 @@ impl Delay {
             *y = self.r[from];
             self.at = (self.at + 1) & mask;
         }
+    }
+
+    /// The most frames it can delay by.
+    pub fn most(&self) -> usize {
+        self.l.len() - 1
     }
 
     pub fn clear(&mut self) {
@@ -360,6 +365,8 @@ pub struct Rack {
     known: HashMap<FxId, Layout>,
     /// The monitor fx (X-8), which only the engine's plans run.
     pub(crate) listen: Vec<FxSlot>,
+    /// The fx compared with its bypassed signal, which only the engine's plans have.
+    pub(crate) comparing: crate::compare::Comparing,
 }
 
 impl Default for Rack {
@@ -381,6 +388,7 @@ impl Rack {
             lent: HashMap::new(),
             known: HashMap::new(),
             listen: Vec::new(),
+            comparing: Default::default(),
         }
     }
 
@@ -525,8 +533,10 @@ impl Rack {
             self.delays.clear();
             self.held.clear();
             self.lent.clear();
+            self.comparing.forget_cells();
             self.rate = rate;
         }
+        self.comparing.begin();
         self.used_fx.clear();
         self.used_delays.clear();
     }
@@ -647,7 +657,7 @@ impl Rack {
         self.used_delays.insert(edge);
         if self.delays.get(&edge).is_none_or(|(_, most)| *most < frames) {
             let line = Delay::new(frames);
-            let most = line.l.len() - 1;
+            let most = line.most();
             self.delays.insert(edge, (Arc::new(Rt::new(line)), most));
         }
         self.delays.get(&edge).map(|(line, _)| line.clone())

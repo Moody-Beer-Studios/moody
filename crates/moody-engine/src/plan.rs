@@ -3,6 +3,7 @@
 
 use crate::auto::{Curve, ParamAuto, Touches, TrackAuto};
 use crate::click::Voice;
+use crate::compare::CompareCell;
 use crate::media::{Audio, Media};
 use crate::monitor::{Hear, Monitor};
 use crate::rack::{DelayCell, Edge, FxCell, Rack};
@@ -256,6 +257,8 @@ pub(crate) struct PlanFx {
     pub notes: bool,
     /// It only measures (`Fx::only_measures`).
     pub meter: bool,
+    /// What went into it, beside it while it is compared (`compare.rs`), and how late.
+    pub compare: Option<(CompareCell, usize)>,
 }
 
 pub(crate) struct PlanSend {
@@ -1034,14 +1037,15 @@ fn chain(
         }
         let played = made.notes && !instrument;
         instrument |= made.notes;
-        let bypass = off || slot.bypass || (dry && !played);
+        let bypass = (off || slot.bypass || (dry && !played)) && !rack.comparing.runs(slot.id);
+        let compare = rack.comparing.cell(slot.id, rack.rate(), made.latency);
         if !bypass {
             latency += made.latency;
         }
         // An automated parameter is the lane's: the document's value would fight it.
         let params = made.params.into_iter().filter(|(id, _)| autos.iter().all(|a| a.id != *id)).collect();
         let (cell, wet, held, notes, meter) = (made.cell, made.wet, made.held, made.notes, made.meter);
-        out.push(PlanFx { cell, bypass, wet, held, params, autos, notes, meter });
+        out.push(PlanFx { cell, bypass, wet, held, params, autos, notes, meter, compare });
     }
     (out, latency)
 }
@@ -1216,6 +1220,12 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             monitor,
             phase: props.phase && props.freeze.is_none(),
             mono: props.format == ChannelFormat::Mono,
+            live: fx.iter().any(|fx| fx.compare.is_some())
+                || props.armed
+                || monitor.is_some()
+                || midi_key.is_some()
+                || midi.as_ref().is_some_and(|m| m.thru.is_some() || m.port.is_some() || m.from.is_some())
+                || compiler.mutes.iter().any(|m| m.track == node.track.id),
             fx,
             gain,
             sends: plan_sends,
@@ -1224,11 +1234,6 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             meter: tree_meters[i].clone(),
             auto,
             midi_key,
-            live: props.armed
-                || monitor.is_some()
-                || midi_key.is_some()
-                || midi.as_ref().is_some_and(|m| m.thru.is_some() || m.port.is_some() || m.from.is_some())
-                || compiler.mutes.iter().any(|m| m.track == node.track.id),
             midi,
         });
     }

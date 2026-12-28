@@ -1076,6 +1076,9 @@ impl Engine {
         if self.kernels.take_planned() {
             self.recompile();
         }
+        if self.rack.comparing.let_go(!self.playing()) {
+            self.recompile();
+        }
         self.midi.pump();
         if self.midi.wanted() && self.midi_polled.elapsed() >= Duration::from_secs(1) {
             self.midi_polled = Instant::now();
@@ -1201,6 +1204,25 @@ impl Engine {
         }
         self.rack.listen = slots;
         self.recompile();
+    }
+
+    /// Compares `fx` with what goes into it, equally loud, or nothing any more
+    /// (`compare.rs`): one at a time, and heard with the fx first. A bypassed fx runs while
+    /// it is compared. Only the plan changes, never the document, and a render has none.
+    pub fn compare(&mut self, fx: Option<FxId>) {
+        if self.rack.comparing.set(fx) {
+            self.recompile();
+        }
+    }
+
+    /// Hears the fx compared without it, or with it again. At once, and with no new plan.
+    pub fn compare_without(&mut self, without: bool) {
+        self.rack.comparing.without(without);
+    }
+
+    /// The fx compared, which side is heard and what matches it.
+    pub fn compared(&self) -> Option<crate::Compared> {
+        self.rack.comparing.now()
     }
 
     /// Lets these tracks hear the input (R-8); an empty list ends it. Only the plan
