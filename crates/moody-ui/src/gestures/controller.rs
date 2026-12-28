@@ -31,11 +31,11 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TURNED], Click, Keys::ANY, "Presses the knob, as the real one: its press plays its value, or waits for one when it has none.")
         .when("A knob whose press was laid out; on another nothing happens"),
     on(&[TURNED], Escape, Keys::ANY, "The values go back to where they were before the drag."),
-    on(&[STRUCK], Click, Keys::ANY, "Goes down on the press and up when it is let go: it plays the value tied to it, else the armed track, as the real one does.")
+    on(&[STRUCK], Click, Keys::ANY, "Goes down on the press and up when it is let go: it plays the value tied to it, else runs its action, else plays the armed track, as the real one does.")
         .cursor("PointingHand"),
     nothing(&[STRUCK], Drag, Keys::ANY, "it stays down until it is let go"),
     on(&[STRUCK], Escape, Keys::ANY, "It comes up."),
-    on(&[PLAYS], Click, Keys::ANY, "One that plays nothing waits for a value to be pressed in an effect's window; pressed again it stops. One that plays a value opens the panel of that tie; one that plays several lists them first.")
+    on(&[PLAYS], Click, Keys::ANY, "One that plays nothing waits for a value to be pressed in an effect's window; pressed again it stops. One that plays a value opens the panel of that tie; one that plays several lists them first; one that runs an action opens its menu.")
         .cursor("PointingHand"),
     on(&[PLAYS], Drag, Keys::ANY, "Draws a line to the pointer; let go on a value in an effect's window or the mixer's column, the control plays it."),
     on(&[PLAYS], Right, Keys::ANY, "As a click on its name, anywhere on the control."),

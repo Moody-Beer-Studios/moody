@@ -86,7 +86,18 @@
 <p>The knobs and pads of your controller can also <a href="effects.html#midi">play the values of an effect</a>, and you can have <a href="controller.html">the controller itself in a window</a>.</p>
 
 <h2 id="actions">A footswitch that records</h2>
-<p>A footswitch, a pad or a program change can run anything a key can: record, drop the take and go again, capture what you just played, go to the next section. For now you write that in <code>keymap.toml</code>, beside your keys (Help › <em>Edit key bindings</em>):</p>
+<p>A footswitch, a pad or a program change can run anything a key can: record, drop the take and go again, capture what you just played, go to the next section.</p>
+<ol>
+<li>Open Settings › Keys (<kbd>⌘,</kbd>) and click the key of the action, or the box that says <em>no key</em>.</li>
+<li>Step on the switch. Its tag, such as <em>CC 64</em>, stands beside the key from then on.</li>
+</ol>
+<ul>
+<li>The palette does the same: find the action, press <kbd>⌘B</kbd> and step. Some actions need to know something first, such as which tempo. Fill that in, then press <kbd>⌘B</kbd>: the switch sets that tempo.</li>
+<li>If the switch runs something else already, Moody says what. Step on it again to move it.</li>
+<li>Click the tag to choose when it runs: when pressed, when let go, or at each tap, for a switch that stays down until the next one. There you can also have it listen to any input instead of the one you stepped on, or take it off.</li>
+<li>A pad drawn in the <a href="controller.html">controller’s window</a> gets its action there: press the pad’s name, then <em>Run an action…</em>.</li>
+</ul>
+<p>It is all kept in <code>keymap.toml</code>, beside your keys (Help › <em>Edit key bindings</em>), and you can write it there yourself:</p>
 <pre><code>[[midi]]
 message = "cc 64"
 action = "transport.toggle_record"
@@ -97,10 +108,10 @@ input = "MiniLab mkII"
 channel = 10
 action = "transport.retry"</code></pre>
 <ul>
-<li><code>message</code> is <code>cc</code>, <code>note</code> or <code>program</code> with its number, 0 to 127. The <a href="controller.html">controller’s window</a> shows what each control of yours sends while you lay it out, all but program changes.</li>
+<li><code>message</code> is <code>cc</code>, <code>note</code> or <code>program</code> with its number, 0 to 127.</li>
 <li><code>action</code> is the name each action has in Settings › Keys. What it needs to know goes in <code>args</code>, such as <code>args = { bars = 4 }</code> for <code>cursor.move_by_bars</code>.</li>
-<li><code>input</code> and <code>channel</code> are there for when two controllers send the same: leave them out and any will do. The inputs’ names are in Settings › Audio.</li>
-<li>One tap runs it once: when you press, not when you let go. <code>on = "release"</code> turns that round, and <code>on = "both"</code> is for a switch that stays down until the next tap.</li>
+<li>Leave out <code>input</code> and <code>channel</code> and any will do. The inputs’ names are in Settings › Audio.</li>
+<li><code>on = "release"</code> runs it when you let go, <code>on = "both"</code> at each tap.</li>
 </ul>
 <p>What runs an action is not heard on the armed track and not recorded; everything else you play still is. A knob or pad that plays a value of an effect in the song goes on doing that, and runs nothing.</p>
 <p class="next"><a href="editing.html">← Editing items</a><a href="tracks.html">Tracks, folders and fx →</a></p>

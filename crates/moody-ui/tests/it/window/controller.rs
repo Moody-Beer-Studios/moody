@@ -392,3 +392,51 @@ fn a_layout_brings_the_controller_s_window_back() {
     assert!(rig.app.controller_shown());
     assert!(!rig.app.mixer_shown());
 }
+
+#[test]
+fn a_free_pad_runs_an_action_chosen_in_the_palette_and_its_name_opens_its_menu() {
+    let test = "controller-actions";
+    let (mut rig, _) = open(test, "delay");
+    drawn(&mut rig);
+    let name = |rig: &Rig| at(rig, "Note 36").label;
+    let click = |rig: &mut Rig| {
+        let label = name(rig).center();
+        rig.click(label, NONE);
+        rig.frame(vec![], NONE);
+    };
+    // A knob is turned: it is offered a setting alone.
+    let knob = at(&rig, "CC 21").label.center();
+    rig.click(knob, NONE);
+    rig.frame(vec![], NONE);
+    assert!(layout(&rig).button("Run an action…").is_none());
+    rig.key(Key::Escape, NONE);
+    click(&mut rig);
+    rig.look_at("waits", window(&rig));
+    push(&mut rig, "Run an action…");
+    let palette = rig.app.palette_rect().expect("the palette asks which");
+    assert!(rig.texts_in(palette).contains(&"What Note 36 runs".to_string()), "{:?}", rig.texts_in(palette));
+    rig.text("transport.toggle_loop");
+    rig.key(Key::Enter, NONE);
+    rig.frame(vec![], NONE);
+    let was = rig.app.looping();
+    let file = std::fs::read_to_string(Rig::keymap_path(test)).unwrap();
+    assert!(file.contains("message = \"note 36\"\naction = \"transport.toggle_loop\""), "{file}");
+    let says = rig.texts_in(name(&rig));
+    assert!(says.contains(&"Moody".to_string()), "{says:?}");
+    rig.look_at("runs", window(&rig));
+    // Pressed on the screen it runs, and the real one does too.
+    let pad = at(&rig, "Note 36").control.center_top() + vec2(0.0, 4.0);
+    rig.click(pad, NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.looping(), !was, "{}", rig.app.message());
+    send(&mut rig, [0x90, 36, 100]);
+    assert_eq!(rig.app.looping(), was, "{}", rig.app.message());
+    send(&mut rig, [0x80, 36, 0]);
+    click(&mut rig);
+    rig.look_at("menu", window(&rig));
+    rig.choose("Take it off");
+    rig.frame(vec![], NONE);
+    assert!(!rig.texts_in(name(&rig)).contains(&"Moody".to_string()));
+    // Once it plays a value, that comes first.
+    assert!(ties(&rig).is_empty());
+}

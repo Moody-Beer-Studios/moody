@@ -16,6 +16,7 @@ mod panel;
 
 use crate::app::App;
 use crate::menu::MenuItem;
+use crate::midikeys::{Message, On, Trigger};
 use crate::mixer::{Heard, Source as Tied};
 use crate::palette::Choice;
 use crate::panel::Lower;
@@ -431,6 +432,30 @@ impl App {
             self.message.clear();
         }
         stopped
+    }
+
+    /// Whether `source` is struck, not turned: a pad, a button, a knob's press.
+    fn is_struck(&self, source: Source) -> bool {
+        let drawing = self.drawing();
+        drawing.pressed(source).is_some() || drawing.find(source).is_some_and(|n| !drawing.pieces[n].kind.turns())
+    }
+
+    /// The binding that runs an action where `source` plays no value of the project.
+    fn action_drawn(&self, source: Source) -> Option<&crate::midikeys::MidiBind> {
+        let tied = self.tied(source)?;
+        self.switch_of(&tied).filter(|_| self.ties_heard(&tied).is_empty())
+    }
+
+    /// *Run an action…*: the palette asks what the pad that waits does.
+    fn ask_action(&mut self) {
+        let Some((control, channel, port)) = self.controller_waits() else { return };
+        self.stop_waiting();
+        self.open_palette_for(Trigger {
+            message: Message::of(control),
+            input: Some(port),
+            channel: Some(channel),
+            on: On::Press,
+        });
     }
 
     /// *Tie knobs*: the first knob that plays nothing waits, and once it has a value the next;

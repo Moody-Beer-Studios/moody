@@ -10,6 +10,7 @@ use crate::gestures::Kind;
 use crate::gestures::overlays as places;
 use crate::kit;
 use crate::menu::MenuItem;
+use crate::pointer::Part;
 use eframe::egui::{self, Color32, FontId, Key, Pos2, Rect, pos2, vec2};
 use moody_model::{AutoId, FxId, ItemId, LaneId, SectionId, SendId};
 use serde_json::{Value, json};
@@ -116,6 +117,8 @@ pub(crate) enum Target {
     /// control there that plays several values (`App::control_lines`).
     Controllers,
     Control(crate::controller::drawing::Source),
+    /// The tag of a footswitch or a pad that runs an action (`App::switch_lines`).
+    Switch,
     /// The status line's plug-ins loading: each, loaded or not (`App::loading_lines`).
     Loading,
     /// The status line's DSP load: what each track costs (`App::cost_lines`).
@@ -547,6 +550,7 @@ impl Target {
             | Target::UndoHistory
             | Target::Controllers
             | Target::Control(_)
+            | Target::Switch
             | Target::Loading
             | Target::Costs => &[],
             Target::Click => CLICK,
@@ -699,6 +703,7 @@ impl App {
             Target::UndoHistory => "Undo".into(),
             Target::Controllers => "MIDI controller".into(),
             Target::Control(source) => self.control_heading(source),
+            Target::Switch => self.switch_heading()?,
             Target::Loading => "Plug-ins".into(),
             Target::Costs => "What each track costs".into(),
             Target::GainLine => "Gain line".into(),
@@ -748,6 +753,7 @@ impl App {
             Target::UndoHistory => lines = self.undo_lines(),
             Target::Controllers => lines = self.controller_lines(),
             Target::Control(source) => lines = self.control_lines(source),
+            Target::Switch => lines = self.switch_lines(),
             Target::Loading => lines = self.loading_lines(),
             Target::Costs => lines = self.cost_lines(),
             Target::Value(fx, key) => lines = self.value_lines(fx, key),
@@ -1251,7 +1257,12 @@ impl App {
         let t = self.theme.clone();
         let screen = ctx.content_rect();
         let now = ctx.input(|i| i.time);
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("context")));
+        // A switch's menu opens over the settings window.
+        let (part, order) = match self.settings_window {
+            Some(_) => (Part::SettingsMenu, egui::Order::Tooltip),
+            None => (Part::Menu, egui::Order::Foreground),
+        };
+        let painter = ctx.layer_painter(egui::LayerId::new(order, egui::Id::unique("context")));
         let found = (!menu.query.is_empty()).then(|| self.found_lines(&menu));
         let lines = match &found {
             Some(found) => found.iter().map(|found| found.line.clone()).collect(),
@@ -1315,7 +1326,7 @@ impl App {
         let (sub, sub_rows) = submenu(self, &mut menu);
 
         // A press of either button chooses a line, or closes the menu from beside it.
-        let pointer = self.pointer_in(crate::pointer::Part::Menu, screen);
+        let pointer = self.pointer_in(part, screen);
         let (hover, moved) = (pointer.hover, pointer.delta != vec2(0.0, 0.0));
         let pressed = pointer.press().is_some() || pointer.secondary;
         let in_sub = |p: Pos2| sub.is_some() && menu.sub_frame.contains(p);

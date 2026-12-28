@@ -13,13 +13,13 @@
 //! a modifier never changes which binding a key belongs to (`[` stays `[` with ⇧ held).
 //! Anything in the file that cannot be used is reported, never passed over.
 
-use crate::midikeys::MidiBind;
+use crate::midikeys::{MidiBind, On, Trigger};
 use eframe::egui::{Key, Modifiers};
 use moody_core::Context;
 use serde_json::{Value, json};
 use std::fmt;
 use std::path::Path;
-use toml_edit::{DocumentMut, Item, Table};
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
 
 /// What a new keymap file starts with.
 pub(crate) const HEADER: &str = "\
@@ -551,7 +551,7 @@ impl Keymap {
 }
 
 /// Whether a binding gives its action no arguments.
-fn plain(args: &Value) -> bool {
+pub(crate) fn plain(args: &Value) -> bool {
     args.as_object().is_none_or(|args| args.is_empty())
 }
 
@@ -565,9 +565,20 @@ fn place(table: &Table) -> Option<(Chord, Option<Context>)> {
     Some((chord, context))
 }
 
-/// Takes the bindings that `drop` names out of the file at `path` and adds `add` at its
+/// Takes the `[[bind]]`s that `drop` names out of the file at `path` and adds `add` at its
 /// end. The rest of the file, comments included, is kept.
 fn rewrite(path: &Path, drop: &dyn Fn(&Table) -> bool, add: Option<String>) -> Result<(), String> {
+    let take = |tables: &mut ArrayOfTables| {
+        let found = tables.iter().any(drop);
+        tables.retain(|table| !drop(table));
+        found
+    };
+    change(path, "bind", &take, add)
+}
+
+/// Lets `edit` change the `[[name]]`s of the file at `path`, where it says whether it did,
+/// and adds `add` at the end. The rest of the file is kept as it is written.
+fn change(path: &Path, name: &str, edit: &dyn Fn(&mut ArrayOfTables) -> bool, add: Option<String>) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("{}: {e}", path.display());
     let mut text = match std::fs::read_to_string(path) {
         Ok(text) => text,
@@ -576,10 +587,7 @@ fn rewrite(path: &Path, drop: &dyn Fn(&Table) -> bool, add: Option<String>) -> R
     };
     let mut doc =
         text.parse::<DocumentMut>().map_err(|e| format!("the keymap file has an error to fix first: {}", e.message()))?;
-    if let Some(tables) = doc.get_mut("bind").and_then(Item::as_array_of_tables_mut)
-        && tables.iter().any(drop)
-    {
-        tables.retain(|table| !drop(table));
+    if doc.get_mut(name).and_then(Item::as_array_of_tables_mut).is_some_and(edit) {
         text = doc.to_string();
     }
     if let Some(add) = add {
@@ -594,11 +602,63 @@ fn rewrite(path: &Path, drop: &dyn Fn(&Table) -> bool, add: Option<String>) -> R
     std::fs::write(path, text).map_err(fail)
 }
 
-/// Binds `chord` to `action` in the file at `path`, in place of what the file had on
-/// that key. The rest of the file, comments included, is kept.
-pub(crate) fn write_bind(path: &Path, chord: Chord, action: &str) -> Result<(), String> {
+/// Binds `chord` to `action` with `args` in the file at `path`, in place of what the file had
+/// on that key. The rest of the file, comments included, is kept.
+pub(crate) fn write_bind(path: &Path, chord: Chord, action: &str, args: &Value) -> Result<(), String> {
     let same = |table: &Table| place(table) == Some((chord, None));
-    rewrite(path, &same, Some(format!("\n[[bind]]\nkey = {:?}\naction = {action:?}\n", chord.spec())))
+    rewrite(path, &same, Some(format!("\n[[bind]]\nkey = {:?}\naction = {action:?}\n{}", chord.spec(), args_line(args))))
+}
+
+/// Writes `bind` into the file at `path`, in place of the `[[midi]]`s that `gone` names.
+pub(crate) fn write_midi(path: &Path, bind: &MidiBind, gone: &dyn Fn(&Trigger) -> bool) -> Result<(), String> {
+    let Trigger { message, input, channel, on } = &bind.trigger;
+    let mut add = format!("\n[[midi]]\nmessage = {:?}\naction = {:?}\n", message.text().to_lowercase(), bind.action);
+    // Written as TOML has it: a port's name may hold anything.
+    if let Some(input) = input {
+        add += &format!("input = {}\n", toml_edit::Value::from(input.as_str()));
+    }
+    if let Some(channel) = channel {
+        add += &format!("channel = {channel}\n");
+    }
+    if *on != On::Press {
+        add += &format!("on = {:?}\n", on.key());
+    }
+    add += &args_line(&bind.args);
+    let take = |tables: &mut ArrayOfTables| {
+        let gone = |table: &Table| Trigger::of(table).is_some_and(|t| gone(&t));
+        let found = tables.iter().any(gone);
+        tables.retain(|table| !gone(table));
+        found
+    };
+    change(path, "midi", &take, Some(add))
+}
+
+/// Makes the `[[midi]]` of `trigger` in the file at `path` listen as `to` says, or takes it out.
+/// What it does and what stands around it is kept.
+pub(crate) fn change_midi(path: &Path, trigger: &Trigger, to: Option<&Trigger>) -> Result<(), String> {
+    let edit = |tables: &mut ArrayOfTables| {
+        let is = |table: &Table| Trigger::of(table).as_ref() == Some(trigger);
+        let Some(to) = to else {
+            let found = tables.iter().any(is);
+            tables.retain(|table| !is(table));
+            return found;
+        };
+        let Some(table) = tables.iter_mut().find(|table| is(table)) else { return false };
+        let mut set = |name: &str, value: Option<toml_edit::Value>| match (value, table.get_mut(name)) {
+            // The comment after a value stays with it.
+            (Some(mut value), Some(Item::Value(old))) => {
+                *value.decor_mut() = old.decor().clone();
+                *old = value;
+            }
+            (Some(value), _) => _ = table.insert(name, Item::Value(value)),
+            (None, _) => _ = table.remove(name),
+        };
+        set("on", (to.on != On::Press).then(|| to.on.key().into()));
+        set("input", to.input.as_deref().map(Into::into));
+        set("channel", to.channel.map(|c| i64::from(c).into()));
+        true
+    };
+    change(path, "midi", &edit, None)
 }
 
 /// A binding to write: its key, context, action and arguments.
@@ -621,8 +681,18 @@ fn when_line(context: Option<Context>) -> &'static str {
 /// Arguments as a TOML inline table: `{ bars = 1 }`.
 fn inline(args: &Value) -> Option<String> {
     let args = args.as_object().filter(|args| !args.is_empty())?;
-    let pairs: Vec<String> = args.iter().map(|(name, value)| format!("{name} = {value}")).collect();
+    // A whole number as it would be typed: 127, not 127.0.
+    let plain = |value: &Value| match value.as_f64() {
+        Some(n) if n.fract() == 0.0 && n.abs() < 1e15 => format!("{n}"),
+        _ => value.to_string(),
+    };
+    let pairs: Vec<String> = args.iter().map(|(name, value)| format!("{name} = {}", plain(value))).collect();
     Some(format!("{{ {} }}", pairs.join(", ")))
+}
+
+/// The `args` line of a binding, if it has any.
+fn args_line(args: &Value) -> String {
+    inline(args).map(|args| format!("args = {args}\n")).unwrap_or_default()
 }
 
 /// Binds every one of `binds` in the file at `path`, in place of what the file had on
@@ -634,9 +704,7 @@ pub(crate) fn write_binds(path: &Path, binds: &[NewBind], heading: &str) -> Resu
     let mut add = format!("\n# {heading}\n");
     for bind in binds {
         add += &format!("[[bind]]\nkey = {:?}\n{}action = {:?}\n", bind.chord.spec(), when_line(bind.when), bind.action);
-        if let Some(args) = inline(bind.args) {
-            add += &format!("args = {args}\n");
-        }
+        add += &args_line(bind.args);
     }
     rewrite(path, &taken, Some(add))
 }
@@ -804,17 +872,48 @@ mod tests {
     fn binding_a_key_keeps_the_rest_of_the_file() {
         let path = file("write", "");
         std::fs::remove_file(&path).unwrap();
-        write_bind(&path, Chord::parse("j").unwrap(), "item.glue").unwrap();
+        write_bind(&path, Chord::parse("j").unwrap(), "item.glue", &Value::Null).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with(HEADER) && text.ends_with("[[bind]]\nkey = \"j\"\naction = \"item.glue\"\n"), "{text}");
 
         std::fs::write(&path, "# mine\n[[bind]]\nkey = \"J\" # old\naction = \"item.split_at_cursor\"\n\n# kept\n[[bind]]\nkey = \"k\"\naction = \"item.glue\"\n").unwrap();
-        write_bind(&path, Chord::parse("j").unwrap(), "item.glue").unwrap();
+        write_bind(&path, Chord::parse("j").unwrap(), "item.glue", &Value::Null).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("# kept\n[[bind]]\nkey = \"k\"") && !text.contains("old"), "{text}");
         let keymap = Keymap::load(&path, &known, &known);
         assert_eq!(keymap.problems, Vec::<String>::new());
         assert_eq!(keymap.lookup(Chord::parse("j").unwrap(), Context::Timeline).map(|b| b.action.as_str()), Some("item.glue"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn a_switch_is_written_changed_and_taken_out_and_the_rest_of_the_file_is_kept() {
+        use crate::midikeys::Message;
+        let path = file(
+            "switches",
+            "# mine\n[[midi]]\nmessage = \"cc 9\" # left\naction = \"item.glue\"\n\n[[bind]]\nkey = \"k\"\naction = \"item.glue\"\n",
+        );
+        let port = "A \"Pad\" \\ é";
+        let trigger = Trigger { message: Message::Program(5), input: Some(port.into()), channel: Some(3), on: On::Press };
+        let bind = MidiBind { trigger: trigger.clone(), action: "item.glue".into(), args: json!({ "n": 127.0, "x": 0.5 }) };
+        let read = |path: &Path| {
+            let keymap = Keymap::load(path, &|_, _| Ok(()), &|_, _| Ok(()));
+            assert_eq!(keymap.problems, Vec::<String>::new());
+            keymap.midi
+        };
+        write_midi(&path, &bind, &|_| false).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.ends_with("args = { n = 127, x = 0.5 }\n") && text.starts_with("# mine"), "{text}");
+        assert_eq!(read(&path)[1].trigger, trigger, "{text}");
+        let nine = read(&path)[0].trigger.clone();
+        let to = Trigger { on: On::Both, input: Some(port.into()), ..nine.clone() };
+        change_midi(&path, &nine, Some(&to)).unwrap();
+        assert_eq!(read(&path)[0].trigger, to);
+        change_midi(&path, &to, Some(&nine)).unwrap();
+        change_midi(&path, &trigger, None).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(read(&path).len(), 1);
+        assert!(text.contains("message = \"cc 9\" # left") && !text.contains("\non = ") && text.contains("[[bind]]"), "{text}");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

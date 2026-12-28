@@ -25,6 +25,8 @@ pub(crate) enum Part {
     /// asks which project to open.
     News,
     Palette,
+    /// A menu opened in the settings window: a switch's tag has one.
+    SettingsMenu,
     Settings,
     About,
     Feedback,
@@ -347,6 +349,8 @@ impl App {
         let open = [
             (Part::News, self.update_news_open()),
             (Part::Palette, self.palette.is_some()),
+            // The window that asks is taken out of the app meanwhile.
+            (Part::SettingsMenu, self.context.is_some() && (part == Part::Settings || self.settings_window.is_some())),
             (Part::Settings, self.settings_window.is_some()),
             (Part::About, self.about.is_some()),
             (Part::Feedback, self.feedback.is_some()),

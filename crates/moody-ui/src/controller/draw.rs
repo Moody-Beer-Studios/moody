@@ -225,6 +225,8 @@ impl App {
         let hot = self.controllers.hot.is_some_and(|(source, _)| piece.sends == Some(source));
         let over = hover.is_some_and(|p| at.rect.contains(p));
         let effect;
+        let runs = piece.sends.filter(|_| plays.is_none()).and_then(|source| self.action_drawn(source));
+        let runs = runs.map(|bind| self.runs_text(&bind.action, &bind.args));
         let label = match plays {
             Some(plays) => {
                 effect = match (hot && !down, plays.more) {
@@ -239,6 +241,8 @@ impl App {
                 Label { under: &effect, ..Label::default() }
             }
             None if waits => Label { name: "waits", free: true, ..Label::default() },
+            // An action, not a value of an effect.
+            None if runs.is_some() => Label { name: runs.as_deref().unwrap_or_default(), under: "Moody", ..Label::default() },
             // Free ones say so under the pointer, and all of them while one waits.
             None if over || self.controllers.waits.is_some() => Label { name: "tie…", free: true, ..Label::default() },
             None if at.says == "CC 1" => Label { name: "Mod", free: true, ..Label::default() },
