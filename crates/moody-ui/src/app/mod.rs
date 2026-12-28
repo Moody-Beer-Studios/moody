@@ -534,6 +534,8 @@ pub struct App {
     pub(crate) about: Option<crate::about::AboutWindow>,
     /// The feedback window, while it is open (`feedback.rs`).
     pub(crate) feedback: Option<crate::feedback::FeedbackWindow>,
+    /// Prepare for sharing, while it is open (`sharing.rs`).
+    pub(crate) sharing: Option<crate::sharing::ShareWindow>,
     /// The context menu, while one is open.
     pub(crate) context: Option<crate::context::ContextMenu>,
     /// Where a `⌃`-press began: let go without moving it opens the context menu.
@@ -935,6 +937,7 @@ impl App {
             settings_window: None,
             about: None,
             feedback: None,
+            sharing: None,
             context: None,
             ctrl_press: None,
             recent: Vec::new(),
@@ -1848,6 +1851,7 @@ impl App {
         self.settings_ui(ctx);
         self.about_ui(ctx);
         self.feedback_ui(ctx);
+        self.sharing_ui(ctx);
         self.updates_ui(ctx);
         self.properties_ui(ctx);
         self.tomidi_ui(ctx);

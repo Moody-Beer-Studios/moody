@@ -38,6 +38,7 @@ mod render;
 mod render_missing;
 mod sample;
 mod setlist;
+mod sharing;
 mod showcase;
 mod site;
 mod trackpad;

@@ -132,6 +132,14 @@ pub(crate) const FEEDBACK_WHAT: Place = Place(F, "What is sent");
 pub(crate) const FEEDBACK_BUTTON: Place = Place(F, "Send, Cancel or Don't send");
 pub(crate) const FEEDBACK_REST: Place = Place(F, "Feedback window elsewhere");
 pub(crate) const FEEDBACK_BESIDE: Place = Place(F, "Beside the feedback window");
+// Prepare for sharing.
+const SH: Zone = Zone::Sharing;
+pub(crate) const SHARE_CHECK: Place = Place(SH, "Recordings nothing plays");
+pub(crate) const SHARE_FIND: Place = Place(SH, "Find… of a missing file");
+pub(crate) const SHARE_BUTTON: Place = Place(SH, "A button at its foot");
+pub(crate) const SHARE_REST: Place = Place(SH, "Prepare for sharing elsewhere");
+pub(crate) const SHARE_BESIDE: Place = Place(SH, "Beside the window");
+pub(crate) const SHARE_OPEN: Place = Place(SH, "Anywhere while it is open");
 
 // New versions: the first start's card, the update's card over the status line, What's changed.
 const U: Zone = Zone::Updates;
@@ -283,6 +291,11 @@ const ACTED: &[Place] = &[
     FEEDBACK_BUTTON,
     FEEDBACK_REST,
     FEEDBACK_BESIDE,
+    SHARE_CHECK,
+    SHARE_FIND,
+    SHARE_BUTTON,
+    SHARE_REST,
+    SHARE_BESIDE,
     STATUS_UPDATE,
     UPDATE_ASK_BUTTON,
     UPDATE_CARD_BUTTON,
@@ -404,6 +417,11 @@ const LEFT_ONLY: &[Place] = &[
     FEEDBACK_BUTTON,
     FEEDBACK_REST,
     FEEDBACK_BESIDE,
+    SHARE_CHECK,
+    SHARE_FIND,
+    SHARE_BUTTON,
+    SHARE_REST,
+    SHARE_BESIDE,
     STATUS_UPDATE,
     UPDATE_ASK_BUTTON,
     UPDATE_CARD_BUTTON,
@@ -622,6 +640,13 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Send does nothing while feedback has no words"),
     nothing(&[FEEDBACK_REST], Click, Keys::ANY, "the head, the lines under the checks and the foot only say; the press stays the window's, so nothing under it reacts"),
     nothing(&[FEEDBACK_BESIDE], Click, Keys::ANY, "a slip beside the window must not lose what was typed: Cancel and Esc close it. The press goes no further"),
+    // Prepare for sharing.
+    on(&[SHARE_CHECK], Click, Keys::ANY, "Puts the recordings nothing plays in too, or leaves them out. Anywhere on its line, on the press."),
+    on(&[SHARE_FIND], Click, Keys::ANY, "Closes the window and looks for the file, as Media files does. On the press."),
+    on(&[SHARE_BUTTON], Click, Keys::ANY, "Make it writes the file and checks it; Cancel closes the window, or stops the making and leaves nothing; Change… chooses another folder; Copy the list puts what the other needs on the clipboard; Reveal shows the file in the Finder; Done closes the window. On the press."),
+    on(&[SHARE_OPEN], Wheel, Keys::ANY, "Scrolls its lines, where they do not all fit."),
+    nothing(&[SHARE_REST], Click, Keys::ANY, "the lines only say; the press stays the window's, so nothing under it reacts"),
+    nothing(&[SHARE_BESIDE], Click, Keys::ANY, "a slip beside the window must not stop the making: Cancel and Esc close it. The press goes no further"),
     // New versions.
     on(&[UPDATE_ASK_BUTTON], Click, Keys::ANY, "Answers the first start's question: Keep Moody up to date looks for a new version once a day, Not now never; the card goes. On the press.")
         .when("The first start, until it is answered; the window works around the card"),

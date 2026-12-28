@@ -26,9 +26,20 @@ On the design page, `#sharing` (decided 2026-12-29, issues #416 and #417). Mock 
 - A key that no longer fits is an old print. It still plays, and its sign is red.
 - What cannot be frozen cannot be printed: a track that others send to, the master. The window names those.
 
+## In the code
+
+- `moody-core/src/share.rs`: `Pack::of` says what goes in and what is missing, `make` writes the archive, unpacks and
+  opens it, and gives it its name; `read_me` is the list. `moody-core/src/zip.rs` writes and reads the archive.
+- `Plugins::needed` (moody-plugins): each plug-in once, those on pedal boards too, with its version where it is installed.
+- `moody-ui/src/sharing.rs`: the window (`project.share`), 640 wide, over the main one. It makes the file on a thread
+  of its own; Cancel or closing the window stops that, and nothing is left. *Change…* is there on macOS only, where Moody
+  has the system's chooser; elsewhere the file goes to the desktop, or beside the project without one.
+- A frozen track goes along live: its freeze is this computer's cache.
+- Tests: `moody-core/tests/it/share.rs`, `moody-ui/tests/it/sharing.rs`, `moody/tests/render.rs` (the same bytes rendered
+  under another home).
+
 ## To build
 
-- The rig and the engine: a project packed, its originals deleted, opened under another home, renders byte for
-  byte what it did. A printed track renders within its file's last bit of the live one, with sends, with a tail past the
-  last item and beside a track with latency; with the plug-in there the print is not heard as well.
-- The working project's document, folder and undo are the same before and after.
+- The tick *Print these tracks to audio too* and all of *Printed audio* (#417).
+- A printed track renders within its file's last bit of the live one, with sends, with a tail past the last item and beside a
+  track with latency; with the plug-in there the print is not heard as well.

@@ -216,6 +216,7 @@ impl App {
         self.palette = None;
         self.settings_window = None;
         self.about = None;
+        self.sharing = None;
         self.feedback = Some(FeedbackWindow::new(crash));
     }
 

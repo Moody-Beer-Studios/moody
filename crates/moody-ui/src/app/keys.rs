@@ -59,6 +59,7 @@ impl App {
             "about.open" => self.open_about(),
             crate::about::SHOW_LOGS => self.show_logs(),
             crate::feedback::OPEN => self.open_feedback(),
+            crate::sharing::OPEN => self.open_sharing(),
             crate::reports::SEND => self.send_reports(),
             crate::reports::DISCARD => self.discard_reports(),
             crate::updates::NEWS => self.show_news(),
@@ -317,6 +318,7 @@ impl App {
             || self.settings_window.is_some()
             || self.about.is_some()
             || self.feedback.is_some()
+            || self.sharing.is_some()
             || self.context.is_some()
             || self.rename.is_some()
             || self.replace_list.is_some()
@@ -369,6 +371,9 @@ impl App {
         } else if self.feedback.is_some() {
             self.held.clear();
             self.feedback_input(&events);
+        } else if self.sharing.is_some() {
+            self.held.clear();
+            self.sharing_input(&events);
         } else if self.context.is_some() {
             self.held.clear();
             self.context_input(&events);

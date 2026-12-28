@@ -1573,6 +1573,33 @@ impl Plugins {
         }
     }
 
+    /// The plug-ins `project` uses, each once, with their versions where they are installed and the
+    /// tracks they are on: what someone else needs to work on it. Those on pedal boards too.
+    pub fn needed(&self, project: &Project) -> Vec<moody_core::share::Needed> {
+        let inner = self.inner.borrow();
+        let mut out: Vec<(FxKind, moody_core::share::Needed)> = Vec::new();
+        let tracks = project.all_tracks().into_iter().map(|t| (t.props.name.as_str(), &t.props.fx));
+        for (on, chain) in tracks.chain([("Master", &project.props.master.fx)]) {
+            for slot in chain {
+                let board = slot.board.iter().flat_map(|b| b.nodes.iter().map(|n| &n.kind));
+                for kind in std::iter::once(&slot.kind).chain(board) {
+                    let FxKind::Plugin { format, id, name, .. } = kind else { continue };
+                    let at = out.iter().position(|(k, _)| k.same_processor(kind)).unwrap_or_else(|| {
+                        let version = inner.report.get(*format, id).map(|i| i.version.trim()).filter(|v| !v.is_empty());
+                        let version = version.map_or_else(|| format.title().to_string(), |v| format!("{v} · {}", format.title()));
+                        let needed = moody_core::share::Needed { name: name.clone(), version, on: Vec::new() };
+                        out.push((kind.clone(), needed));
+                        out.len() - 1
+                    });
+                    if !out[at].1.on.iter().any(|o| o == on) {
+                        out[at].1.on.push(on.to_string());
+                    }
+                }
+            }
+        }
+        out.into_iter().map(|(_, needed)| needed).collect()
+    }
+
     pub fn is_missing(&self, slot: &FxSlot) -> bool {
         self.why_missing(slot).is_some()
     }
