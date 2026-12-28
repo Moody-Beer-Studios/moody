@@ -293,6 +293,7 @@ impl App {
     }
 
     pub(super) fn keys(&mut self, ctx: &egui::Context) {
+        self.run_midi_actions();
         let typed = |event: &&egui::Event| {
             use egui::Event::*;
             matches!(event, Key { .. } | Text(_) | Paste(_) | Copy | Cut | PasteImage(_))
@@ -528,7 +529,7 @@ impl App {
 impl App {
     /// What a key leaves out that the window can tell: the item a warp marker goes on
     /// and where (REAPER's ⇧W), from the selection and the playhead.
-    fn complete_args(&mut self, id: &str, mut args: Value) -> Option<Value> {
+    pub(crate) fn complete_args(&mut self, id: &str, mut args: Value) -> Option<Value> {
         if id == "item.add_warp_marker" && args.get("item").is_none() {
             let at = self.cursor();
             let project = self.session.project();

@@ -36,6 +36,7 @@ mod items;
 mod lanes;
 mod layouts;
 mod menus;
+mod midi_actions;
 mod midi_learn;
 pub mod midi_takes;
 mod mixer;

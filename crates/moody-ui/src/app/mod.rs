@@ -514,6 +514,7 @@ pub struct App {
     /// When the keymap file was last changed, as of the last look, and when that was.
     keymap_seen: Option<SystemTime>,
     keymap_checked: f64,
+    pub(crate) midi_actions: crate::midikeys::MidiActions,
     /// The macros of `macros.toml` (A-4).
     pub(crate) macros: crate::macros::MacroFile,
     /// The layouts of `layouts.toml`, and the one chosen last.
@@ -920,6 +921,7 @@ impl App {
             reaper_import: None,
             keymap_seen: None,
             keymap_checked: 0.0,
+            midi_actions: Default::default(),
             macros: Default::default(),
             layouts: Default::default(),
             device_maps: Default::default(),

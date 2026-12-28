@@ -60,6 +60,7 @@ mod menu;
 mod menubar;
 mod midi;
 mod midifile;
+mod midikeys;
 mod mixer;
 mod monitorfx;
 mod names;

@@ -36,6 +36,8 @@ a:hover { text-decoration-color: var(--amber); }
 h1, h2, h3 { font-family: var(--display); font-weight: 500; letter-spacing: -0.01em; text-wrap: balance; }
 code, kbd { font-family: var(--mono); font-size: 0.875em; }
 code { background: var(--dusk); border: 1px solid var(--line); border-radius: 4px; padding: 0.05em 0.35em; }
+pre { background: var(--dusk); border: 1px solid var(--line); border-radius: 6px; padding: 0.8em 1em; overflow-x: auto; }
+pre code { background: none; border: 0; padding: 0; }
 kbd {
   display: inline-block;
   min-width: 1.6em;
