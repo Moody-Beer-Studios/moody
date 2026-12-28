@@ -13,10 +13,12 @@
 
 mod encode;
 pub mod midifile;
+mod missing;
 mod names;
 mod preset;
 mod run;
 
+pub use missing::{Lacking, Missing};
 pub use names::{TOKENS, expand, file_names, today, unknown_tokens};
 pub use preset::{Place, Preset, RangeSpec, SourceSpec, presets_in};
 #[cfg(target_os = "macos")]

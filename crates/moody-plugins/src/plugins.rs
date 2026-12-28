@@ -1556,6 +1556,23 @@ impl Plugins {
         }
     }
 
+    /// Why a render would be without the plug-in of `slot`: not installed, not an effect, or
+    /// it failed to load for playback. Not when only its playing instance is gone or does not
+    /// answer: a render then makes its own.
+    pub(crate) fn why_not_rendered(&self, slot: &FxSlot) -> Option<String> {
+        let FxKind::Plugin { format, id, name, .. } = &slot.kind else { return self.why_missing(slot) };
+        let inner = self.inner.borrow();
+        match inner.report.get(*format, id) {
+            Some(info) => match &info.not_an_effect {
+                Some(why) => Some(format!("“{name}” cannot be used as an effect: {why}")),
+                // Told with what becomes of its slot in playback, which a render says itself.
+                None => inner.missing.get(&slot.id).map(|why| why.split(';').next().unwrap_or(why).to_string()),
+            },
+            None if self.scan.is_some() => Some(format!("“{name}” has not been found yet; the plug-ins are being scanned")),
+            None => Some(format!("“{name}” is not installed")),
+        }
+    }
+
     pub fn is_missing(&self, slot: &FxSlot) -> bool {
         self.why_missing(slot).is_some()
     }

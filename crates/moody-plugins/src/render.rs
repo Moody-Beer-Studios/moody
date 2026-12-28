@@ -30,11 +30,13 @@ use crate::{HelperConfig, LoadStep, PluginHandle, PluginInfo, PluginLoad, Plugin
 use moody_core::{Journal, Store};
 use moody_dsp::fx::Fx;
 use moody_engine::render::{
-    Channels, Depth, FileResult, Format, Instances, Job, MidiFiles, Outcome, Place, Preset, RangeSpec, Running, Scope,
-    SourceSpec, Watch, Wave, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate, today,
+    Channels, Depth, FileResult, Format, Instances, Job, Lacking, MidiFiles, Missing, Outcome, Place, Preset, RangeSpec, Running,
+    Scope, SourceSpec, Watch, Wave, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate,
+    today,
 };
 use moody_engine::{FxFactory, Layout, Media, Rack, make_builtin_slot};
-use moody_model::{FxId, FxKind, FxSlot, Project, TrackId};
+use moody_model::{FxId, FxKind, Project, TrackId};
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -142,8 +144,15 @@ pub struct RenderPlugins {
 impl Plugins {
     /// Starts getting a render an instance of every plug-in that `project` runs (not the
     /// bypassed ones): lent by the engine where one plays and `instances` says so, else its
-    /// own, with the settings the playing one has now.
-    pub fn render_plugins(&self, project: &Project, instances: Instances, only: Option<&[TrackId]>) -> RenderPlugins {
+    /// own, with the settings the playing one has now. One that cannot be had is told as
+    /// missing when a file hears it (`lacks`).
+    fn render_plugins(
+        &self,
+        project: &Project,
+        instances: Instances,
+        only: Option<&[TrackId]>,
+        lacks: &dyn Fn(&FxKind) -> bool,
+    ) -> RenderPlugins {
         let report = self.report();
         let states = self.render_states();
         let helper = self.render_helper();
@@ -160,7 +169,12 @@ impl Plugins {
         let chains = tracks.map(|(t, _)| &t.props.fx).chain(master);
         let mut seen = Vec::new();
         let mut lend = Vec::new();
-        for slot in chains.flatten().filter(|s| !s.bypass) {
+        // A pedal board's nodes run as slots of their own.
+        let slots = chains.flatten().filter(|s| !s.bypass).flat_map(|slot| match &slot.board {
+            Some(board) => board.nodes.iter().map(|n| Cow::Owned(slot.node_slot(n))).collect(),
+            None => vec![Cow::Borrowed(slot)],
+        });
+        for slot in slots {
             let FxKind::Plugin { format, id, name, .. } = &slot.kind else { continue };
             if seen.contains(&slot.id) {
                 continue;
@@ -178,6 +192,7 @@ impl Plugins {
                     }
                     out.loads.push(load);
                 }
+                _ if !lacks(&slot.kind) => {}
                 Some(_) => out.missing.push(format!("“{name}” cannot be used as an effect; rendered dry")),
                 None => out.missing.push(format!("“{name}” is not installed; rendered dry")),
             }
@@ -187,6 +202,13 @@ impl Plugins {
             out.loan = Some(self.lend(lend));
         }
         out
+    }
+}
+
+impl Plugins {
+    /// What the files of `job` would miss: audio, files of fx, plug-ins (`Job::missing`).
+    pub fn missing_in(&self, job: &Job) -> Vec<Missing> {
+        job.missing(&|slot| self.why_not_rendered(slot))
     }
 }
 
@@ -443,7 +465,8 @@ pub struct RenderTask {
     task: Task,
     names: Vec<(String, std::path::PathBuf)>,
     results: Vec<Option<FileResult>>,
-    /// A missing plug-in fails the job instead of leaving its slot dry.
+    /// A missing plug-in fails the job instead of leaving its slot dry. What else its files
+    /// miss is asked before (`Plugins::missing_in`).
     strict: bool,
     /// The plug-ins that are not in the render, with why.
     missing: Vec<String>,
@@ -456,7 +479,12 @@ impl RenderTask {
         // A job of nothing but `.mid` files runs no graph: no plug-in is made for it.
         let made = match job.files.iter().all(|f| f.is_midi()) {
             true => RenderPlugins::none(),
-            false => plugins.render_plugins(&job.project, job.settings.plugins, job.tracks_needed().as_deref()),
+            false => {
+                let lacking = plugins.missing_in(&job);
+                let lacks =
+                    |kind: &FxKind| lacking.iter().any(|m| matches!(&m.what, Lacking::Plugin(k) if k.same_processor(kind)));
+                plugins.render_plugins(&job.project, job.settings.plugins, job.tracks_needed().as_deref(), &lacks)
+            }
         };
         let names = job.files.iter().map(|f| (f.name.clone(), f.path.clone())).collect();
         let results = vec![None; job.files.len()];
@@ -678,7 +706,8 @@ pub struct Headless {
     pub pattern: Option<String>,
     /// Where the files go, in place of the settings' folder.
     pub out: Option<PathBuf>,
-    /// A missing plug-in or audio file fails the render instead of rendering dry or silent.
+    /// Anything a file misses (`Job::missing`) fails the render before a file is written,
+    /// instead of rendering dry or silent.
     pub strict: bool,
     pub plugin_dirs: Vec<PathBuf>,
     /// The plug-in scan's cache.
@@ -780,11 +809,12 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
     let mut media = Media::new();
     media.set_folder(store.dir());
     let audio = moody_engine::AudioCache::new(&ask.cache_dir);
+    let mut lost = HashMap::new();
     for source in &project.sources {
+        // One that cannot be read is told below, when a file hears it.
         match audio.open(&store.resolve(&source.path), &source.hash, moody_engine::own_source(&source.path)) {
             Ok(audio) => media.insert(source.id, audio),
-            Err(e) if ask.strict => return Err(e.to_string()),
-            Err(e) => say(&format!("{e}: it renders as silence")),
+            Err(e) => drop(lost.insert(source.id, e.to_string())),
         }
     }
     // Frozen tracks play their files; one whose file is lost or stale plays live.
@@ -820,14 +850,7 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
     if let Some(settle) = ask.settle {
         plugins.set_render_settle(settle);
     }
-    // A frozen track plays its file: its plug-ins are not needed.
-    let tracks = heard.tracks_flat();
-    let live = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
-    let slots: Vec<FxSlot> = live.flat_map(|(t, _)| t.props.fx.clone()).chain(heard.props.master.fx.clone()).collect();
-    let unknown = slots.iter().filter(|slot| !slot.bypass).any(|slot| match &slot.kind {
-        FxKind::Plugin { .. } => plugins.why_missing(slot).is_some(),
-        FxKind::Builtin { .. } => false,
-    });
+    let unknown = plugins.missing_in(&job).iter().any(|m| matches!(m.what, Lacking::Plugin(FxKind::Plugin { .. })));
     if unknown {
         say("scanning plug-ins…");
         plugins.wait_for_scan();
@@ -847,6 +870,22 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
         job.rate,
         folder.display()
     ));
+    let lacking = plugins.missing_in(&job);
+    if ask.strict && !lacking.is_empty() {
+        for file in job.files {
+            let whys = lacking.iter().map(|m| m.why.as_str()).collect::<Vec<_>>();
+            results.push(FileResult::not_written(file.name, file.path, Outcome::Failed(whys.join("; "))));
+        }
+        return Ok(results);
+    }
+    for missing in lacking {
+        match missing.what {
+            Lacking::Audio(id) => say(&format!("{}: it renders as silence", lost.get(&id).unwrap_or(&missing.why))),
+            Lacking::File(_) => say(&format!("{}: its effect renders without it", missing.why)),
+            // The task tells these, with those that will not load.
+            Lacking::Plugin(_) => {}
+        }
+    }
     let mut task = RenderTask::start(&plugins, job, ask.strict);
     let (mut told, mut said) = (0, 0);
     loop {

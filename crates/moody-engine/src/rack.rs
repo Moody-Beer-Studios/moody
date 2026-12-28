@@ -463,6 +463,8 @@ impl Rack {
     /// Takes the instance of `id` out of the rack, once no plan holds it: how a render gives
     /// back the instances it was lent.
     pub fn take(&mut self, id: FxId) -> Option<Box<dyn Fx>> {
+        // A pedal board holds the plug-ins on it: it goes first.
+        self.fx.retain(|_, i| i.shape.is_none());
         let instance = self.fx.remove(&id)?;
         Arc::try_unwrap(instance.cell).ok().map(|rt| rt.0.into_inner())
     }

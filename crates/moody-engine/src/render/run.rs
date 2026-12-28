@@ -71,14 +71,10 @@ impl Job {
         if self.settings.stem_fx {
             return Vec::new();
         }
-        let flat = self.project.tracks_flat();
         let mut out = Vec::new();
         for file in self.files.iter().filter(|f| !f.is_midi()) {
             let Source::Track(id) = file.source else { continue };
-            let Some(at) = flat.iter().position(|(t, _)| t.id == id) else { continue };
-            let depth = flat[at].1;
-            let under = flat[at + 1..].iter().take_while(|(_, d)| *d > depth).map(|(t, _)| t.id);
-            for id in std::iter::once(id).chain(under) {
+            for id in self.dry_under(id) {
                 if !out.contains(&id) {
                     out.push(id);
                 }
@@ -101,6 +97,12 @@ impl Job {
                 _ => return None,
             }
         }
+        Some(self.reaching(todo))
+    }
+
+    /// The tracks whose sound reaches the output of one of `todo`: themselves, the tracks
+    /// under them and those that send to them, however far back.
+    pub(super) fn reaching(&self, mut todo: Vec<TrackId>) -> Vec<TrackId> {
         let flat = self.project.tracks_flat();
         let mut needed: Vec<TrackId> = Vec::new();
         while let Some(id) = todo.pop() {
@@ -116,14 +118,24 @@ impl Job {
             let senders = flat.iter().filter(|(t, _)| t.props.sends.iter().any(|s| s.to == id));
             todo.extend(senders.map(|(t, _)| t.id));
         }
-        Some(needed)
+        needed
+    }
+
+    /// The tracks that play dry in a file of the stem `id` without its fx: it and every
+    /// track under it.
+    pub(super) fn dry_under(&self, id: TrackId) -> Vec<TrackId> {
+        let flat = self.project.tracks_flat();
+        let Some(at) = flat.iter().position(|(t, _)| t.id == id) else { return Vec::new() };
+        let depth = flat[at].1;
+        let under = flat[at + 1..].iter().take_while(|(_, d)| *d > depth).map(|(t, _)| t.id);
+        std::iter::once(id).chain(under).collect()
     }
 
     /// The project as the job hears it. A job of nothing but click tracks (the "Click"
     /// preset, M-6) hears them whether they are muted or another track is soloed: the
     /// click is switched off in the room far more often than it is meant to be left out
     /// of its own file. Anything else hears mute and solo as they are.
-    fn heard(&self) -> std::borrow::Cow<'_, Project> {
+    pub fn heard(&self) -> std::borrow::Cow<'_, Project> {
         let clicks: Vec<TrackId> = self
             .files
             .iter()

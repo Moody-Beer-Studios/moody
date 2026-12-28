@@ -27,6 +27,7 @@ mod midi_input;
 mod midi_out;
 mod midi_takes;
 mod midifile;
+mod missing;
 mod mix;
 mod modular;
 mod outputs;

@@ -70,6 +70,8 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Properties and missing files](details/info.md) | `#info` | Built, a proposed part not | 114 | Editing values in the Properties window; Used by as a link (proposed). |
 | [Render, click and Media files](details/panels.md) | `#panels` | Built, the files fx play from too | 24, 111, this PR |  |
 | [Render: dry stems, normalize, the file you made](details/renders.md) | `#renders` | Built: speed, stem fx, normalize, waveforms that draw in as the progress, clips, the speed readout | 229, 230, this PR | Nothing; not tried on a Mac yet. |
+| [Render says what is missing](details/rendermissing.md) | `#rendermissing` | Proposal; the check behind it is built, and `moody render --strict` uses it | this PR | The list in the panel, the question, the preset's row (issue #418). |
+| [Prepare for sharing](details/sharing.md) | `#sharing` | Proposal |  | Everything (issues #416, #417). |
 | [Undo history](details/history.md) | `#history` | Built | 99, 101, 110, 112 | The window's foot shows the size in memory, not on disk.<br>Lines taken back alone are not kept after reopening.<br>Tried with Helix Native: does it drop out while loading a state? |
 | [Versions of the project](details/versions.md) | `#versions` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
 | [Every pointer gesture, by place](details/interactions.md) | `#interactions` | Built |  |  |
