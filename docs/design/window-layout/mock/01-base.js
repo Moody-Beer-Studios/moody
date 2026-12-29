@@ -233,7 +233,7 @@ const SETS = [{ name: 'Show rig', ids: ['click', 'drums', 'fx'] }, { name: 'Guit
 const levels = {}; T.forEach(t => levels[t.id] = { l: 0, r: 0, tl: 0 }); levels.master = { l: 0, r: 0 };
 
 const win = document.getElementById('win');
-const PXB = 30; // points per bar
+let PXB = 30; // points per bar
 
 // ---------- helpers ----------
 const LAW = [[-150, 0], [-60, .04], [-48, .1], [-36, .2], [-24, .34], [-12, .54], [-6, .66], [0, .78], [6, .9], [12, 1]];

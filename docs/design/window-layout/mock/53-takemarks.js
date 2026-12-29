@@ -1,40 +1,61 @@
-// The mock of the window, 53: what went wrong with a take, on the take (proposal, #takemarks). Where it clipped its
-// waveform is red with a flag over it; a hole the input left is hatched; a gap in the playback is an outline. The status
-// line counts them for the last recording and stays; a click opens the list, with each armed track's input and the delay
-// a take is moved back by, measured or as the devices report. In the mock a recording clips, and drops out, by itself.
+// The mock of the window, 53: what went wrong with a take, on the take (proposal, #takemarks). A clip is drawn as the
+// spike it is: a red peak at its own time with a small head over it, never wider; a hard strum has a few side by side. A
+// hole the input left is a dashed line; a gap in the playback is a head in outline. They come while it records. The status
+// line counts the places; a click opens the list, with each armed track's input and the delay a take is moved back by.
 'use strict';
 
 document.head.insertAdjacentHTML('beforeend', `<style>
-.win .tmk { position: absolute; z-index: 4; height: 13px; min-width: 9px; padding: 0; border-radius: 3px; cursor: pointer; }
-.win .tmk.clip { background: var(--armed); } .win .tmk.input { background: repeating-linear-gradient(135deg, var(--armed) 0 2px, var(--panel) 2px 4px); box-shadow: inset 0 0 0 1px var(--armed); }
-.win .tmk.play { background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--armed); }
-.win .tmk::after { content: ''; position: absolute; inset: -5px -6px; } .win .tmk:hover, .win .tmk.hot { filter: brightness(1.15); box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--armed); }
-.tmhole { position: absolute; z-index: 3; pointer-events: none; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--armed) 45%, transparent) 0 1.5px, transparent 1.5px 5px); }
-.win .pc.tmc { color: var(--armed); gap: 5px; } .tmc i.f { width: 7px; height: 10px; border-radius: 2px; background: var(--armed); }
+.win .tmk { position: absolute; z-index: 4; height: 13px; }
+.win .pc.tmc { color: var(--armed); gap: 5px; } .tmc svg.tmi { width: 9px; height: 13px; }
 .tmw { position: absolute; z-index: 40; right: 12px; bottom: 34px; width: 392px; max-height: 560px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; padding: 4px 0 8px; }
 .tmw h6 { margin: 10px 14px 4px; font: 500 10px var(--f-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--dim); display: flex; align-items: center; } .tmw h6 button { margin-left: auto; }
 .win .tmw .ln { width: 100%; box-sizing: border-box; height: 28px; padding: 0 14px; display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: center; text-align: left; color: var(--text); font-size: 12px; } .win .tmw button.ln:hover, .win .tmw .ln.hot { background: var(--line); }
 .tmw .ln small { color: var(--dim); font-size: 11px; } .tmw .ln .mono { font-size: 11px; color: var(--dim); } .tmw .ln .bad { color: var(--armed); }
-.tmw .tmk { position: static; width: 9px; height: 13px; display: block; pointer-events: none; }
+.tmw svg.tmi { width: 11px; height: 14px; display: block; overflow: visible; }
 </style>`);
 
 const TMSAY = { clip: 'Clipped', input: 'The input dropped out', play: 'Playback dropped out' };
-const TM = { on: false, marks: [], open: false, measured: false, live: 0, gone: '' };
+const TM = { on: false, marks: [], open: false, measured: false, live: 0, gone: '', hot: null, zoom: null };
 const tmBar = b => { const n = Math.floor(b), q = Math.floor((b - n) * 4); return `${n + 1}.${q + 1}`; };
-const tmLen = m => m.k === 'clip' ? `for ${(m.len * 1.89).toFixed(1)} s` : m.k === 'input' ? 'silence, 11 ms' : 'the take is whole';
-const tmTip = m => `${TMSAY[m.k]} at ${tmBar(m.b)}, ${tmLen(m)}. Click to hear it`;
+const tmLen = m => m.k === 'clip' ? (m.at ? `${m.at.length} peaks in ${((m.at[m.at.length - 1][0] - m.b) * 1.89).toFixed(1)} s` : `${m.n === 1 ? 'one sample' : `${m.n || 3} samples`}, ${((m.n || 3) / 48).toFixed(2)} ms`) : m.k === 'input' ? 'silence, 11 ms' : 'the take is whole';
+const tmTip = m => `${TMSAY[m.k]} at ${tmBar(m.b)}: ${tmLen(m)}`;
+const tmIcon = k => `<svg class="tmi" viewBox="0 0 11 14">${k === 'clip' ? '<path d="M5.5 6V14" stroke="var(--armed)" stroke-width="1.5"/>' : k === 'input' ? '<path d="M5.5 6V14" stroke="var(--armed)" stroke-width="1.5" stroke-dasharray="2.5 2"/>' : ''}<path d="M1.5 1H9.5L5.5 7Z" fill="${k === 'play' ? 'none' : 'var(--armed)'}" stroke="var(--armed)" stroke-linejoin="round"/></svg>`;
+
+// The spikes of a place, each at its own time: one sample or a few is all a clip mostly is, a hard strum has some close together.
+const tmSpikes = m => m.at || [[m.b, m.up ?? 1]];
+const TMTIP = 4; // half the width of a mark's head
+function tmSpike(x, C, red, m, r, rec) {
+  const strip = r.kind === 'track' && r.h >= 40 && !rec, head = r.y + (strip ? 11 : 3), top = r.y + (strip ? 17 : 8), bot = r.y + r.h - (rec ? 6 : 4), mid = rec ? r.y + r.h / 2 - .5 : (top + bot) / 2;
+  const tri = (X, out) => { x.beginPath(); x.moveTo(X - TMTIP, head); x.lineTo(X + TMTIP, head); x.lineTo(X, head + 6); x.closePath(); x.lineJoin = 'round'; x.strokeStyle = out ? red : C.panel; x.lineWidth = out ? 1.3 : 2; if (out) { x.fillStyle = C.panel; x.fill(); x.stroke(); } else { x.stroke(); x.fillStyle = red; x.fill(); } };
+  const P = tmSpikes(m).map(([b, up]) => [Math.round(C.bx(b)) + .5, up]).filter(([X]) => X > 0 && X < C.W && (!rec || X <= C.bx(S.pos)));
+  if (m.k === 'clip') { P.forEach(([X, up]) => { x.fillStyle = C.panel; x.globalAlpha = rec ? .8 : .5; x.fillRect(X - 1.5, up > 0 ? top : mid, 3, up > 0 ? mid - top : bot - mid); x.globalAlpha = 1; }); P.forEach(([X, up]) => { x.fillStyle = red; x.fillRect(X - .75, up > 0 ? top : mid, 1.5, up > 0 ? mid - top : bot - mid); }); }
+  if (m.k === 'input') P.forEach(([X]) => { x.fillStyle = C.panel; x.fillRect(X - 2, top, 4, bot - top); x.strokeStyle = red; x.lineWidth = 1.5; x.setLineDash([3, 2.5]); x.beginPath(); x.moveTo(X, top); x.lineTo(X, bot); x.stroke(); x.setLineDash([]); });
+  P.forEach(([X]) => tri(X, m.k === 'play'));
+  return P.length ? { l: P[0][0] - TMTIP - 2, r: P[P.length - 1][0] + TMTIP + 2, y: head - 3 } : null;
+}
+// Close in, where a sample is wider than a pixel: the line of the wave, flat and red where it met the top.
+const TMSMP = 90700; // samples in a bar at this tempo
+function tmClose(x, C, r, red, c) {
+  const y0 = r.y + 17, y1 = r.y + r.h - 4, mid = (y0 + y1) / 2, amp = (y1 - y0) / 2, at = k => { const t = k / 436; return .66 * Math.sin(t * 6.283) + .16 * Math.sin(t * 25.13 + 1) + .07 * Math.sin(t * 69) + .39 * Math.exp(-(((k - 109) / 5) ** 2)); };
+  x.fillStyle = C.lane; x.fillRect(0, r.y + 2, C.W, r.h - 4); x.fillStyle = c; x.globalAlpha = .16; x.fillRect(0, r.y + 2, C.W, r.h - 5); x.globalAlpha = .3; x.fillRect(0, r.y + 2, C.W, 14); x.globalAlpha = .4; x.fillRect(0, mid, C.W, 1); x.globalAlpha = 1;
+  x.fillStyle = C.text; x.font = '500 11px Inter, sans-serif'; x.fillText('Guitar Left', 6, r.y + 13);
+  const px = PXB / TMSMP, k0 = (S.viewStart - TM.zoom) * TMSMP, Y = v => mid - Math.max(-1, Math.min(1, v)) * amp; let a = null, z = null;
+  x.strokeStyle = c; x.lineWidth = 1.5; x.beginPath(); for (let k = Math.floor(k0); (k - k0) * px < C.W; k++) { const v = at(k); x.lineTo((k - k0) * px, Y(v)); if (v >= 1) { a ??= k; z = k; } } x.stroke();
+  if (a != null) { const X = (a - k0) * px, E = (z - k0) * px; x.fillStyle = red; x.fillRect(X, y0 - 1, E - X, 3); const M = (X + E) / 2; x.beginPath(); x.moveTo(M - TMTIP, r.y + 9); x.lineTo(M + TMTIP, r.y + 9); x.lineTo(M, r.y + 15); x.fill(); }
+}
 
 const drawLanesBeforeTm = drawLanes;
 drawLanes = () => { // eslint-disable-line no-func-assign
-  drawLanesBeforeTm(); win.querySelectorAll('.rowsin > .tmk, .rowsin > .tmhole').forEach(x => x.remove()); if (!TM.on) return;
+  drawLanesBeforeTm(); win.querySelectorAll('.rowsin > .tmk').forEach(x => x.remove()); if (!TM.on) return;
   const cv = win.querySelector('#lanes'), host = win.querySelector('.rowsin'); if (!cv || !host) return;
-  const x = cv.getContext('2d'), hw = parseInt(getComputedStyle(win).getPropertyValue('--hw')), W = cv.clientWidth, C = { W, bx: b => (b - S.viewStart) * PXB }, red = getComputedStyle(win).getPropertyValue('--armed');
+  const st = getComputedStyle(win), v = n => st.getPropertyValue(n), x = cv.getContext('2d'), hw = parseInt(v('--hw')), W = cv.clientWidth, C = { W, bx: b => (b - S.viewStart) * PXB, panel: v('--panel'), lane: v('--lane'), text: v('--text') }, red = v('--armed');
+  if (TM.zoom != null) { const r = S._rows.find(q => q.kind === 'track' && q.t.id === 'gl'); if (r) tmClose(x, C, r, red, v(`--t${r.t.c}`)); return; }
+  const mark = (m, i, r, rec) => { const at = tmSpike(x, C, red, m, r, rec); if (!at) return; if (TM.hot === i) { x.strokeStyle = red; x.lineWidth = 1.5; x.beginPath(); x.roundRect(at.l - 2, r.y + 1, at.r - at.l + 4, r.h - 3, 4); x.stroke(); }
+    host.insertAdjacentHTML('beforeend', `<span class="tmk" style="left:${hw + at.l}px;top:${at.y}px;width:${at.r - at.l}px" ${tip(tmTip(m))}></span>`); };
+  if (S.recording && S.recFrom != null) { const r = S._rows.find(q => q.kind === 'track' && q.t.arm && q.t.kind === 'audio'); if (r) tmComing(S.recFrom, r.t.id).filter(m => m.b < S.pos).forEach(m => mark(m, -1, r, true)); }
   TM.marks.forEach((m, i) => S._rows.filter(r => r.t && r.t.id === m.tid && (r.kind === 'track' || (r.kind === 'lane' && m.lane != null && r.i === m.lane))).forEach(r => {
-    const its = r.kind === 'track' ? (LANES[m.tid] ? LANES[m.tid][LANES[m.tid].length - 1].items : ITEMS[m.tid]) : LANES[m.tid][m.lane].items, it = (its || []).find(t => t.a <= m.b && t.b > m.b), at = C.bx(m.b); if (!it || at < 0 || at > W) return;
-    const w = Math.max(9, m.len * PXB);
-    if (m.k === 'clip') { x.save(); wave(x, C, { ...it, gain: 16 }, m.b, m.b + m.len, r.y + (r.kind === 'track' ? 17 : 4), r.y + r.h - 4, red, 1); x.restore(); }
-    if (m.k === 'input') host.insertAdjacentHTML('beforeend', `<span class="tmhole" style="left:${hw + at}px;top:${r.y + 15}px;width:9px;height:${r.h - 21}px"></span>`);
-    host.insertAdjacentHTML('beforeend', `<button class="tmk ${m.k} ${TM.hot === i ? 'hot' : ''}" data-act="tmgo" data-v="${i}" style="left:${hw + at}px;top:${r.y + 2}px;width:${w}px" ${tip(tmTip(m))}></button>`);
+    const its = r.kind === 'track' ? (LANES[m.tid] ? LANES[m.tid][LANES[m.tid].length - 1].items : ITEMS[m.tid]) : LANES[m.tid][m.lane].items;
+    if ((its || []).some(t => t.a <= m.b && t.b > m.b)) mark(m, i, r, false);
   }));
 };
 
@@ -42,43 +63,45 @@ const statusPieceBeforeTm = statusPiece;
 statusPiece = id => { // eslint-disable-line no-func-assign
   if (!TM.on || id !== 'dropouts') return statusPieceBeforeTm(id);
   const n = S.recording ? TM.live : TM.marks.length; if (!n) return `<button class="pc" data-act="tmopen" ${tip('The last recording: its level, its delay, and each armed input')}>${ic('rec', 's12')}</button>`;
-  return `<button class="pc tmc" data-act="tmopen" ${tip(S.recording ? 'This recording has trouble: click for where' : 'The last recording had trouble: click for where')}><i class="f"></i>${n}</button>`;
+  return `<button class="pc tmc" data-act="tmopen" ${tip(S.recording ? 'This recording has trouble: click for where' : 'The last recording had trouble: click for where')}>${tmIcon('clip')}${n}</button>`;
 };
 
 function tmCard() {
   const arm = T.filter(t => t.arm && t.kind === 'audio');
   return `<h6>Armed</h6>${arm.map((t, i) => `<div class="ln"><span class="dot" style="background:${TM.gone && i ? 'var(--armed)' : `var(--t${t.c})`}"></span><span>${esc(t.name)} <small>input ${i + 1} · Helix</small></span>${TM.gone && i ? '<small class="bad">not connected</small>' : `<span class="mono">${i ? '−9.2 dB' : TM.marks.some(m => m.tid === t.id && m.k === 'clip') ? '<span class="bad">clipped</span>' : '−6.1 dB'}</span>`}</div>`).join('')}
     <h6>A take is moved back by</h6><div class="ln"><span></span><span><b style="font-weight:500">${TM.measured ? '12.6 ms' : '12.0 ms'}</b> <small>${TM.measured ? 'measured · the devices report 12.0' : 'as the devices report, not measured'}</small></span>${sbt(TM.measured ? 'Measure again' : 'Measure', false, 'tmmeasure')}</div>
-    <h6>The last recording${TM.marks.length ? sbt('Clear the marks', false, 'tmclear') : ''}</h6>${TM.marks.length ? TM.marks.map((m, i) => `<button class="ln ${TM.hot === i ? 'hot' : ''}" data-act="tmgo" data-v="${i}"><span class="tmk ${m.k}"></span><span>${TMSAY[m.k]} <small>${esc(m.k === 'clip' ? byId(m.tid).name + ', ' : '')}${tmLen(m)}</small></span><span class="mono">${tmBar(m.b)}</span></button>`).join('') : '<div class="ln"><span></span><small>Nothing went wrong</small></div>'}`;
+    <h6>The last recording${TM.marks.length ? sbt('Clear the marks', false, 'tmclear') : ''}</h6>${TM.marks.length ? TM.marks.map((m, i) => `<button class="ln ${TM.hot === i ? 'hot' : ''}" data-act="tmgo" data-v="${i}">${tmIcon(m.k)}<span>${TMSAY[m.k]} <small>${esc(m.k === 'clip' ? byId(m.tid).name + ', ' : '')}${tmLen(m)}</small></span><span class="mono">${tmBar(m.b)}</span></button>`).join('') : '<div class="ln"><span></span><small>Nothing went wrong</small></div>'}`;
 }
 const drawOverlaysBeforeTm = drawOverlays;
 drawOverlays = () => { drawOverlaysBeforeTm(); if (!TM.on || !TM.open) return; const d = document.createElement('div'); d.className = 'tmw'; d.innerHTML = tmCard(); win.appendChild(d); }; // eslint-disable-line no-func-assign
 
 Object.assign(ACT2, {
   tmopen: () => { TM.open = !TM.open; render(); },
-  tmgo: v => { const m = TM.marks[+v]; TM.hot = +v; S.pos = Math.max(0, m.b - 1); S.playFrom = S.pos; S.playing = true; S.msg = `${TMSAY[m.k]} at ${tmBar(m.b)}: plays from a bar before`; render(); },
+  tmgo: v => { const m = TM.marks[+v]; TM.hot = +v; S.viewStart = Math.max(0, m.b - 8); render(); },
   tmmeasure: () => { TM.measured = true; S.msg = 'Round trip 12.6 ms: takes are placed with it from now on'; render(); },
   tmclear: () => { TM.marks = []; TM.hot = null; S.msg = 'The marks are gone; ⌘Z brings them back'; render(); },
 });
 window.addEventListener('pointerdown', e => { if (TM.on && TM.open && win.contains(e.target) && !e.target.closest('.tmw, .tmc, .tmk')) { TM.open = false; win.querySelector('.tmw')?.remove(); } }, true);
 
-// a recording made in the mock clips on the first armed track and drops out once
+// a recording made in the mock clips on the first armed track, one peak and then a hard strum, and drops out once
+const tmComing = (a, tid, lane) => [{ tid, lane, b: a + .9, k: 'clip', n: 3 }, { tid, lane, b: a + 2.1, k: 'clip', at: [[a + 2.1, 1], [a + 2.2, -1], [a + 2.33, 1]] }, { tid, lane, b: a + 3.2, k: 'input' }];
 const extraTickBeforeTm = extraTick;
-extraTick = dt => { extraTickBeforeTm(dt); if (!TM.on || !S.recording || S.recFrom == null) return; const n = [1.2, 2.6].filter(x => S.recTo - S.recFrom > x).length; if (n !== TM.live) { TM.live = n; render(); } }; // eslint-disable-line no-func-assign
+extraTick = dt => { extraTickBeforeTm(dt); if (!TM.on || !S.recording || S.recFrom == null) return; const n = tmComing(S.recFrom).filter(m => m.b < S.recTo).length; if (n !== TM.live) { TM.live = n; render(); } }; // eslint-disable-line no-func-assign
 const finishRecordingBeforeTm = finishRecording;
 finishRecording = () => { // eslint-disable-line no-func-assign
   const a = S.recFrom, b = S.recTo; finishRecordingBeforeTm(); if (!TM.on || a == null || b - a < .5) return;
-  const t = T.find(q => q.arm && q.kind === 'audio'), lane = LANES[t.id].length - 1; TM.live = 0; TM.hot = null;
-  TM.marks = [{ tid: t.id, lane, b: a + 1.2, len: .3, k: 'clip' }, { tid: t.id, lane, b: a + 2.6, len: .02, k: 'input' }].filter(m => m.b < b);
-  S.msg = TM.marks.length ? `${TM.marks.map(m => `${TMSAY[m.k].toLowerCase()} at bar ${Math.floor(m.b) + 1}`).join(' · ')} · round trip ${TM.measured ? '12.6 ms, measured' : '12.0 ms, as the devices report'}` : S.msg; render();
+  const t = T.find(q => q.arm && q.kind === 'audio'); TM.live = 0; TM.hot = null; TM.marks = tmComing(a, t.id, LANES[t.id].length - 1).filter(m => m.b < b);
+  const c = TM.marks.filter(m => m.k === 'clip'), h = TM.marks.find(m => m.k === 'input');
+  if (c.length) S.msg = [`Clipped ${c.length > 1 ? 'twice, first ' : ''}at bar ${Math.floor(c[0].b) + 1}`, h && `the input dropped out at bar ${Math.floor(h.b) + 1}`, `round trip ${TM.measured ? '12.6 ms, measured' : '12.0 ms, as the devices report'}`].filter(Boolean).join(' · '); render();
 };
 const resetExtrasBeforeTkm = resetExtras;
-resetExtras = () => { resetExtrasBeforeTkm(); Object.assign(TM, { on: false, marks: [], open: false, measured: false, live: 0, gone: '', hot: null }); }; // eslint-disable-line no-func-assign
-const tmDemo = (o, msg) => { calm(); S.lower = false; S.loop = false; S.pos = 18; Object.assign(TM, { on: true }, o); S.msg = msg; };
-const TMSET = () => [{ tid: 'gl', b: 5.25, len: .5, k: 'clip' }, { tid: 'gl', b: 9.5, len: .25, k: 'clip' }, { tid: 'gl', b: 12, len: .02, k: 'input' }, { tid: 'gl', b: 15.5, len: .02, k: 'play' }];
+resetExtras = () => { resetExtrasBeforeTkm(); Object.assign(TM, { on: false, marks: [], open: false, measured: false, live: 0, gone: '', hot: null, zoom: null }); PXB = 30; }; // eslint-disable-line no-func-assign
+const tmDemo = (o, msg) => { calm(); S.recording = S.playing = S._rec = false; S.lower = false; S.loop = false; S.viewStart = 0; S.pos = 18; Object.assign(TM, { on: true }, o); S.msg = msg; };
+const TMSET = () => [{ tid: 'gl', b: 4.2, k: 'clip', n: 6 }, { tid: 'gl', b: 7.6, k: 'clip', n: 1, up: -1 }, { tid: 'gl', b: 11.5, k: 'clip', at: [[11.5, 1], [11.62, -1], [11.74, 1], [11.87, 1]] }, { tid: 'gl', b: 13, k: 'input' }, { tid: 'gl', b: 15.5, k: 'play' }];
 Object.assign(DEMOS, {
-  takemarks: () => tmDemo({ marks: TMSET() }, 'Clipped twice, first at bar 6 · the input dropped out at bar 13 · playback dropped out at bar 16'),
-  takemarkslist: () => tmDemo({ marks: TMSET(), open: true }, 'Click a line to hear it from a bar before'),
+  takemarks: () => tmDemo({ marks: TMSET() }, 'Clipped 3 times, first at bar 5 · the input dropped out at bar 14 · playback dropped out at bar 16'),
+  takemarksclose: () => { tmDemo({ marks: TMSET(), zoom: 4.2 }, 'The first of them, close in: 6 samples lost their top'); PXB = 200000; S.viewStart = 4.2 - .0014; S.pos = 4.2 - .0005; },
+  takemarkslist: () => tmDemo({ marks: TMSET(), open: true, hot: 2 }, 'A click on a line shows its place'),
   takemarksrec: () => { tmDemo({}, ''); S.pos = 18; S.playFrom = 18; S.recording = true; S.playing = true; },
   takemarksclean: () => tmDemo({ open: true, measured: true }, 'Peak −6.1 dB · round trip 12.6 ms, measured'),
 });
