@@ -283,6 +283,13 @@ fn a_strict_render_fails_before_it_writes_when_a_recording_or_an_fx_file_it_play
     let out = song.render(&["--strict", "--source", "track:Keys"]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(!String::from_utf8_lossy(&out.stderr).contains("low.wav"));
+    // A preset that stops at it is strict of itself.
+    let presets = song.store.dir().join("presets").join("render");
+    std::fs::create_dir_all(&presets).unwrap();
+    std::fs::write(presets.join("Deliver.toml"), "sources = ['master']\nranges = ['song']\nmissing = 'stop'\n").unwrap();
+    let out = song.render(&["--preset", "Deliver"]);
+    assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(written(&out).is_empty());
 
     let mut project = song.project.clone();
     // Its fifth response is the file.

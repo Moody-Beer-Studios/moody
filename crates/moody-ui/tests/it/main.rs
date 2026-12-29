@@ -35,6 +35,7 @@ mod pace;
 mod plugins;
 mod rates;
 mod render;
+mod render_missing;
 mod sample;
 mod setlist;
 mod showcase;

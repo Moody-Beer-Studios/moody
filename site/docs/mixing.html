@@ -48,11 +48,13 @@
 <ul>
 <li><strong>Stem fx</strong> set to <em>Off</em> renders the stems without their effects, to mix them somewhere else. Instruments still play, and the level, pan and sends stay.</li>
 <li><strong>Normalize</strong> brings the files to a <em>Peak</em> or a <em>Loudness</em> that you type. Stems go up or down together, so they still add up, or <em>Each file</em> on its own.</li>
+<li><strong>Missing</strong> says what happens when a file needs something that is not there: <em>Ask first</em>, or <em>Don’t render</em>. It is kept in a preset, so one you deliver with never leaves something out.</li>
 </ul>
+<p>When a recording, an effect's file or a plug-in is missing, the panel lists it above the names of the files, with the track it is on and how many of the files it is in. <em>Find…</em> looks for a file, <em>Show</em> goes to the track. <em>Render</em> then asks before it writes anything: render without it, or not. What is muted, bypassed or outside the range does not count.</p>
 <p>Each file draws its waveform while it renders. Where it clipped it is red, and the line says at what time.</p>
 <figure class="live" data-demo="render" data-h="500" data-w="1130"><img src="../img/render.png" alt="The Render panel: a matrix of what to render against which stretch of time, and the file settings" width="1950" height="660"><figcaption>Render.</figcaption></figure>
 <p>A stem is taken after the track's pan, so the stems add up to the master. <em>Render items in place</em> (Item menu) renders the selected items through their track's effects into a new take, as a step you can undo.</p>
-<p>A render can also run with no window, from a terminal: <code>moody render PROJECT</code> does what the Render panel would (<code>moody help render</code> lists its options). A plug-in, a recording or an effect's file that is missing is told and left out; with <code>--strict</code> nothing is written then.</p>
+<p>A render can also run with no window, from a terminal: <code>moody render PROJECT</code> does what the Render panel would (<code>moody help render</code> lists its options). A plug-in, a recording or an effect's file that is missing is told and left out; with <code>--strict</code>, or a preset set to <em>Don’t render</em>, nothing is written then.</p>
 <p class="next"><a href="automation.html">← Automation</a><a href="talking.html">Talking to Moody →</a></p>
 </main>
 </div>

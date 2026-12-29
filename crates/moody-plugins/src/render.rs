@@ -31,8 +31,8 @@ use moody_core::{Journal, Store};
 use moody_dsp::fx::Fx;
 use moody_engine::render::{
     Channels, Depth, FileResult, Format, Instances, Job, Lacking, MidiFiles, Missing, Outcome, Place, Preset, RangeSpec, Running,
-    Scope, SourceSpec, Watch, Wave, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate,
-    today,
+    Scope, SourceSpec, Watch, Wave, WhenMissing, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir,
+    project_rate, today,
 };
 use moody_engine::{FxFactory, Layout, Media, Rack, make_builtin_slot};
 use moody_model::{FxId, FxKind, Project, TrackId};
@@ -870,8 +870,9 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
         job.rate,
         folder.display()
     ));
+    let strict = ask.strict || job.settings.missing == WhenMissing::Stop;
     let lacking = plugins.missing_in(&job);
-    if ask.strict && !lacking.is_empty() {
+    if strict && !lacking.is_empty() {
         for file in job.files {
             let whys = lacking.iter().map(|m| m.why.as_str()).collect::<Vec<_>>();
             results.push(FileResult::not_written(file.name, file.path, Outcome::Failed(whys.join("; "))));
@@ -886,7 +887,7 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
             Lacking::Plugin(_) => {}
         }
     }
-    let mut task = RenderTask::start(&plugins, job, ask.strict);
+    let mut task = RenderTask::start(&plugins, job, strict);
     let (mut told, mut said) = (0, 0);
     loop {
         task.tick(true);

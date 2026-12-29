@@ -1,6 +1,6 @@
 # Prepare for sharing
 
-A proposal on the design page, `#sharing` (2026-12-28, issues #416 and #417). Mock part
+On the design page, `#sharing` (decided 2026-12-29, issues #416 and #417). Mock part
 `window-layout/mock/55-sharing.js`, demos `share`, `sharelost`, `sharedone`, `shareother` and `shareback`.
 
 ## The copy
