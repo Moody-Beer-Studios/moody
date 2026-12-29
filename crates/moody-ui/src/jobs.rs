@@ -445,6 +445,9 @@ impl App {
             return self.message = "It can be heard after this take".into();
         }
         self.stop_audition();
+        if self.practising() {
+            self.stop(true);
+        }
         let project = match self.with_job(id) {
             Ok(project) => project,
             Err(_) => return self.again(id),

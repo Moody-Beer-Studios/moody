@@ -304,6 +304,7 @@ const RULER: &[&str] = &[
     "range.duplicate_linked",
     "-",
     "transport.toggle_loop",
+    crate::app::PRACTISE,
     "cursor.to_range_start",
     "-",
     "marker.add",
