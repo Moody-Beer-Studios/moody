@@ -16,7 +16,7 @@ use super::{PIXELS_PER_POINT, Rig};
 use eframe::egui::{self, Rect, Shape};
 use eframe::egui_wgpu;
 use egui_kittest::{LazyRenderer, TestRenderer};
-use image::RgbaImage;
+use image::{DynamicImage, RgbaImage};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -57,6 +57,13 @@ impl<R: TestRenderer, I: Fn()> TestRenderer for Patient<R, I> {
 
 /// How long a frame that was given up on may still take before the next try.
 const IDLE: Duration = Duration::from_secs(60);
+
+/// Pictures at one pixel per point: `MOODY_LOOK_COARSE=1`, for CI's Windows, whose machines have
+/// no graphics card. Most take over two seconds for a picture at the Retina resolution, and a
+/// third of that for one of a quarter of the pixels. Text in it is less sharp.
+fn coarse() -> bool {
+    std::env::var_os("MOODY_LOOK_COARSE").is_some_and(|v| !v.is_empty())
+}
 
 /// The rig's renderer, made at the first picture.
 pub fn renderer() -> LazyRenderer {
@@ -105,21 +112,26 @@ impl Rig {
     /// Writes a picture of the whole window, scaled to one pixel per point (1440 × 900),
     /// and returns its path.
     pub fn look(&mut self, name: &str) -> PathBuf {
-        let image = self.render();
+        let image = self.render_to_look_at();
+        if coarse() {
+            return self.save(name, &image);
+        }
         let (w, h) = (image.width() as f32 / PIXELS_PER_POINT, image.height() as f32 / PIXELS_PER_POINT);
-        let image = image::imageops::resize(&image, w as u32, h as u32, image::imageops::FilterType::Triangle);
+        let image =
+            DynamicImage::from(image).resize_exact(w as u32, h as u32, image::imageops::FilterType::Triangle).into_rgba8();
         self.save(name, &image)
     }
 
     /// Writes a picture of the part of the window in `rect`, given in points as the
     /// layout gives them, at full resolution, and returns its path.
     pub fn look_at(&mut self, name: &str, rect: Rect) -> PathBuf {
-        let image = self.render();
+        let image = self.render_to_look_at();
+        let scale = if coarse() { 1.0 } else { PIXELS_PER_POINT };
         let window = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(image.width() as f32, image.height() as f32));
-        let px = Rect::from_min_max(rect.min * PIXELS_PER_POINT, rect.max * PIXELS_PER_POINT).intersect(window);
+        let px = Rect::from_min_max(rect.min * scale, rect.max * scale).intersect(window);
         assert!(px.width() >= 1.0 && px.height() >= 1.0, "{rect:?} is outside the window");
-        let image =
-            image::imageops::crop_imm(&image, px.min.x as u32, px.min.y as u32, px.width() as u32, px.height() as u32).to_image();
+        let image = DynamicImage::from(image);
+        let image = image.crop_imm(px.min.x as u32, px.min.y as u32, px.width() as u32, px.height() as u32).into_rgba8();
         self.save(name, &image)
     }
 
@@ -178,18 +190,35 @@ impl Rig {
         Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(self.app.layout().lanes.right(), bottom))
     }
 
-    /// The last frame, drawn at `PIXELS_PER_POINT`.
+    /// The last frame, drawn at `PIXELS_PER_POINT`. Pictures are cut and shrunk through
+    /// `DynamicImage`, which is compiled in the image crate, optimised: `imageops` is generic, so
+    /// it is compiled here, without, and copying one picture took a tenth of a second.
     pub fn render(&mut self) -> RgbaImage {
+        self.render_at(PIXELS_PER_POINT)
+    }
+
+    /// The last frame for a picture that no test reads the pixels of.
+    fn render_to_look_at(&mut self) -> RgbaImage {
+        self.render_at(if coarse() { 1.0 } else { PIXELS_PER_POINT })
+    }
+
+    fn render_at(&mut self, scale: f32) -> RgbaImage {
+        // The renderer asks the context for the scale; the frame stays laid out as it was.
+        self.ctx.input_mut(|i| i.pixels_per_point = scale);
         let (ctx, renderer) = (&self.ctx, &mut self.renderer);
         let rendered = match &self.window {
             None => renderer.render(ctx, &self.output),
             Some(_) => super::windows::render(ctx, renderer, self.window.as_deref()),
         };
+        self.ctx.input_mut(|i| i.pixels_per_point = PIXELS_PER_POINT);
         // A second window is drawn into the main one's picture, from its corner.
         let image = rendered.unwrap_or_else(|e| panic!("the frame could not be rendered: {e:?}"));
-        let size = self.window_size() * PIXELS_PER_POINT;
+        let size = self.window_size() * scale;
         let (w, h) = ((size.x as u32).min(image.width()), (size.y as u32).min(image.height()));
-        image::imageops::crop_imm(&image, 0, 0, w, h).to_image()
+        if (w, h) == image.dimensions() {
+            return image;
+        }
+        DynamicImage::from(image).crop_imm(0, 0, w, h).into_rgba8()
     }
 
     fn save(&self, name: &str, image: &RgbaImage) -> PathBuf {

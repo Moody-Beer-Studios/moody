@@ -135,6 +135,9 @@ jobs:
         if: ${{ !matrix.docs }}
         env:
           CHECK_CARGO: ${{ runner.os == 'Linux' && 'mbx' || 'cargo' }}
+          # The window tests' pictures at one pixel per point: drawing them at Retina size was
+          # most of Windows' time (rig/look.rs).
+          MOODY_LOOK_COARSE: ${{ runner.os == 'Windows' && '1' || '' }}
         run: tools/check.sh ${{ inputs.debug && '--debug' || '' }} ${{ inputs.verbose && '--verbose' || '' }}
 
       - name: Keep what the failure left
