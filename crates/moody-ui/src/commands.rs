@@ -126,6 +126,15 @@ const CONTROLLER_TIE_PARAMS: &[Param] = &[
     Param::text("control", "A control of the drawing shown: \"cc 21\" or \"note 36\"", None),
     Param::num("channel", "Its MIDI channel, 1 to 16", Some(1.0)),
 ];
+const SWITCH_PARAMS: &[Param] = &[
+    Param::text("message", "What the switch sends: \"cc 64\", \"note 36\" or \"program 5\"", None),
+    Param::text("input", "The MIDI input it is bound on; empty is any", Some("")),
+    Param::num("channel", "Its channel, 1 to 16; 0 is any", Some(0.0)),
+    Param::text("on", "When it runs: \"press\", \"release\" or \"both\"", Some("press")),
+    Param::text("to_input", "The input it listens to from now on; empty is any", Some("")),
+    Param::num("to_channel", "The channel from now on; 0 is any", Some(0.0)),
+    Param::text("to_on", "When it runs from now on, or \"off\" to take it off", Some("press")),
+];
 const LAYOUT_PARAMS: &[Param] = &[Param::text("layout", "A layout, by its name", None)];
 const SAVE_LAYOUT_PARAMS: &[Param] = &[Param::text("name", "The layout's name: one of that name is replaced", None)];
 
@@ -1006,6 +1015,13 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(SIM[0], "Simulate: unplug the device", "lost device, disconnect, pull the plug, test"),
     command(SIM[1], "Simulate: unplug the input", "lost input, disconnect, microphone, test"),
     command(SIM[2], "Simulate: plug the device back in", "reconnect, device back, test"),
+    Command {
+        id: crate::switches::SET,
+        title: "Change how a footswitch runs its action",
+        also: "",
+        params: SWITCH_PARAMS,
+        listed: false,
+    },
     Command { id: "palette.open", title: "Command palette", also: "", params: &[], listed: false },
     Command { id: GLIDE, title: "Glide the playhead", also: "", params: GLIDE_PARAMS, listed: false },
     Command { id: crate::mixer::OPEN_WINDOW, title: "Open its window", also: "", params: OPEN_EDITOR_PARAMS, listed: false },

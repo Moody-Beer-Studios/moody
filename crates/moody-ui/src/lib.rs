@@ -87,6 +87,7 @@ mod settings;
 mod settingswindow;
 mod speech;
 mod spoken;
+mod switches;
 mod takes;
 mod templates;
 mod theme;

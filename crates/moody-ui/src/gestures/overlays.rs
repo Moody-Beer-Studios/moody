@@ -100,6 +100,7 @@ pub(crate) const SET_REMOVE: Place = Place(S, "Remove button of an action's key"
 pub(crate) const SET_CHOICES: Place = Place(S, "Buttons of a setting of a few values");
 pub(crate) const SET_TYPED: Place = Place(S, "Value of a setting that is typed");
 pub(crate) const SET_KEY: Place = Place(S, "Key of an action");
+pub(crate) const SET_SWITCH: Place = Place(S, "Tag of a footswitch or pad, beside an action's key");
 pub(crate) const SET_FIND_KEY: Place = Place(S, "Find by key, on the heading of Keys");
 pub(crate) const SET_FIND_CLEAR: Place = Place(S, "Cross after the key found");
 pub(crate) const SET_LISTED: Place = Place(S, "Value that opens a list");
@@ -380,6 +381,7 @@ const LEFT_ONLY: &[Place] = &[
     SET_CHOICES,
     SET_TYPED,
     SET_KEY,
+    SET_SWITCH,
     SET_FIND_KEY,
     SET_FIND_CLEAR,
     SET_LISTED,
@@ -585,8 +587,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[SET_CHOICES], Click, Keys::ANY, "Sets the value of the button pressed, a buffer size among them: kept in the settings file, or with this computer's devices, and applied at once."),
     on(&[SET_TYPED], Click, Keys::ANY, "Opens the value for typing, its text selected.")
         .when("A press in the value being typed does nothing"),
-    on(&[SET_KEY], Click, Keys::ANY, "Waits for a key: the next one pressed is the action's, and one in use is only taken when pressed again.")
-        .when("An action that needs arguments says it is bound in the keymap file"),
+    on(&[SET_KEY], Click, Keys::ANY, "Waits for a key or a footswitch: the next one pressed is the action's, and one in use is only taken when pressed again.")
+        .when("An action that needs options says it is bound from the palette"),
+    on(&[SET_SWITCH], Click, Keys::ANY, "Opens the switch's menu: when it runs the action, what it listens to, and Take it off."),
     on(&[SET_FIND_KEY], Click, Keys::ANY, "Waits for a key: Keys then lists only what that key does, in the timeline and in the editor, and the foot says it. Pressed while waiting, stops waiting.")
         .when("Escape lets go of the key found before it closes the window"),
     on(&[SET_FIND_CLEAR], Click, Keys::ANY, "Lists every key again."),

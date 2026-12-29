@@ -7,8 +7,11 @@ use crate::commands::{Entry, fuzzy, words};
 use crate::field::TextField;
 use crate::gestures::Kind as Gest;
 use crate::gestures::overlays as places;
-use crate::keymap::{Chord, is_modifier, write_bind};
+use crate::keymap::{Chord, is_modifier, plain, write_bind};
+use crate::kit::tag;
+use crate::midikeys::{Came, Message, Trigger};
 use crate::settings;
+use crate::switches::Stepped;
 use crate::timeline::Press;
 use eframe::egui::{self, Align2, Color32, FontId, Key, Modifiers, Rect, Stroke, pos2, vec2};
 use moody_core::{Args, Context, Kind, Lit, Param};
@@ -54,6 +57,8 @@ pub(crate) struct Palette {
     selected: usize,
     scroll: f32,
     mode: Mode,
+    /// The pad that is given the action chosen, which does not run.
+    gives: Option<Trigger>,
     /// What the palette has to say about the last thing done in it.
     note: String,
     /// Where the lines were drawn last frame, and the whole palette.
@@ -88,12 +93,35 @@ enum Mode {
     },
     /// Ticking rows of a list (`ticks.rs`): several of a choice.
     Tick(crate::ticks::Ticks),
-    /// Waiting for the key to bind an action to. `taken` is a key that was pressed and
-    /// already does something else, with what it does: pressing it again moves it.
+    /// Waiting for the key or the switch to bind an action with `args` to.
     Bind {
         entry: Entry,
-        taken: Option<(Chord, String)>,
+        args: Value,
+        taken: Option<Taken>,
     },
+}
+
+/// What was pressed or stepped on to be bound and already does something else, and what is said
+/// of it: again, and it moves.
+struct Taken {
+    what: Asked,
+    says: String,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Asked {
+    Key(Chord),
+    Switch(Message),
+}
+
+/// What binds the line, in the palette's words.
+fn bind_key() -> &'static str {
+    if cfg!(target_os = "macos") { "⌘B" } else { "Ctrl+B" }
+}
+
+/// The arguments as a binding keeps them: none rather than an empty table.
+fn bound_args(args: Value) -> Value {
+    if plain(&args) { Value::Null } else { args }
 }
 
 /// The choice `typed` stands for: the one of that title, else the best match.
@@ -183,6 +211,7 @@ impl App {
             selected: 0,
             scroll: 0.0,
             mode: Mode::Search,
+            gives: None,
             note: String::new(),
             rows: Vec::new(),
             frame: Rect::NOTHING,
@@ -195,6 +224,14 @@ impl App {
         self.open_palette();
         if let Some(palette) = &mut self.palette {
             palette.query = TextField::new(query);
+        }
+    }
+
+    /// Opens the palette to choose what the pad of `trigger` runs.
+    pub(crate) fn open_palette_for(&mut self, trigger: Trigger) {
+        self.open_palette();
+        if let Some(palette) = &mut self.palette {
+            palette.gives = Some(trigger);
         }
     }
 
@@ -290,6 +327,12 @@ impl App {
             }
         }
         mode
+    }
+
+    /// What `value` of an argument is called, where it is one of those the window knows.
+    pub(crate) fn choice_title(&self, id: &str, param: &str, given: &Value, value: &str) -> String {
+        let choices = self.param_choices(id, param, given).unwrap_or_default();
+        choices.into_iter().find(|c| c.value == value).map_or_else(|| value.to_string(), |c| c.title)
     }
 
     /// What argument `param` of `id` can be, where the window knows.
@@ -410,6 +453,56 @@ impl App {
         }
     }
 
+    /// What the palette lists: what is typed finds, and for a pad only what a pad can run.
+    fn lists(&self, palette: &Palette) -> Vec<Entry> {
+        let mut found = self.matches(palette.query.text());
+        if palette.gives.is_some() {
+            found.retain(|entry| self.params_of(entry.id).is_some());
+        }
+        found
+    }
+
+    /// The action was chosen, with all it needs: it runs, or is what the pad does from now on.
+    fn chosen_in_palette(&mut self, gives: Option<&Trigger>, entry: Entry, args: Value) {
+        let Some(Trigger { message, input: Some(input), channel: Some(channel), .. }) = gives else {
+            return self.run_from_palette(entry, args);
+        };
+        // What the pad ran before was seen on it.
+        let (Stepped::Asks(said) | Stepped::Bound(said) | Stepped::Failed(said)) =
+            self.bind_switch((*message, *channel, input), entry.id, &bound_args(args), true);
+        self.message = said;
+    }
+
+    // ---------- binding ----------
+
+    /// Whether an action waits here for its key or its switch.
+    pub(crate) fn palette_binds(&self) -> bool {
+        self.palette.as_ref().is_some_and(|palette| matches!(palette.mode, Mode::Bind { .. }))
+    }
+
+    /// `came` was stepped on: the action that waits is run by it.
+    pub(crate) fn palette_steps(&mut self, came: Came) {
+        let Some(mut palette) = self.palette.take() else { return };
+        if let Mode::Bind { entry, args, taken } = &mut palette.mode {
+            let what = Asked::Switch(came.0);
+            let asked = taken.as_ref().is_some_and(|taken| taken.what == what);
+            match self.bind_switch(came, entry.id, args, asked) {
+                Stepped::Asks(says) => *taken = Some(Taken { what, says }),
+                Stepped::Bound(said) | Stepped::Failed(said) => (palette.note, palette.mode) = (said, Mode::Search),
+            }
+        }
+        self.palette = Some(palette);
+    }
+
+    /// ⌘B on `entry` with `args`: it waits for a key or a switch, or why it cannot.
+    fn begin_bind(&self, entry: Entry, args: Value) -> Result<Mode, String> {
+        if self.params_of(entry.id).is_none() {
+            return Err(format!("{} is not an action a key can run", entry.title));
+        }
+        self.check(entry.id, &args)?;
+        Ok(Mode::Bind { entry, args: bound_args(args), taken: None })
+    }
+
     fn run_from_palette(&mut self, entry: Entry, args: Value) {
         self.recent.retain(|id| *id != entry.id);
         self.recent.insert(0, entry.id);
@@ -436,7 +529,7 @@ impl App {
             palette.mode = self.ask(entry, &Value::Null);
             return true;
         }
-        self.run_from_palette(entry, Value::Null);
+        self.chosen_in_palette(palette.gives.as_ref(), entry, Value::Null);
         false
     }
 
@@ -512,7 +605,7 @@ impl App {
         let shown = match &palette.mode {
             Mode::Choose { query, choices, .. } => Self::chosen(query.text(), choices).len(),
             Mode::Tick(ticks) => ticks.shown().len(),
-            _ => self.matches(palette.query.text()).len(),
+            _ => self.lists(&palette).len(),
         };
         palette.selected = palette.selected.min(shown.saturating_sub(1));
         self.palette = Some(palette);
@@ -523,7 +616,7 @@ impl App {
         let mut next = None;
         match &mut palette.mode {
             Mode::Search => {
-                let found = self.matches(palette.query.text());
+                let found = self.lists(palette);
                 let entry = found.get(palette.selected).copied();
                 let typed = palette.query.text().len();
                 if palette.query.key(key, modifiers) {
@@ -539,15 +632,17 @@ impl App {
                     (Key::Enter, Some(entry)) => return self.choose(palette, entry),
                     (Key::Tab, Some(entry)) if !entry.params.is_empty() => next = Some(self.options(entry, &Value::Null)),
                     (Key::Tab, Some(entry)) => palette.note = format!("{} has no options", entry.title),
-                    (Key::B, Some(entry)) if modifiers.command => {
-                        if settings::by_id(entry.id).is_some() {
-                            palette.note = "a setting takes a value: bind a key to it in the keymap file with args".into();
-                        } else if entry.asks(&Value::Null) {
-                            palette.note = format!("{} needs arguments: bind it in the keymap file", entry.title);
-                        } else {
-                            next = Some(Mode::Bind { entry, taken: None });
-                        }
+                    // What it needs is asked first; it is bound with that.
+                    (Key::B, Some(entry))
+                        if modifiers.command && (entry.asks(&Value::Null) || settings::by_id(entry.id).is_some()) =>
+                    {
+                        palette.note = format!("{} needs its options first; then {} binds it with them", entry.title, bind_key());
+                        next = Some(self.ask(entry, &Value::Null));
                     }
+                    (Key::B, Some(entry)) if modifiers.command => match self.begin_bind(entry, Value::Null) {
+                        Ok(mode) => next = Some(mode),
+                        Err(why) => palette.note = why,
+                    },
                     _ => {}
                 }
             }
@@ -573,9 +668,16 @@ impl App {
                         match args.and_then(|args| self.check(entry.id, &args).map(|()| args)) {
                             Ok(args) => {
                                 let entry = *entry;
-                                self.run_from_palette(entry, args);
+                                self.chosen_in_palette(palette.gives.as_ref(), entry, args);
                                 return false;
                             }
+                            Err(why) => palette.note = why,
+                        }
+                    }
+                    Key::B if modifiers.command => {
+                        let mode = arguments(entry.params, values, choices).and_then(|args| self.begin_bind(*entry, args));
+                        match mode {
+                            Ok(mode) => (next, palette.note) = (Some(mode), String::new()),
                             Err(why) => palette.note = why,
                         }
                     }
@@ -614,8 +716,18 @@ impl App {
                             let mut args = given.clone();
                             args[*param] = json!(choices[n].value);
                             let entry = *entry;
-                            self.run_from_palette(entry, args);
+                            self.chosen_in_palette(palette.gives.as_ref(), entry, args);
                             return false;
+                        }
+                    }
+                    Key::B if modifiers.command => {
+                        if let Some(&n) = found.get(palette.selected) {
+                            let mut args = given.clone();
+                            args[*param] = json!(choices[n].value);
+                            match self.begin_bind(*entry, args) {
+                                Ok(mode) => (next, palette.note) = (Some(mode), String::new()),
+                                Err(why) => palette.note = why,
+                            }
                         }
                     }
                     _ => {}
@@ -654,23 +766,26 @@ impl App {
                     _ => {}
                 }
             }
-            Mode::Bind { entry, taken } => {
+            Mode::Bind { entry, args, taken } => {
                 if key == Key::Escape {
                     next = Some(Mode::Search);
                 } else if !repeat && !is_modifier(key) {
                     let chord = Chord::of(modifiers, key);
-                    let other = self.keymap.lookup(chord, Context::Timeline).filter(|bind| bind.action != entry.id);
-                    let asked = taken.as_ref().is_some_and(|(asked, _)| *asked == chord);
-                    match other.map(|bind| bind.action.clone()) {
+                    let same = |a: &Value| a == args || plain(a) && plain(args);
+                    let other = self.keymap.lookup(chord, Context::Timeline);
+                    let other = other.filter(|bind| bind.action != entry.id || !same(&bind.args));
+                    let what = Asked::Key(chord);
+                    let asked = taken.as_ref().is_some_and(|taken| taken.what == what);
+                    match other.map(|bind| self.runs_text(&bind.action, &bind.args)) {
                         // The key does something else: say so, and take it only when it
                         // is pressed a second time.
-                        Some(action) if !asked => {
-                            let title = self.entries().iter().find(|e| e.id == action).map_or(action.clone(), |e| e.title.into());
-                            *taken = Some((chord, title));
+                        Some(runs) if !asked => {
+                            let says = format!("{chord} is {runs}. Press it again to move it here, or another key");
+                            *taken = Some(Taken { what, says });
                         }
                         _ => {
-                            palette.note = match write_bind(&self.keymap_path, chord, entry.id) {
-                                Ok(()) => format!("{chord} is now {}", entry.title),
+                            palette.note = match write_bind(&self.keymap_path, chord, entry.id, args) {
+                                Ok(()) => format!("{chord} is now {}", self.runs_text(entry.id, args)),
                                 Err(why) => why,
                             };
                             self.load_keymap();
@@ -699,7 +814,7 @@ impl App {
             *choices = self.choices(entry.id, param, given).unwrap_or_default();
             *scanning = false;
         }
-        let found = self.matches(palette.query.text());
+        let found = self.lists(&palette);
         let chosen = match &palette.mode {
             Mode::Choose { query, choices, .. } => Self::chosen(query.text(), choices),
             Mode::Tick(ticks) => ticks.shown(),
@@ -842,7 +957,7 @@ impl App {
                     args[*param] = json!(choices[chosen[top_n + row]].value);
                     let entry = *entry;
                     self.did(places::PALETTE_CHOICE, Gest::Click);
-                    self.run_from_palette(entry, args);
+                    self.chosen_in_palette(palette.gives.as_ref(), entry, args);
                     return;
                 }
                 (Mode::Tick(ticks), Some(row)) => {
@@ -882,7 +997,11 @@ impl App {
             Mode::Search => {
                 let font = FontId::proportional(15.0);
                 if palette.query.is_empty() {
-                    let placeholder = text(head, Align2::LEFT_CENTER, "Search actions", font, t.faint);
+                    let asks = match &palette.gives {
+                        Some(pad) => format!("What {} runs", pad.message.text()),
+                        None => "Search actions".into(),
+                    };
+                    let placeholder = text(head, Align2::LEFT_CENTER, &asks, font, t.faint);
                     caret(placeholder.left() - 2.0, placeholder);
                 } else {
                     let typed = text(head, Align2::LEFT_CENTER, palette.query.text(), font.clone(), t.text);
@@ -902,21 +1021,25 @@ impl App {
                         }
                         None => title,
                     };
-                    text(
-                        pos2(after.right() + 10.0, row.center().y + 1.0),
-                        Align2::LEFT_CENTER,
-                        entry.id,
-                        FontId::monospace(10.0),
-                        t.faint,
-                    );
+                    let mut end = left + width - 14.0;
                     if let Some(key) = self.shown(entry.id) {
-                        text(pos2(left + width - 14.0, row.center().y), Align2::RIGHT_CENTER, &key, small.clone(), t.dim);
+                        let key = text(pos2(end, row.center().y), Align2::RIGHT_CENTER, &key, small.clone(), t.dim);
+                        end = key.left() - 8.0;
                     }
+                    for bind in self.switches_of(entry.id, &Value::Null).iter().rev() {
+                        let tag = tag::Tag { text: bind.trigger.tag(), both: false };
+                        let at = tag::before(end, row.center().y, &tag);
+                        tag::draw(painter, &t, at, &tag, crate::kit::State::Rest);
+                        end = at.rect.left() - 4.0;
+                    }
+                    let id = pos2(after.right() + 10.0, row.center().y + 1.0);
+                    let room = painter.with_clip_rect(painter.clip_rect().with_max_x(end));
+                    room.text(id, Align2::LEFT_CENTER, entry.id, FontId::monospace(10.0), t.faint);
                 }
-                let bind = if cfg!(target_os = "macos") { "⌘B" } else { "Ctrl+B" };
-                match found.is_empty() {
-                    true => "Nothing matches".to_string(),
-                    false => format!("Enter runs · Tab asks for options · {bind} binds a key · Esc closes"),
+                match (found.is_empty(), &palette.gives) {
+                    (true, _) => "Nothing matches".to_string(),
+                    (_, Some(pad)) => format!("Enter gives it to {} · Tab asks for options · Esc closes", pad.message.text()),
+                    _ => format!("Enter runs · Tab asks for options · {} binds a key or a switch · Esc closes", bind_key()),
                 }
             }
             Mode::Options { entry, values, field, choices } => {
@@ -960,9 +1083,13 @@ impl App {
                         caret(x, Rect::from_min_max(pos2(x, typed.top().min(y - 8.0)), pos2(x, typed.bottom().max(y + 8.0))));
                     }
                 }
-                match choices[*field].is_some() && !values[*field].is_empty() {
-                    true => "Enter runs · Tab takes the name and moves on · Esc goes back".to_string(),
-                    false => "Enter runs · Tab moves on · Esc goes back".to_string(),
+                let tab = match choices[*field].is_some() && !values[*field].is_empty() {
+                    true => "Tab takes the name and moves on",
+                    false => "Tab moves on",
+                };
+                match &palette.gives {
+                    Some(pad) => format!("Enter gives it to {} · {tab} · Esc goes back", pad.message.text()),
+                    None => format!("Enter runs · {tab} · {} binds it with these · Esc goes back", bind_key()),
                 }
             }
             Mode::Choose { entry, choices, query, scanning, .. } => {
@@ -1073,14 +1200,12 @@ impl App {
                     false => "Space ticks · ⌘A all or none · type to narrow · Enter goes on · Esc goes back".to_string(),
                 }
             }
-            Mode::Bind { entry, taken } => {
-                let ask = format!("Press the key for {}", entry.title);
+            Mode::Bind { entry, args, taken } => {
+                let ask = format!("Press the key, or step on the switch, for {}", self.runs_text(entry.id, args));
                 text(head, Align2::LEFT_CENTER, &ask, FontId::proportional(15.0), t.text);
                 match taken {
-                    Some((chord, title)) => {
-                        format!("{chord} is {title}. Press it again to move it here, or another key · Esc goes back")
-                    }
-                    None => "Esc goes back".to_string(),
+                    Some(taken) => format!("{} · Esc goes back", taken.says),
+                    None => "Any key with its modifiers, a pad, a footswitch or a program change · Esc goes back".to_string(),
                 }
             }
         };

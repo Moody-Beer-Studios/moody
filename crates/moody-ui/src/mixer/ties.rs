@@ -546,7 +546,8 @@ impl App {
             self.engine.set_taken_midi(taken.clone());
             self.mixer.ties.taken = taken;
         }
-        let bound = !self.keymap.midi.is_empty();
+        // An action that waits for its key takes a switch too: everything is heard for it.
+        let bound = !self.keymap.midi.is_empty() || self.switch_waits();
         let want = self.mixer.ties.learning.is_some() || !tied.is_empty() || self.controller_shown() || bound;
         if want != self.mixer.ties.listening {
             self.engine.listen_controls(want);
@@ -561,6 +562,13 @@ impl App {
         }
         self.mixer.ties.knobs.retain(|(fx, key), _| tied.iter().any(|(f, ties)| f == fx && ties.iter().any(|t| t.plays(key))));
         for m in self.engine.controls() {
+            if self.switch_waits() {
+                let program = (m.bytes[0] & 0xf0 == 0xc0).then(|| (Message::Program(m.bytes[1]), Heard::Struck));
+                if let Some((message, heard)) = heard(&m).map(|(control, heard)| (Message::of(control), heard)).or(program) {
+                    self.switch_heard((message, m.ch + 1, &m.port), heard, now);
+                }
+                continue;
+            }
             // The panel that draws the controller hears it first; while it is laid out nothing
             // else does.
             if self.controller_hears(&m, now) {
