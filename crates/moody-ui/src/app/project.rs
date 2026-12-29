@@ -65,6 +65,7 @@ impl App {
         // Empty: the window is "Moody" again until the idea has a folder.
         self.title = Some(String::new());
         self.media = Media::new();
+        self.loader.forget();
         self.peaks.clear();
         self.files.clear();
         self.freezes = Default::default();

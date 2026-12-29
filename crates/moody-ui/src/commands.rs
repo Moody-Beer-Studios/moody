@@ -730,6 +730,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         "history window, undo list, go back to, all steps, revert to, jump to step",
     ),
     command(
+        crate::historywindow::CLEAR,
+        "Clear the undo history",
+        "forget undo steps, delete history, empty history, remove stored history, start fresh, privacy",
+    ),
+    command(
         crate::controller::TOGGLE,
         "MIDI controller",
         "knobs, pads, faders, midi learn, minilab, control surface, controller window, keyboard, map",

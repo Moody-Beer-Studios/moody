@@ -16,6 +16,8 @@ use serde_json::json;
 
 /// The key and the palette's command that show and hide the window.
 pub(crate) const TOGGLE: &str = "view.toggle_history";
+/// Forgets every step, here and in the project's folder. Undo does not bring them back.
+pub(crate) const CLEAR: &str = "project.clear_history";
 const ROW_H: f32 = 22.0;
 /// A line that marks a state rather than a step: the start, and where it was saved.
 const MARK_H: f32 = 18.0;
@@ -175,6 +177,19 @@ impl App {
         let cancel = ask.map(|r| button(r, r.right() - 6.0, 56.0));
         let both = ask.zip(cancel).map(|(r, c)| button(r, c.left() - 4.0, 76.0));
         HistoryLayout { zone, list: inner, rows, foot, alone, both, cancel }
+    }
+
+    /// Forgets the undo history, and what is kept of it with the project.
+    pub(crate) fn clear_history(&mut self) {
+        let n = self.session.clear_history();
+        self.history = Default::default();
+        // Another Moody that has the project open keeps its own there.
+        let kept = self.store().filter(|_| self.read_only().is_none()).map(moody_core::forget_history);
+        self.message = match kept {
+            Some(Err(e)) => format!("the undo history kept with the project is still there: {e}"),
+            _ if n == 0 => "The undo history was empty".into(),
+            _ => format!("Cleared the undo history: {n} step{} forgotten", if n == 1 { "" } else { "s" }),
+        };
     }
 
     /// The zone of the History window: takes the pointer, then draws.
@@ -396,6 +411,9 @@ impl App {
                                 let oldest = self.session.history_line(0).map_or(0, |l| l.made);
                                 let mb = moody_core::HISTORY_BYTES >> 20;
                                 format!("From {}: older steps let go, over {mb} MB", clock(oldest))
+                            }
+                            _ if self.session.history_cleared().is_some() => {
+                                format!("Cleared {}", clock(self.session.history_cleared().unwrap_or(0)))
                             }
                             (_, true) => {
                                 let oldest = self.session.history_line(0).map_or(0, |l| l.made);

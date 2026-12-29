@@ -169,3 +169,20 @@ fn the_first_line_says_when_older_steps_were_let_go_over_the_limit() {
     assert!(start.iter().any(|t| t.starts_with("From ") && t.ends_with("older steps let go, over 50 MB")), "{start:?}");
     rig.look_at("start", row(&rig, HistoryRow::Start).expand(4.0));
 }
+
+#[test]
+fn clearing_the_history_empties_the_window_and_what_is_kept_with_the_project() {
+    let mut rig = panned("history-clear");
+    rig.app.write();
+    let file = rig.app.store().unwrap().dir().join(".moody").join("history");
+    assert!(file.exists());
+    rig.app.run_menu("project.clear_history");
+    rig.frame(vec![], NONE);
+    assert!(!file.exists());
+    assert_eq!((rig.app.session().history_len(), pan(&rig)), ((0, 0), 0.4));
+    let start = rig.texts_in(row(&rig, HistoryRow::Start));
+    assert!(start.iter().any(|t| t.starts_with("Cleared ")), "{start:?}");
+    rig.key(Key::Z, CMD);
+    assert_eq!(pan(&rig), 0.4, "there is nothing left to take back");
+    rig.look_at("cleared", rig.app.history_layout().unwrap().zone);
+}
