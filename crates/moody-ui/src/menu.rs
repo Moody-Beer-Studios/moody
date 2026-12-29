@@ -131,7 +131,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "project.reveal_templates",
                 "‹",
             ],
-            &["project.save", "project.save_as", "project.save_version", "project.open_copy"],
+            &["project.save", "project.save_as", "project.save_version", crate::sharing::OPEN, "project.open_copy"],
             &["project.import"],
             &[
                 "render.panel",

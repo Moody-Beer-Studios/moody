@@ -395,3 +395,22 @@ fn adding_a_plugin_is_one_undo_step_and_unknown_ones_are_refused() {
         .concat()
     );
 }
+
+#[test]
+fn what_someone_else_needs_is_each_plugin_once_with_its_version_and_its_tracks() {
+    let mut s = Studio::new();
+    let (one, two) = (s.track(s.dc, |p| p.name = "One".into()), s.track(s.dc, |p| p.name = "Two".into()));
+    s.add(one, CLAP);
+    s.add(two, CLAP);
+    s.add(two, VST3);
+    let slot = FxSlot::new(FxKind::plugin(PluginFormat::Clap, "com.nowhere.verb", "Nowhere Verb"));
+    let mut props = s.session.project().track(one).unwrap().props.clone();
+    props.fx.push(slot);
+    props.fx.push(FxSlot::new(FxKind::builtin("utility")));
+    s.session.edit("Add", |t| t.apply(Op::SetTrack { id: one, props })).unwrap();
+    let needed = s.plugins.needed(s.session.project());
+    let on: Vec<Vec<&str>> = needed.iter().map(|n| n.on.iter().map(String::as_str).collect()).collect();
+    assert_eq!(on, [vec!["One", "Two"], vec!["One"], vec!["Two"]], "{needed:?}");
+    assert!(needed[0].version.ends_with("· CLAP") && needed[2].version.ends_with("· VST3"), "{needed:?}");
+    assert_eq!((needed[1].name.as_str(), needed[1].version.as_str()), ("Nowhere Verb", "CLAP"), "not here: no version");
+}

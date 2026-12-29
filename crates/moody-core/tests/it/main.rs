@@ -40,6 +40,7 @@ mod ripple;
 mod scenarios;
 mod seams;
 mod sections;
+mod share;
 mod store;
 mod takes;
 mod templates;

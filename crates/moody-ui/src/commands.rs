@@ -406,6 +406,7 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: SAVE_AS_PARAMS,
         listed: true,
     },
+    command(crate::sharing::OPEN, "Prepare for sharing…", "send, bandmate, zip, archive, collaborate, pack, export project"),
     command("project.save_version", "Save a new version", "increment, version, numbered copy, save as next, backup, v2"),
     Command {
         id: "project.import",

@@ -804,6 +804,9 @@ a collect.
 - **A start without a project** (`start_with` in *Files*): `idea` (the default, P1), `last`
   (the project opened last, else a new idea) or `recent` (a new idea, with the recent
   projects over it in the palette; Escape keeps the idea).
+- *Prepare for sharing…* (`project.share`, #416): one `.zip` with a copy of the song and every
+  file it plays, checked by opening it without the originals; the project itself is only
+  read. The window says what is missing and which plug-ins the other needs.
 
 ## 8. Editing
 

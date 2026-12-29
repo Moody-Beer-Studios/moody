@@ -71,7 +71,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Render, click and Media files](details/panels.md) | `#panels` | Built, the files fx play from too | 24, 111, this PR |  |
 | [Render: dry stems, normalize, the file you made](details/renders.md) | `#renders` | Built: speed, stem fx, normalize, waveforms that draw in as the progress, clips, the speed readout | 229, 230, this PR | Nothing; not tried on a Mac yet. |
 | [Render says what is missing](details/rendermissing.md) | `#rendermissing` | Built | 438, this PR | |
-| [Prepare for sharing](details/sharing.md) | `#sharing` | Decided |  | Everything (issues #416, #417). |
+| [Prepare for sharing](details/sharing.md) | `#sharing` | Built: the copy, its check and the window | this PR | The printed audio (issue #417). |
 | [Undo history](details/history.md) | `#history` | Built | 99, 101, 110, 112 | The window's foot shows the size in memory, not on disk.<br>Lines taken back alone are not kept after reopening.<br>Tried with Helix Native: does it drop out while loading a state? |
 | [Versions of the project](details/versions.md) | `#versions` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
 | [Every pointer gesture, by place](details/interactions.md) | `#interactions` | Built |  |  |

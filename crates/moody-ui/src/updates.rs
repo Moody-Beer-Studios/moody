@@ -538,6 +538,7 @@ impl App {
         self.settings_window = None;
         self.about = None;
         self.feedback = None;
+        self.sharing = None;
         self.update.card = false;
         self.update.news = Some(News { sections, ahead, scroll: 0.0, page: 0.0, layout: NewsLayout::default() });
     }

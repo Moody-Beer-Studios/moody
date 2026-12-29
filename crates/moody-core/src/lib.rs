@@ -39,6 +39,7 @@ pub mod retakes;
 mod reverse;
 mod ripple;
 mod session;
+pub mod share;
 mod silence;
 mod states;
 mod store;
@@ -50,6 +51,7 @@ pub mod transients;
 pub mod versions;
 mod visibility;
 pub mod warp;
+pub mod zip;
 
 pub use actions::{ActionDef, Context, Run, retime};
 pub use args::{Args, Kind, Lit, Param};

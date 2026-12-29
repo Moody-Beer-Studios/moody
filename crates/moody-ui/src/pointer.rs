@@ -30,6 +30,7 @@ pub(crate) enum Part {
     Settings,
     About,
     Feedback,
+    Sharing,
     Menu,
     /// The menu of a track's inputs. It is drawn and pressed in the timeline, so it lies
     /// over every part but that.
@@ -354,6 +355,7 @@ impl App {
             (Part::Settings, self.settings_window.is_some()),
             (Part::About, self.about.is_some()),
             (Part::Feedback, self.feedback.is_some()),
+            (Part::Sharing, self.sharing.is_some()),
             (Part::Menu, self.context.is_some()),
             (Part::InputMenu, self.input_menu.is_some() && part != Part::Timeline),
         ];
