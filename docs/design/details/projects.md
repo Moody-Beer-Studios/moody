@@ -1,7 +1,7 @@
 # Several songs open
 
 Builder details for the design page's `#projects` (a window per song, items copied between them, one window with the sound; issue
-#432). Proposed 2026-12-29. The core has the copying and who has the sound; the windows wait for the decision. Mock part
+#432). Decided as drawn and built 2026-12-29. Mock part
 `window-layout/mock/61-projects.js`, demos `projects`, `projpaste`, `projplay`, `projrec` and `projopen`.
 
 ## How it works
@@ -18,8 +18,9 @@ Builder details for the design page's `#projects` (a window per song, items copi
   - Places are in beats after the first item as well as in seconds. What is musical starts on its beat, one with an absolute
     timebase after its seconds; notes keep all their beats, their fades going with the length; a recording keeps its speed.
   - The first track copied goes to the highest selected track, the next to those shown below it. Tracks between that held nothing
-    copied leave no gap. A folder, a click's track and a frozen one are passed over; where there are too few, and with none
-    selected, a new track has the name of the one it came from.
+    copied leave no gap. A folder, a click's track and a frozen one are passed over; where there are too few, a new
+    track has the name of the one it came from. With none selected they go to the tracks they came from, or in another song to
+    new ones.
   - A take that does not play goes to a lane free under what does; what comes to lie over something lands as a move does.
   - Click regions are not copied. A linked copy and a part that follows a track come across as what they hold now.
 - **The recordings**: `moody_core::bring` puts a file in `audio/` as a hard link, or a copy on another disk; *Import tracks…* uses it
@@ -32,19 +33,26 @@ Builder details for the design page's `#projects` (a window per song, items copi
   - `join` fails on the page on the web, which has one window.
 - **`settings.json`** (`moody-ui/src/machine.rs`): a Moody writes only what it changed over what is there, so that two keep each
   other's recent songs, devices and measurements.
-- Tests: `moody-core/tests/it/clip.rs`, `sound.rs` (one with a second process that is killed in a take), `machine.rs`'s own.
+- **The window** (`moody-ui/src/songs.rs`, state `Songs`): the folder is `windows/` beside `settings.json`, with `sound.json` (who has
+  the sound, which windows are open with which folders, who is asked to the front), a file per window and `clipboard.json`.
+  - *New window*, `window.new`: `Options::new_window`, which `moody/src/main.rs` gives: this binary again, on a Mac with `open -n` so
+    that it has a place in the Dock; `--new-window` starts with a new idea whatever the settings start with. It opens `GRAB_H` lower
+    and to the right for every window there is (`windowplace.rs`).
+  - A song that is open is gone to by `open_project`, `window.new` and a start with its path (that start then closes again). The other
+    window asks the system for the front; on a Mac this one hands it over (`moody_plugins::hand_front_to`).
+  - `tick_songs`, once a frame, looks at the folder every 0.2 s and as soon as another window wrote there: a thread watches while others
+    are open, as a window behind ticks once a second. `sound_for` is asked before playing, recording, a pad's recording and the
+    measurement; its `then` runs once the other has let go. An idle window that does not answer within 1 s loses the sound.
+  - `Engine::give_up` closes the output, the input, the microphone and the MIDI ports, `take_up` has them back.
+  - ⌘C and ⌘V stay `range.copy` and `range.paste` in the keymap; `copies_items` makes them `item.copy` and `item.paste` where there is no
+    range, or where items were copied last. Copied time stays in its song and takes the file away. The file goes when Moody starts alone.
+  - The chip is `BarLayout::sound`, right of the centre so that the transport stays where it is; its text gives way with the
+    arrangement's. The status line says *in another window* where the output's name is.
+- **Moody itself**: windows open together write one log (`moody-log`, `begin`); an update goes in once the last window has closed.
+- Tests: `moody-core/tests/it/clip.rs`, `sound.rs` (one with a second process that is killed in a take), `machine.rs`'s own,
+  `moody-ui/tests/it/window/songs.rs` (two rigs that share a folder).
 
-## To build
+## Not tried
 
-- *New window* (⇧⌘N) and ⌘Enter in *Open recent*: start Moody again with the song. On macOS a second process of the app has an icon
-  of its own; try whether ⌘` can go between them.
-- Coming to the front: the window that has the song's lock is told through its door (`window.json`).
-- ⌘C with no time range and ⌘V: `ItemClip`, the project's folder made first where a recording comes (`ensure_store`), the audio and
-  the waveforms loaded as after an import. ⌘C with a range or notes takes the file away, as one clipboard holds one thing. Notes of
-  the Editor need a line in the file as well.
-- The sound: ask on focus, on play and on record; look at `asked` a few times a second while another window is open; close the device
-  and the MIDI ports, then `let_go`. The chip in the window bar while another song plays or records, and a click on it.
-- An update waits until the last window has closed.
-- The rig should assert: a copy in one rig pastes in another; ⌘C with a range copies time as before; with the sound elsewhere, Play
-  asks and Record in a take is refused with the song's name; the chip is there and goes.
-- By hand: two windows on a Mac with a real interface, the sound going across while you switch.
+- Two windows on a Mac and on Windows with a real interface, the sound going across while you switch.
+- On Wayland an app may not bring its own window to the front: the system marks it instead. ⌘` stays within one song's windows.

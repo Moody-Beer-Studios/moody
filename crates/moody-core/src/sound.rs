@@ -7,6 +7,8 @@
 //! asked for it, and is locked while it is read and changed. Each window also holds a lock on a
 //! file of its own as long as it lives, which the system lets go of when it crashes: so one
 //! that is gone is known at once, without asking after process numbers, which are used again.
+//! It also says which song each window has, so that one that is open is gone to rather than
+//! opened twice.
 
 use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -51,12 +53,43 @@ pub enum Answer {
     No(Holder),
 }
 
+/// Another window that is open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Other {
+    pub id: String,
+    pub song: String,
+    /// The song's folder, once it has one.
+    pub folder: Option<PathBuf>,
+}
+
+impl Other {
+    /// The number of its process.
+    pub fn process(&self) -> Option<u32> {
+        self.id.split('-').next()?.parse().ok()
+    }
+}
+
+/// How things stand, as one look at the folder tells it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    /// This window has the sound.
+    pub has: bool,
+    /// Another has it.
+    pub elsewhere: Option<Holder>,
+    /// The song that waits for the sound this window has.
+    pub asked: Option<String>,
+    pub others: Vec<Other>,
+    /// Another asked this window to come to the front. Said once.
+    pub front: bool,
+}
+
 /// This window's part in it. Dropping it lets go of the sound.
 #[derive(Debug)]
 pub struct Window {
     dir: PathBuf,
     id: String,
     song: String,
+    folder: Option<PathBuf>,
     /// Locked as long as the window lives.
     _alive: File,
 }
@@ -67,27 +100,43 @@ struct Who {
     song: String,
 }
 
+/// A window that is open.
+#[derive(Clone, Debug, PartialEq)]
+struct Open {
+    who: Who,
+    folder: Option<String>,
+    /// It is asked to come to the front.
+    front: bool,
+}
+
 /// What `sound.json` says. One that cannot be read says nobody has it.
 #[derive(Debug, Default, PartialEq)]
 struct State {
     has: Option<Who>,
     doing: Doing,
     asked: Option<Who>,
+    windows: Vec<Open>,
 }
 
 impl State {
     fn parse(text: &str) -> State {
         let v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
-        let who = |key: &str| {
-            let text = |of: &str| Some(v.get(key)?.get(of)?.as_str()?.to_string());
+        let named = |v: &Value| {
+            let text = |of: &str| Some(v.get(of)?.as_str()?.to_string());
             Some(Who { id: text("window")?, song: text("song")? })
         };
+        let who = |key: &str| named(v.get(key)?);
+        let open = |v: &Value| {
+            let folder = v.get("folder").and_then(Value::as_str).map(str::to_string);
+            Some(Open { who: named(v)?, folder, front: v.get("front").and_then(Value::as_bool).unwrap_or(false) })
+        };
+        let windows = v.get("windows").and_then(Value::as_array).into_iter().flatten().filter_map(open).collect();
         let doing = match v.get("doing").and_then(Value::as_str) {
             Some("playing") => Doing::Playing,
             Some("recording") => Doing::Recording,
             _ => Doing::Idle,
         };
-        State { has: who("has"), doing, asked: who("asked") }
+        State { has: who("has"), doing, asked: who("asked"), windows }
     }
 
     fn text(&self) -> String {
@@ -97,7 +146,9 @@ impl State {
             Doing::Playing => "playing",
             Doing::Recording => "recording",
         };
-        json!({ "has": who(&self.has), "doing": doing, "asked": who(&self.asked) }).to_string()
+        let open = |w: &Open| json!({ "window": w.who.id, "song": w.who.song, "folder": w.folder, "front": w.front });
+        let windows: Vec<Value> = self.windows.iter().map(open).collect();
+        json!({ "has": who(&self.has), "doing": doing, "asked": who(&self.asked), "windows": windows }).to_string()
     }
 
     fn holder(&self) -> Option<Holder> {
@@ -105,7 +156,7 @@ impl State {
     }
 
     fn gives_to(&mut self, who: Option<Who>) {
-        *self = State { has: who, ..State::default() };
+        (self.has, self.doing, self.asked) = (who, Doing::Idle, None);
     }
 }
 
@@ -119,7 +170,9 @@ impl Window {
         let id = format!("{}-{since}-{}", moody_model::system::process_id(), WINDOWS.fetch_add(1, Relaxed));
         let alive = File::create(alive_file(dir, &id))?;
         alive.lock()?;
-        Ok(Window { dir: dir.to_path_buf(), id, song: song.to_string(), _alive: alive })
+        let window = Window { dir: dir.to_path_buf(), id, song: song.to_string(), folder: None, _alive: alive };
+        window.change(|_| ())?;
+        Ok(window)
     }
 
     /// Asks for the sound.
@@ -158,6 +211,45 @@ impl Window {
         self.change(|state| self.is(&state.has) && state.asked.is_some())
     }
 
+    /// Everything a window looks at a few times a second.
+    pub fn look(&self) -> io::Result<Look> {
+        self.change(|state| {
+            let has = self.is(&state.has);
+            let front = state.windows.iter_mut().find(|w| w.who.id == self.id).is_some_and(|w| std::mem::take(&mut w.front));
+            let others = state.windows.iter().filter(|w| w.who.id != self.id);
+            let other =
+                |w: &Open| Other { id: w.who.id.clone(), song: w.who.song.clone(), folder: w.folder.as_ref().map(PathBuf::from) };
+            Look {
+                has,
+                elsewhere: state.holder().filter(|_| !has),
+                asked: state.asked.as_ref().filter(|_| has).map(|w| w.song.clone()),
+                others: others.map(other).collect(),
+                front,
+            }
+        })
+    }
+
+    /// Asks the window `id` to come to the front.
+    pub fn bring(&self, id: &str) -> io::Result<()> {
+        self.change(|state| state.windows.iter_mut().filter(|w| w.who.id == id).for_each(|w| w.front = true))
+    }
+
+    /// Takes the sound that was asked for from a window that does nothing with it and does not
+    /// answer: one held up by the system. That one finds out at its next look.
+    pub fn take(&self) -> io::Result<bool> {
+        self.change(|state| {
+            if self.is(&state.asked) && state.doing == Doing::Idle {
+                state.gives_to(Some(self.who()));
+            }
+            self.is(&state.has)
+        })
+    }
+
+    /// The window that has the sound, to go to.
+    pub fn holder(&self) -> io::Result<Option<String>> {
+        self.change(|state| state.has.as_ref().filter(|w| w.id != self.id).map(|w| w.id.clone()))
+    }
+
     /// Says what this window does with the sound, before it does it. False when it may not
     /// begin: it does not have the sound, or another waits for it, which is then let through
     /// rather than caught in a take it asked before.
@@ -184,14 +276,21 @@ impl Window {
         })
     }
 
-    /// The song in this window has another name now, or is another song.
-    pub fn renamed(&mut self, song: &str) -> io::Result<()> {
-        self.song = song.to_string();
+    /// The song in this window has another name or place now, or is another song.
+    pub fn renamed(&mut self, song: &str, folder: Option<&Path>) -> io::Result<()> {
+        (self.song, self.folder) = (song.to_string(), folder.map(Path::to_path_buf));
         self.change(|state| {
             for who in [&mut state.has, &mut state.asked].into_iter().flatten().filter(|w| w.id == self.id) {
                 who.song = self.song.clone();
             }
+            for open in state.windows.iter_mut().filter(|w| w.who.id == self.id) {
+                *open = Open { front: open.front, ..self.open() };
+            }
         })
+    }
+
+    fn open(&self) -> Open {
+        Open { who: self.who(), folder: self.folder.as_ref().map(|f| f.to_string_lossy().into_owned()), front: false }
     }
 
     fn who(&self) -> Who {
@@ -214,6 +313,11 @@ impl Window {
             text.clear();
         }
         let mut state = State::parse(&text);
+        state.windows.retain(|w| self.lives(&w.who));
+        // New here, or the file was lost.
+        if !state.windows.iter().any(|w| w.who.id == self.id) {
+            state.windows.push(self.open());
+        }
         state.asked = state.asked.take().filter(|w| self.lives(w));
         if state.has.as_ref().is_some_and(|w| !self.lives(w)) {
             let next = state.asked.take();
@@ -250,6 +354,7 @@ impl Window {
 impl Drop for Window {
     fn drop(&mut self) {
         let _ = self.let_go();
+        let _ = self.change(|state| state.windows.retain(|w| w.who.id != self.id));
         let _ = fs::remove_file(alive_file(&self.dir, &self.id));
     }
 }

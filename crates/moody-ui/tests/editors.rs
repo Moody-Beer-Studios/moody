@@ -96,6 +96,8 @@ mod mac {
             keymap_path: home.join("keymap.toml"),
             plugin_dirs: vec![home.join("CLAP")],
             finder: false,
+            new_window: None,
+            start_empty: false,
             title_bar: false,
             assistant: None,
             reports: None,

@@ -162,6 +162,8 @@ extern "C" fn page_open(width: f32, height: f32, scale: f32) {
         simulated: Some(Drive::Page),
         plugin_dirs: Vec::new(),
         finder: false,
+        new_window: None,
+        start_empty: false,
         // No crash report leaves a page, and a page is always the newest version.
         reports: None,
         updates: None,

@@ -10,6 +10,9 @@
 //! message, what a plug-in prints and what the plug-in helpers print (they inherit it) land
 //! there too. Run from a terminal, stderr stays the terminal and each line goes to both.
 //!
+//! With several windows open, each a Moody of its own, the first starts the file and the others
+//! write into it too: a file is only put aside when no Moody writes it.
+//!
 //! Never log on the audio thread: a line allocates and takes a lock.
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
@@ -25,6 +28,9 @@ pub const KEPT: usize = 5;
 
 /// The file this run writes, once `start` has opened it.
 static FILE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Held while this run writes the file (`begin`).
+static OPEN: OnceLock<File> = OnceLock::new();
 
 /// Where the logs are kept: where each system keeps an app's logs.
 pub fn default_dir() -> PathBuf {
@@ -56,11 +62,10 @@ fn open(dir: &Path, app: &str, lead: bool) -> io::Result<PathBuf> {
         return Err(io::Error::other("the log has started already"));
     }
     fs::create_dir_all(dir)?;
-    rotate(dir);
     let path = dir.join(NAME);
+    let _ = OPEN.set(begin(dir)?);
     // Appended to, as the helpers write into it at the same time (they inherit it as stderr).
-    File::create(&path)?;
-    let mut file = OpenOptions::new().append(true).open(&path)?;
+    let mut file = OpenOptions::new().create(true).append(true).open(&path)?;
     writeln!(file, "{app} · {} · started {}", system(), stamp(SystemTime::now(), true))?;
     let terminal = io::stderr().is_terminal();
     if lead && !terminal {
@@ -104,6 +109,20 @@ fn plist_value<'a>(plist: &'a str, key: &str) -> Option<&'a str> {
     let start = after.find("<string>")? + "<string>".len();
     let end = after[start..].find("</string>")?;
     Some(after[start..start + end].trim())
+}
+
+/// Begins a new file in `dir`, unless another Moody writes the one there. What it returns says,
+/// for as long as it is kept, that this one writes it too.
+fn begin(dir: &Path) -> io::Result<File> {
+    // A file beside it: Windows lets nobody read or write one that is locked.
+    let open = OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("open.lock"))?;
+    if open.try_lock().is_ok() {
+        rotate(dir);
+        File::create(dir.join(NAME))?;
+        open.unlock()?;
+    }
+    open.lock_shared()?;
+    Ok(open)
 }
 
 /// `moody.log` becomes `moody.1.log`, that one `moody.2.log`, and the oldest goes.
@@ -210,6 +229,22 @@ mod tests {
     fn a_line_names_its_level_and_where_it_came_from_without_the_prefix() {
         let line = line(UNIX_EPOCH + Duration::from_secs(61), Level::Warn, "moody_plugins::remote", "gone");
         assert_eq!(line, "00:01:01.000 warning plugins::remote: gone\n");
+    }
+
+    #[test]
+    fn a_second_window_writes_into_the_first_ones_file_and_the_next_run_begins_a_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = begin(dir.path()).unwrap();
+        fs::write(dir.path().join(NAME), "first").unwrap();
+        let second = begin(dir.path()).unwrap();
+        drop(first);
+        let third = begin(dir.path()).unwrap();
+        assert_eq!(fs::read_to_string(dir.path().join(NAME)).unwrap(), "first");
+        assert!(!dir.path().join("moody.1.log").exists());
+        drop((second, third));
+        let _next = begin(dir.path()).unwrap();
+        assert_eq!(fs::read_to_string(dir.path().join(NAME)).unwrap(), "");
+        assert_eq!(fs::read_to_string(dir.path().join("moody.1.log")).unwrap(), "first");
     }
 
     #[test]

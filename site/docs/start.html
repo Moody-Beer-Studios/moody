@@ -62,6 +62,7 @@
 <p>A project is a folder: the song's document, its recordings in <code>audio/</code>, and Moody's own state in <code>.moody/</code>. Moody never writes files next to audio you brought in from elsewhere.</p>
 <ul>
 <li><kbd>⌘N</kbd> starts a new idea, <kbd>⌘O</kbd> opens a project, <kbd>⇧⌘O</kbd> lists the recent ones.</li>
+<li><kbd>⇧⌘N</kbd> opens a second window, with a new idea in it: see <a href="#windows">Several songs open</a>.</li>
 <li><kbd>⌘S</kbd> on an idea asks where to keep it and moves the whole folder there. After that, Moody saves as you go.</li>
 <li><kbd>⌥⌘S</kbd> saves the project as the next numbered copy beside it, and carries on in the copy; the one before stays as it was. From a terminal, <code>moody compare "Song" "Song 2"</code> says what changed between two of them: a longer chorus, another take, a tempo, a fader moved by 2 dB.</li>
 <li>Drop audio or MIDI files on the window, or use File › Import…, to bring them in.</li>
@@ -69,6 +70,14 @@
 </ul>
 <p>What Moody does at a start without a project is a setting (Settings › Files): a new idea (the default), the project you had open last, the recent projects, or a template.</p>
 
+<h2 id="windows">Several songs open</h2>
+<p>Keep the song you work on open, and look through another one beside it. File › New window (<kbd>⇧⌘N</kbd>) gives a new idea in a window of its own. In the recent projects (<kbd>⇧⌘O</kbd>), <kbd>Enter</kbd> opens a song in this window and <kbd>⌘Enter</kbd> in a new one. A song that is open already comes to the front instead.</p>
+<p>Each window has its own undo, its own selection and its own save. On a Mac each has its own icon in the Dock too, and <kbd>⌘Tab</kbd> goes from one to the other.</p>
+<ul>
+<li><b>Copying a part.</b> Select items, press <kbd>⌘C</kbd>, go to the other song, select the track you want them on, move the playhead and press <kbd>⌘V</kbd>. Their recordings are copied into that song, so it still plays when you move or delete the first one. The track's effects stay behind. Notes you copy in the Editor can be pasted in the other song's Editor the same way.</li>
+<li><b>One song sounds at a time.</b> The window you go to gets the sound: playing, recording, the inputs and your MIDI controllers. If the other song is still playing it keeps them, so you can look around while you listen. The top bar then says which song is playing, and a click on that goes there. Press play and the other song stops.</li>
+<li><b>During a take</b> nothing takes the sound away. The other window says which song is recording, and you stop it there first.</li>
+</ul>
 <h2>The files a song uses</h2>
 <p><em>File › Media files</em> lists every file the song plays: recordings, and what its effects and instruments play from, such as amp captures, impulse responses and drum samples. <em>Collect into project</em> copies what lies elsewhere into the project's folder, so you can move the folder or back it up. It leaves your originals alone. Plug-ins and their own files are not copied.</p>
 <p>A file that is gone is listed as offline. <em>Find missing files</em> looks near the project, and <em>Relink…</em> in a folder you choose.</p>

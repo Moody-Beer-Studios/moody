@@ -590,18 +590,21 @@ fn give_back_keys(mtm: MainThreadMarker, had_keys: bool) {
 /// In a helper that is the active app: makes Moody, the process that started it, the active
 /// one.
 fn hand_to_moody(mtm: MainThreadMarker) {
-    let app = NSApplication::sharedApplication(mtm);
     // SAFETY: getppid has no preconditions.
-    let moody = unsafe { libc::getppid() };
+    hand_to(mtm, unsafe { libc::getppid() });
+}
+
+/// Makes the app of process `pid` the active one in place of this one.
+pub(crate) fn hand_to(mtm: MainThreadMarker, pid: libc::pid_t) {
     // SAFETY: a class method that takes a process id and gives the app of it, or nil.
-    let moody: Option<Retained<NSRunningApplication>> =
-        unsafe { msg_send![objc2::class!(NSRunningApplication), runningApplicationWithProcessIdentifier: moody] };
-    let Some(moody) = moody else { return };
-    app.yieldActivationToApplication(&moody);
+    let other: Option<Retained<NSRunningApplication>> =
+        unsafe { msg_send![objc2::class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid] };
+    let Some(other) = other else { return };
+    NSApplication::sharedApplication(mtm).yieldActivationToApplication(&other);
     // SAFETY: an app to activate as if this one asked, and no options (0): this is the active
     // app, so the system lets it.
     let _: bool =
-        unsafe { msg_send![&*moody, activateFromApplication: &*NSRunningApplication::currentApplication(), options: 0usize] };
+        unsafe { msg_send![&*other, activateFromApplication: &*NSRunningApplication::currentApplication(), options: 0usize] };
 }
 
 pub(crate) struct EditorWindow {

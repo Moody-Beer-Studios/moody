@@ -25,6 +25,7 @@ pub(crate) const SIGNATURE: Place = Place(Zone::TopBar, "Signature");
 pub(crate) const SIGNATURE_FIELD: Place = Place(Zone::TopBar, "Signature being typed");
 pub(crate) const CLICK: Place = Place(Zone::TopBar, "Click button");
 pub(crate) const ARRANGEMENT: Place = Place(Zone::TopBar, "Arrangement's chip");
+pub(crate) const SOUND: Place = Place(Zone::TopBar, "The song that plays or records in another window");
 pub(crate) const SNAP: Place = Place(Zone::TopBar, "Snap and its grid");
 pub(crate) const PALETTE_BUTTON: Place = Place(Zone::TopBar, "Palette button");
 pub(crate) const COMMENTS_BUTTON_TOP: Place = Place(Zone::TopBar, "Comments button");
@@ -251,6 +252,7 @@ const ACTED: &[Place] = &[
     SIGNATURE,
     CLICK,
     ARRANGEMENT,
+    SOUND,
     SNAP,
     PALETTE_BUTTON,
     COMMENTS_BUTTON_TOP,
@@ -363,6 +365,7 @@ const LEFT_ONLY: &[Place] = &[
     POSITION_FIELD,
     SIGNATURE_FIELD,
     ARRANGEMENT,
+    SOUND,
     SNAP,
     PALETTE_BUTTON,
     COMMENTS_BUTTON_TOP,
@@ -506,12 +509,14 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[CLICK], Right, Keys::ANY, "Opens the click's menu: Edit the click per bar."),
     on(&[ARRANGEMENT], Click, Keys::ANY, "Shows the Arrangement panel in the lower zone, or hides it, as ⌘4 does. On the press.")
         .when("Drawn while an arrangement is chosen: its name, and while it plays which of its entries; lit while it is what plays"),
+    on(&[SOUND], Click, Keys::ANY, "Goes to the window of the song that has the sound. On the press.")
+        .when("Drawn while a song in another window plays or records"),
     on(&[SNAP], Click, Keys::ANY, "Turns snap on or off, as N does. On the press. While it is off, ⌘ held in a drag snaps, to the grid and to whatever snap catches; while it is on, ⌘ suspends it.")
         .when("Lit while on, with the grid it snaps to, which follows the zoom; kept as the setting snap, the same in every project"),
     on(&[PALETTE_BUTTON], Click, Keys::ANY, "Opens the palette, as ⌘K does. On the press."),
     on(&[COMMENTS_BUTTON_TOP], Click, Keys::ANY, "Shows or hides every pin of a comment and the Comments lane, as Pins in the Comments window does; the conversation open closes. It does not open the list: ⌘5 does. On the press.")
         .when("Lit while they are shown; a red dot while somebody else wrote in an open one since it was last open, shown or not"),
-    on(&[SECTION_BUTTON, STOP, PLAY, RECORD, VOICE, LOOP, PRE_ROLL, CLICK, ARRANGEMENT, SNAP, COMMENTS_BUTTON_TOP, PALETTE_BUTTON], Hover, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
+    on(&[SECTION_BUTTON, STOP, PLAY, RECORD, VOICE, LOOP, PRE_ROLL, CLICK, ARRANGEMENT, SOUND, SNAP, COMMENTS_BUTTON_TOP, PALETTE_BUTTON], Hover, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
     on(&[POSITION, TEMPO, SIGNATURE], Hover, Keys::ANY, "The value lights; after a rest a tooltip says what a press does.").cursor("PointingHand on the tempo"),
     nothing(&[BAR_REST], Click, Keys::ANY, "the room between the groups takes no press"),
     // The status line.

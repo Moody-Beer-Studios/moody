@@ -46,10 +46,10 @@ fn dragging_the_top_edge_of_the_mixer_resizes_it_and_the_project_remembers_it() 
     assert!((rig.mixer().zone.height() - taller.height()).abs() < 1.0);
     rig.wait(1.5);
 
-    let reopened = Rig::open("mixer-height", vec![store.dir().to_path_buf()]);
-    assert!(reopened.app.mixer_shown());
-    assert!((reopened.mixer().zone.height() - taller.height()).abs() < 1.0);
-    drop(reopened);
+    drop(rig);
+    let mut rig = Rig::open("mixer-height", vec![store.dir().to_path_buf()]);
+    assert!(rig.app.mixer_shown());
+    assert!((rig.mixer().zone.height() - taller.height()).abs() < 1.0);
 
     // A double click on the edge puts the default height back.
     let top = pos2(grip.x, rig.mixer().zone.top() + 2.0);

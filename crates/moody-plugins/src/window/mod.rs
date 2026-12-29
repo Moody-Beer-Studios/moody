@@ -18,6 +18,17 @@ pub fn app_is_active() -> Option<bool> {
     app_active()
 }
 
+/// Makes the app of process `pid` the active one, which on macOS only the active app can. Does
+/// nothing elsewhere, where a window comes to the front by asking.
+pub fn hand_front_to(pid: u32) {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        hand_to(mtm, pid as libc::pid_t);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = pid;
+}
+
 /// ⌘` and ⇧⌘` as a helper hands them to Moody (as the keymap writes them): on to the next
 /// of Moody's windows and editors, or back to the one before.
 pub(crate) const CYCLE: &str = "cmd+`";

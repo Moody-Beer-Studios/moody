@@ -24,7 +24,9 @@ mod mcp;
 mod reaper;
 mod render;
 
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::Instant;
 
 const USAGE: &str = "\
@@ -66,6 +68,9 @@ enum Asked {
     Unknown(String),
 }
 
+/// Starts with a new idea, whatever the settings start with.
+const NEW_WINDOW: &str = "--new-window";
+
 const COMMANDS: [(&str, Run); 5] = [
     ("render", render::main),
     ("mcp", mcp::main),
@@ -94,6 +99,8 @@ fn asked(args: &[String]) -> Asked {
                 None => Asked::Unknown(name.clone()),
             },
         },
+        // From another window (`moody_ui::NewWindow`).
+        NEW_WINDOW => Asked::Window,
         // Single-dash flags are left alone: macOS may hand an app some of its own (`-psn_…`).
         a if a.starts_with("--") => Asked::Unknown(a.to_owned()),
         _ => Asked::Window,
@@ -154,14 +161,44 @@ fn main() {
         }
         moody_update::Start::Plain => None,
     };
-    let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    let options =
-        moody_ui::Options { updates: Some(moody_ui::Updates::standard(had)), ..moody_ui::Options::standard(paths, started) };
+    let paths: Vec<PathBuf> = std::env::args_os().skip(1).filter(|a| a != NEW_WINDOW).map(PathBuf::from).collect();
+    let options = moody_ui::Options {
+        updates: Some(moody_ui::Updates::standard(had)),
+        new_window: Some(Box::new(new_window)),
+        start_empty: args.iter().any(|a| a == NEW_WINDOW),
+        ..moody_ui::Options::standard(paths, started)
+    };
     if let Err(e) = moody_ui::run(options) {
         log::error!("the window could not run: {e}");
         eprintln!("moody: {e}");
         std::process::exit(1);
     }
+}
+
+/// Another window, with the song at `path` or a new idea: another Moody, so that each song has
+/// its own undo, its own save and its own crash.
+fn new_window(path: Option<&Path>) -> Result<(), String> {
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let song = path.map_or(OsStr::new(NEW_WINDOW), Path::as_os_str);
+    let app = me.ancestors().find(|p| p.extension().is_some_and(|x| x == "app")).filter(|_| cfg!(target_os = "macos"));
+    let mut command = match app {
+        // As the Finder starts it: a process started by hand has no place in the Dock.
+        Some(app) => {
+            let mut open = Command::new("open");
+            open.arg("-n").arg(app).arg("--args").arg(song);
+            open
+        }
+        None => {
+            let mut moody = Command::new(me);
+            moody.arg(song);
+            moody
+        }
+    };
+    let quiet = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = quiet.spawn().map_err(|e| e.to_string())?;
+    // Waited for, or it stays in the system's list once it has quit.
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// Starts the log of this run (`moody_log`): the window's runs only, as a command prints what

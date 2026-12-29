@@ -1558,10 +1558,9 @@ mode built on arrangements, several projects open at once.
   would be the next shifter behind `Shifter`).
 
 - Several projects open at once (asked for 2026-11-20): a window per project, so that one
-  can be looked at, copied from or played beside another. Until then a window holds one
-  project and *New project*, *Open…* and *Open recent…* take its place (M6); with this,
-  the setting *A start without a project* can reopen all the projects of last time (S-10). Proposed on the design page (`#projects`,
-  2026-12-29); the core's part is built (`docs/design/details/projects.md`).
+  can be looked at, copied from or played beside another. Built
+  2026-12-29 (`docs/design/details/projects.md`). Still open: whether *A start without a project*
+  reopens all the projects of last time (S-10); until then only the last one.
 
 ### Plug-ins in helper processes
 

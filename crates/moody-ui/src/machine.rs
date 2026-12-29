@@ -205,6 +205,14 @@ impl Machine {
         self.recent.iter().filter(|dir| moody_core::Store::is_project(dir)).cloned().collect()
     }
 
+    /// Reads the recent projects again: another window may have opened or saved one.
+    pub fn refresh_recent(&mut self) {
+        let disk = self.on_disk();
+        if disk.get("recent_projects").is_some() {
+            self.recent = recent(&disk);
+        }
+    }
+
     /// The project folder opened last, whether or not it is still there.
     pub fn last_opened(&self) -> Option<&Path> {
         self.recent.first().map(PathBuf::as_path)
@@ -217,10 +225,7 @@ impl Machine {
 
     /// The project that was at `from` is at `to` now, and is the latest; writes the file.
     pub fn moved(&mut self, from: &Path, to: &Path) -> Result<(), String> {
-        let disk = self.on_disk();
-        if disk.get("recent_projects").is_some() {
-            self.recent = recent(&disk);
-        }
+        self.refresh_recent();
         self.recent.retain(|dir| dir != from && dir != to);
         self.recent.insert(0, to.to_path_buf());
         self.recent.truncate(RECENT);

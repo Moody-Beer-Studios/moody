@@ -426,6 +426,10 @@ impl App {
         if !self.audio {
             return self.message = "cannot record: audio is off".into();
         }
+        // Pressed again once the sound has come over.
+        if !self.sound_for(moody_core::sound::Wants::Record, None) {
+            return;
+        }
         let Some(store) = self.ensure_store() else { return };
         let pads = self.find_fx(fx).map(|(_, slot)| moody_core::drums::pads_of(&slot)).unwrap_or_default();
         let name = pads.get(pad).map_or_else(|| format!("Pad {}", pad + 1), |p| p.name.clone());

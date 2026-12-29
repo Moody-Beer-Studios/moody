@@ -52,7 +52,7 @@ fn nothing_takes_the_sound_from_a_take() {
     chorus.wants(Wants::Play).unwrap();
     assert!(verse.doing(Doing::Recording).unwrap());
     assert!(!verse.asked().unwrap());
-    verse.renamed("Verse, slower").unwrap();
+    verse.renamed("Verse, slower", None).unwrap();
     for why in [Wants::Front, Wants::Play, Wants::Record] {
         assert_eq!(chorus.wants(why).unwrap(), Answer::No(holder("Verse, slower", Doing::Recording)));
     }
@@ -118,4 +118,46 @@ fn the_sound_of_a_moody_that_crashed_is_free_at_once() {
     other.kill().unwrap();
     other.wait().unwrap();
     assert_eq!(chorus.wants(Wants::Play).unwrap(), Answer::Yes);
+}
+
+#[test]
+fn a_look_says_which_songs_are_open_and_one_is_asked_to_the_front_once() {
+    let dir = scratch("sound_look");
+    let (mut verse, chorus) = (Window::join(&dir, "").unwrap(), Window::join(&dir, "Chorus").unwrap());
+    let place = dir.join("Songs").join("Verse");
+    verse.renamed("Verse", Some(&place)).unwrap();
+    verse.wants(Wants::Play).unwrap();
+    verse.doing(Doing::Playing).unwrap();
+    let seen = chorus.look().unwrap();
+    assert_eq!(seen.elsewhere, Some(holder("Verse", Doing::Playing)));
+    let [other] = &seen.others[..] else { panic!("{seen:?}") };
+    assert_eq!((other.song.as_str(), other.folder.as_deref()), ("Verse", Some(place.as_path())));
+    assert_eq!(other.process(), Some(std::process::id()));
+    assert_eq!(chorus.holder().unwrap().as_ref(), Some(&other.id));
+    chorus.bring(&other.id).unwrap();
+    assert!(verse.look().unwrap().front);
+    let after = verse.look().unwrap();
+    assert!(!after.front && after.has && after.asked.is_none());
+    chorus.wants(Wants::Play).unwrap();
+    assert_eq!(verse.look().unwrap().asked.as_deref(), Some("Chorus"));
+    drop(verse);
+    assert!(chorus.look().unwrap().others.is_empty());
+    // The file is lost: the windows still there are in it again.
+    fs::remove_file(dir.join("sound.json")).unwrap();
+    let bridge = Window::join(&dir, "Bridge").unwrap();
+    chorus.look().unwrap();
+    assert_eq!(bridge.look().unwrap().others.len(), 1);
+}
+
+#[test]
+fn an_idle_window_that_does_not_answer_is_not_waited_for_but_one_that_plays_is() {
+    let dir = scratch("sound_held_up");
+    let (verse, chorus) = (Window::join(&dir, "Verse").unwrap(), Window::join(&dir, "Chorus").unwrap());
+    verse.wants(Wants::Play).unwrap();
+    assert!(!chorus.take().unwrap(), "it never asked");
+    verse.doing(Doing::Playing).unwrap();
+    chorus.wants(Wants::Play).unwrap();
+    assert!(!chorus.take().unwrap());
+    verse.doing(Doing::Idle).unwrap();
+    assert!(chorus.take().unwrap() && !verse.has().unwrap());
 }

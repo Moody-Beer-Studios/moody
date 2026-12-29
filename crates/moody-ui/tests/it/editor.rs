@@ -810,7 +810,7 @@ fn with_no_note_selected_the_editor_leaves_cut_copy_duplicate_s_g_and_m_to_the_t
     assert_eq!(rig.items(1).len(), 2, "⌘D duplicates the item");
     rig.key(Key::Z, CMD);
     rig.key(Key::C, CMD);
-    assert!(rig.app.message().contains("works on a time range"), "⌘C is Copy time: {}", rig.app.message());
+    assert!(rig.app.message().starts_with("Copied"), "⌘C copies the item: {}", rig.app.message());
     assert_eq!(rig.notes_of(id).len(), 12);
 }
 

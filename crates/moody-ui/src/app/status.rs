@@ -409,6 +409,15 @@ impl App {
             }),
             // Said in the message, where it cannot be missed.
             _ if self.output_missing() => {}
+            _ if self.sound_is_with().is_some() => {
+                let song = self.sound_is_with().unwrap_or_default();
+                pieces.push(Piece {
+                    id: "output",
+                    parts: vec![Bit::Icon(Icon::Speaker), Bit::words("in another window")],
+                    act: Act::Audio(0),
+                    tip: (format!("The sound is with {song}, until you play or record here"), None, ""),
+                })
+            }
             _ => pieces.push(Piece {
                 id: "output",
                 parts: vec![Bit::Icon(Icon::Speaker), Bit::words("no audio output")],

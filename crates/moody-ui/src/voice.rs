@@ -208,7 +208,13 @@ impl App {
 
     fn voice_wanted(&self) -> bool {
         let armed = || self.recording() || !self.armed().is_empty() || !self.armed_midi().is_empty();
-        self.voice.on && self.audio && (self.settings.text("voice_listen") == "always" || armed())
+        self.voice.on && self.has_sound() && (self.settings.text("voice_listen") == "always" || armed())
+    }
+
+    /// The microphone went with the rest of the sound (`songs.rs`): asked for again once it is
+    /// back.
+    pub(crate) fn forget_voice(&mut self) {
+        (self.voice.hearing, self.voice.device, self.voice.level) = (None, None, 0.0);
     }
 
     /// Whether the microphone is open and heard.

@@ -29,6 +29,9 @@ impl App {
             "project.open" => self.open_command(&args),
             "project.open_recent" => self.open_recent_command(&args),
             "project.open_copy" => self.open_copy(),
+            crate::commands::NEW_WINDOW => self.new_window(&args),
+            crate::commands::COPY_ITEMS => self.copy_items(),
+            crate::commands::PASTE_ITEMS => self.paste_items(),
             "project.import" => self.import_command(&args),
             "audio.measure_latency" => self.measure_latency(),
             "sim.unplug" => self.engine.sim_unplug(),
@@ -395,6 +398,10 @@ impl App {
             self.track_list_filter_input(&events);
         } else {
             let mut run = Vec::new();
+            // Before the keys are told apart by what there is to paste.
+            if !events.is_empty() {
+                self.read_clipboard();
+            }
             // The window turns ⌘X, ⌘C and ⌘V into clipboard events (egui-winit), sending ⌘V
             // only when the system clipboard holds something: here they are the keys again.
             let key = |key| egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers };
@@ -456,6 +463,10 @@ impl App {
                 let Some(args) = self.complete_args(&id, args) else { continue };
                 let key = if context == Context::MidiEditor { self.editor_key(id, args) } else { Some((id, args)) };
                 let Some((id, args)) = key else { continue };
+                if let Some(items) = self.copies_items(&id) {
+                    self.run_command(items, Value::Null);
+                    continue;
+                }
                 let pitched = args.get("pitch").and_then(Value::as_f64).is_some_and(|by| by != 0.0);
                 match self.range_key_refused(&id) {
                     Some(why) => self.message = why,

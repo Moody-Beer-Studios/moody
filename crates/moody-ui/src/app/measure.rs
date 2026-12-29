@@ -42,6 +42,9 @@ impl App {
         if self.render_borrows() {
             return self.message = LENT.into();
         }
+        if !self.sound_for(moody_core::sound::Wants::Record, Some("audio.measure_latency")) {
+            return;
+        }
         if let Err(e) = self.engine.open_input() {
             // Not to be waited for unless a track is armed.
             if !self.input_wanted {

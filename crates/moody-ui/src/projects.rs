@@ -23,7 +23,7 @@ pub(crate) struct Projects {
 }
 
 /// The folder as the file system has it, so two spellings of one folder are one.
-fn same(a: &Path, b: &Path) -> bool {
+pub(crate) fn same(a: &Path, b: &Path) -> bool {
     let real = |p: &Path| moody_core::canonical(p).unwrap_or_else(|_| p.to_path_buf());
     real(a) == real(b)
 }
@@ -124,11 +124,21 @@ impl App {
         if !path.is_empty() {
             return self.open_project(Path::new(path));
         }
+        self.machine.refresh_recent();
         let choices = self.recent_choices();
         if choices.is_empty() {
             return self.message = "no other project has been open yet".into();
         }
-        self.ask_choice("project.open_recent", json!({}), "path", choices, "Open a recent project".into());
+        self.ask_choice("project.open_recent", json!({}), "path", choices, Self::recent_hint());
+    }
+
+    /// What the keys do in the list of recent projects.
+    pub(crate) fn recent_hint() -> String {
+        if cfg!(target_family = "wasm") {
+            return "Enter opens it · Esc closes".into();
+        }
+        let key = if cfg!(target_os = "macos") { "⌘Enter" } else { "Ctrl+Enter" };
+        format!("Enter opens it here · {key} in a new window · Esc closes")
     }
 
     /// The recent projects but the one open, as the palette offers them: by name, with
@@ -136,11 +146,18 @@ impl App {
     pub(crate) fn recent_choices(&self) -> Vec<Choice> {
         let open = self.store().map(|s| s.dir().to_path_buf());
         let recent = self.machine.recent().into_iter().filter(|dir| open.as_deref().is_none_or(|open| !same(dir, open)));
+        let elsewhere = |dir: &Path| self.songs.others().iter().any(|o| o.folder.as_deref().is_some_and(|f| same(f, dir)));
         recent
             .map(|dir| {
                 let name = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().to_string());
                 let place = dir.parent().unwrap_or(&dir);
-                let note = if same(place, &self.ideas_dir) { "an idea".to_string() } else { crate::home::short(place) };
+                let note = if elsewhere(&dir) {
+                    "open in another window".to_string()
+                } else if same(place, &self.ideas_dir) {
+                    "an idea".to_string()
+                } else {
+                    crate::home::short(place)
+                };
                 Choice::new(name, dir.to_string_lossy()).noted(&note)
             })
             .collect()
@@ -158,6 +175,9 @@ impl App {
         let dir = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
         if self.store().is_some_and(|store| same(store.dir(), dir)) {
             return self.message = format!("{} is open already", self.store().map(Store::name).unwrap_or_default());
+        }
+        if self.go_to_open(dir) {
+            return;
         }
         if self.put_away() {
             self.open(path);
@@ -290,11 +310,17 @@ impl App {
     /// the project of last time has gone, the latest one still there, and a note saying so.
     pub(crate) fn start_without_project(&mut self) {
         self.new_idea();
+        if self.songs.start_empty {
+            return;
+        }
         match self.settings.text("start_with") {
             "last" => {
                 let latest = self.machine.recent().into_iter().next();
                 let gone = self.machine.last_opened().filter(|dir| !Store::is_project(dir)).map(Path::to_path_buf);
-                if let Some(latest) = &latest {
+                // Open in another window: this one starts with a new idea.
+                if let Some(latest) = &latest
+                    && self.open_elsewhere(latest).is_none()
+                {
                     self.open(latest);
                 }
                 // Said once: the project opened now is the last one from here on. What the
