@@ -307,6 +307,10 @@ impl App {
         if !self.sound_for(Wants::Play, Some(TOGGLE)) {
             return;
         }
+        // One thing at a time in the song's place.
+        if self.practising() {
+            self.stop(true);
+        }
         self.references.want = true;
         self.start_reference();
         if let Some(entry) = self.references.now().filter(|_| self.references.want) {

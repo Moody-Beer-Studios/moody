@@ -61,6 +61,7 @@
 //! | a colour swatch to choose, ringed when in force or under the pointer | `swatch.rs` | `info` | as built |
 //! | the trackpad cut into pads, a pad lit by a hit, one chosen, one empty | `trackpad.rs` | `trackpad` | as built |
 //! | the sign that listens for voice commands, and the strip with its words | `voice.rs` | `voice` | as built |
+//! | practising a section: the card of its settings, the bar over the foot of the lanes, the loop's edge | `practice.rs` | `practice` | as built |
 //! | what is said to Moody, the answer and the words to say next, at the foot of the lanes | `spoken.rs` | `agent` | as built |
 //! | what the mix is held against: *Mix \| Reference*, its waveform with the passage, the bar that says it is not the mix | `reference.rs` | `reference` | as built |
 
@@ -79,6 +80,7 @@ pub mod pad;
 pub mod param;
 pub mod pencil;
 pub mod pick;
+pub mod practice;
 pub mod reference;
 pub mod sheet;
 pub mod span;

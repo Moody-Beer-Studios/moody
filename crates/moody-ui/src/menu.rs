@@ -661,6 +661,14 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "transport.toggle_loop",
                 crate::topbar::PRE_ROLL,
             ],
+            &[
+                crate::app::PRACTISE,
+                "›Practice",
+                crate::app::PRACTISE_SLOWER,
+                crate::app::PRACTISE_FASTER,
+                crate::app::PRACTISE_HOLD,
+                "‹",
+            ],
             &[crate::app::RETRY, crate::app::BRING_BACK, "transport.capture"],
             &[crate::voice::TOGGLE],
             &[

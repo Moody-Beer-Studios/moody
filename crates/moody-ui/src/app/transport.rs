@@ -5,6 +5,9 @@ use moody_core::sound::Wants;
 
 impl App {
     pub(crate) fn seek(&mut self, secs: f64) {
+        if self.practising() {
+            return self.practice_jump(secs);
+        }
         self.stale = Some(self.engine.pos());
         self.in_song = self.before_variations(secs);
         self.engine.seek(secs);
@@ -89,6 +92,7 @@ impl App {
     pub(crate) fn sync_route(&mut self) {
         let legs: Vec<(f64, f64)> = self.legs().iter().map(|l| (l.start, l.end)).collect();
         let wanted = Some(legs).filter(|l| !l.is_empty() && self.recording.is_none() && !self.loop_on());
+        let wanted = self.practice_route().or(wanted);
         if wanted != self.route_sent {
             self.engine.set_route(wanted.clone());
             self.route_sent = wanted;
@@ -111,7 +115,7 @@ impl App {
     /// says it is in, and its end, where the engine stops by itself and the window stops
     /// as Space would.
     pub(super) fn follow_route(&mut self) {
-        if !self.playing || self.route_sent.is_none() {
+        if !self.playing || self.route_sent.is_none() || self.practising() {
             self.entry_now = None;
             return;
         }
@@ -146,6 +150,7 @@ impl App {
         if self.recording.is_some() {
             self.stop_recording();
         }
+        self.end_practice();
         if self.playing {
             self.engine.stop();
             self.playing = false;

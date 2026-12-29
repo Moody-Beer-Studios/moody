@@ -102,6 +102,7 @@ impl App {
         self.session.set_installed(installed);
         (self.scroll_t, self.scroll_y) = (0.0, 0.0);
         self.looping = false;
+        self.practice = None;
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
         self.synced = None;

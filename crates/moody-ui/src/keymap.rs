@@ -217,6 +217,7 @@ pub fn written() -> Vec<WrittenKey> {
         ("cmd+shift+v", crate::voice::TOGGLE, Value::Null),
         ("shift+b", crate::referencewindow::TOGGLE, Value::Null),
         ("l", "transport.toggle_loop", Value::Null),
+        ("shift+l", crate::app::PRACTISE, Value::Null),
         ("cmd+s", "project.save", Value::Null),
         ("cmd+shift+s", "project.save_as", Value::Null),
         ("cmd+alt+s", "project.save_version", Value::Null),

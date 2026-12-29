@@ -1010,7 +1010,7 @@ impl App {
     /// The tempo where the song is: what a note of an fx is timed by.
     fn bpm_here(&self) -> f64 {
         let tempo = self.tempo();
-        tempo.bpm_at(tempo.beat_at(if self.playing { self.engine.pos() } else { self.cursor() }))
+        tempo.bpm_at(tempo.beat_at(if self.playing { self.song_pos() } else { self.cursor() })) * self.practice_speed()
     }
 
     /// The place `p` is on in the row of `pair`.

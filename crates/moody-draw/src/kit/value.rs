@@ -22,13 +22,13 @@ pub const TYPING_R: f32 = 3.0;
 pub const LIST_R: f32 = 4.0;
 
 /// A label in capitals over its value, lifted under the pointer: BPM over 120.00.
-pub fn labelled(painter: &Painter, t: &Theme, rect: Rect, label: &str, value: &str, state: State) {
+pub fn labelled(painter: &Painter, t: &Theme, rect: Rect, label: &str, (value, ink): (&str, Color32), state: State) {
     if matches!(state, State::Hover | State::Press) {
         painter.rect_filled(rect, LABELLED_R, t.button_hover);
     }
     let x = rect.left() + LABELLED_PAD;
     painter.text(pos2(x, rect.center().y - 2.0), Align2::LEFT_BOTTOM, label, FontId::proportional(LABEL_FONT), t.faint);
-    painter.text(pos2(x, rect.center().y + 1.0), Align2::LEFT_TOP, value, FontId::monospace(VALUE_FONT), t.text);
+    painter.text(pos2(x, rect.center().y + 1.0), Align2::LEFT_TOP, value, FontId::monospace(VALUE_FONT), ink);
 }
 
 /// The box a value is being typed in, drawn under its text: the canvas, edged in the

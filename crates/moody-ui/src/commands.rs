@@ -353,6 +353,14 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("transport.stop_and_return", "Stop the other way from Space", "return, go back, stop, stay"),
     command("transport.toggle_loop", "Loop the range or the song", "repeat, cycle, loop playback"),
     command(crate::topbar::PRE_ROLL, "Pre-roll on or off", "count in, lead in, bars before recording, preroll"),
+    command(
+        crate::app::PRACTISE,
+        "Practise the range, or stop",
+        "practice, exercise, rehearse, slow down, half speed, tempo trainer, speed up, count in, loop",
+    ),
+    command(crate::app::PRACTISE_SLOWER, "Practise slower", "practice, slow down, speed, tempo"),
+    command(crate::app::PRACTISE_FASTER, "Practise faster", "practice, speed up, tempo"),
+    command(crate::app::PRACTISE_HOLD, "Practise at this speed, or go on", "practice, hold, stay, keep the speed"),
     Command {
         id: crate::templates::NEW,
         title: "New project",

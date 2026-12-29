@@ -1,7 +1,7 @@
 # Practise a section on repeat
 
 Builder details for the design page's `#practice` (the loop, counted in before each pass, slow at first and faster every
-few passes; issue #424). Proposed 2026-12-29. The engine's part is built; the window's waits for the decision. Mock states
+few passes; issue #424). Decided 2026-12-29, as drawn, and built. Mock states
 *Practising*, *Its settings*, *Counting in* and *At full speed* (`window-layout/mock/56-practice.js`).
 
 ## How it plays
@@ -21,24 +21,35 @@ few passes; issue #424). Proposed 2026-12-29. The engine's part is built; the wi
 - Refused, saying why: no range, a tempo outside 20 to 400, an item already stretched so far that the speed would pass a
   quarter or four times its own, more than 30 steps.
 
+## In the window
+
+- `⇧L` (`practice.toggle`) starts and stops it; `practice.slower`, `practice.faster` and `practice.hold` are in the Transport menu
+  and the palette and can be tied to a footswitch. Stop and `⇧L` put the playhead back where it was; Space and Enter go by
+  the setting `stop_returns`.
+- It starts once the audio is stretched (`Engine::planning`); after 0.3 s the bar says *getting ready…*.
+- *Slower* and *Faster* go to the next speed on the way, from its count-in; past the first or the last speed the practice is laid out
+  again from there. *Hold* is a loop of the engine's round the speed.
+- An edit is heard from where it is. Another range or another setting goes on from the count-in, at the speed nearest.
+- A jump of the playhead inside the range goes there in the same pass; one beside it goes to the count-in.
+- Recording, Capture, *drop and record again*, a queued section and a step of the arrangement are refused, saying so. What is
+  played meanwhile is not kept for Capture.
+- Automation written while practising (touch, latch) lands where it was heard, as one step, when it stops.
+- The settings are the app's: `practice_count_in`, `practice_start`, `practice_target`, `practice_step`, `practice_every`
+  (Settings › Playback too).
+- The card is 292 wide, 20 left of the loop's button and 8 under it. The bar is 40 high, 12 over the foot of the lanes, and over the
+  strip of voice commands where both do not fit.
+
 ## In the code
 
 - `crates/moody-core/src/practice.rs`: `Practising` (the settings, `speeds`), `lay_out`, `Practice` (`project`, `laps`,
   `route`, `pass`, `leg_of`, `place`: from where the engine is to where in the song that is).
 - `moody-core/tests/it/practice.rs`; `moody-engine/tests/it/practice.rs` plays bars over a tempo change at 60, 80 and 100% and
   asserts every onset and the pitch. Listening case `listen-practice`.
+- `crates/moody-ui/src/app/practice.rs`: what runs, the card and the bar. `App::song_pos` is where in the song the engine is;
+  read that and not `engine.pos()`. `crates/moody-draw/src/kit/practice.rs` draws them.
+- `crates/moody-ui/tests/it/window/practice.rs`.
 
-## To build
+## Not known yet
 
-- `practice.toggle` (⇧L), `practice.slower`, `practice.faster`, `practice.hold`; the settings card on the loop button's right
-  click (a line in the table of gestures); the bar over the lanes; the position counting in; the tempo that plays in the top bar.
-- The settings are the app's, not the project's.
-- The engine is given `Practice::project` as a job's result being heard is (`App::heard_instead`), and `sync_route` its route.
-  Everything that reads `engine.pos()` goes through `Practice::place`. An edit while practising lays it out again.
-- Audio at a new speed is planned in the background: start once `Engine::planning` is done, and say so if it takes a while. To measure:
-  long sections stretched as a voice or as chords at many speeds take memory for each.
-- *Slower* and *Faster* go to a speed outside the list by laying out again from it. *Hold* loops the lap (`Engine::set_loop`).
-- Recording and Capture are off while practising, and saying so.
-- The rig should assert: ⇧L with a range plays from the count-in and without one says to select; the playhead stays in the range at every
-  speed; Space puts the playhead back and leaves the project, undo and the loop as they were; an edit while practising is heard.
-- The user docs: a section in the page on playing, and the keys.
+- Long sections stretched as a voice or as chords at many speeds take memory, and time before they start, for each speed: not
+  measured.
