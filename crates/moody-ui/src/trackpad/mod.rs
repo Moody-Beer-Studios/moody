@@ -197,6 +197,16 @@ const DEAD: f32 = 0.12;
 const MOD_WHEEL: u8 = 1;
 const BRIGHTNESS: u8 = 74;
 
+/// What the trackpad's helper (Linux) needs before the trackpad can play; the view explains it
+/// and offers to do it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Needs {
+    /// It is not installed.
+    Installing,
+    /// It is another version's.
+    Updating,
+}
+
 /// The trackpad's side of it, shared with the framework's thread.
 pub struct Pads {
     /// The trackpad plays: the view is on, at Fingers play, and the window is in front.
@@ -228,6 +238,7 @@ pub struct Pads {
     pub trouble: Option<String>,
     /// It went wrong just now, and the window has not said so yet.
     refused: bool,
+    pub needs: Option<Needs>,
     /// The desktop hears nothing of the trackpad while it plays (Linux): a click is a mouse's.
     taken: bool,
     /// Every message sent, for the tests.
@@ -256,6 +267,7 @@ impl Default for Pads {
             repaint: None,
             trouble: None,
             refused: false,
+            needs: None,
             taken: false,
             #[cfg(test)]
             sent: Vec::new(),
@@ -572,6 +584,23 @@ impl Trackpad {
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             self.pads().trouble = Some("the trackpad's fingers are read on macOS and Linux only".into());
+        }
+    }
+
+    /// Whether Moody can set the helper up itself: its installer came with this Moody.
+    pub fn can_set_up(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self.window.is_none() || linux::installer().is_some();
+        #[cfg(not(target_os = "linux"))]
+        true
+    }
+
+    /// Installs the helper, once the system has the person's password, and plays with it.
+    pub fn set_up(&mut self) {
+        let _needs = self.pads().needs.take();
+        #[cfg(target_os = "linux")]
+        if self.window.is_some() {
+            self.helper.set_up(&self.pads, _needs);
         }
     }
 

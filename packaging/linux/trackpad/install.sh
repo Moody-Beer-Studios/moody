@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs the helper that reads the trackpad's fingers for Moody. The .deb brings it; with the
-# .tar.gz, or a Moody you built yourself, run this once:
+# .tar.gz, or a Moody you built yourself, "Set up…" in Moody runs this, or you do, once:
 #
 #   sudo ./install.sh                 Moody asks for your password the first time you play the
 #                                     trackpad, each time you start Moody
@@ -21,17 +21,27 @@ policy=/usr/share/polkit-1/actions/moody.trackpad.policy
 
 allow=auth_self
 remove=
+play=
 case "${1:-}" in
 "") ;;
 --no-password) allow=yes ;;
 --remove) remove=1 ;;
+# Moody runs it like this, through pkexec: it goes on as the helper, which Moody listens to, so
+# that one password does for both. A choice of --no-password made before stays.
+--then-play)
+    play=1
+    if grep -qs '<allow_active>yes<' "$policy"; then allow=yes; fi
+    ;;
 *) sed -n '2,15s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2; exit 2 ;;
 esac
 
-if [ "$(id -u)" != 0 ]; then
-    echo "This writes to /usr: run it with sudo." >&2
+# Moody reads the reason from standard output, a line of the helper's.
+fail() {
+    if [ -n "$play" ]; then echo "trouble $1"; else echo "$1" >&2; fi
     exit 1
-fi
+}
+
+[ "$(id -u)" = 0 ] || fail "This writes to /usr: run it with sudo."
 
 if [ -n "$remove" ]; then
     rm -f "$helper" "$policy"
@@ -44,13 +54,10 @@ fi
 for built in "$here/moody-trackpad" "$here/../../../target/release/moody-trackpad"; do
     [ -f "$built" ] && break
 done
-if [ ! -f "$built" ]; then
-    echo "There is no helper to install. In Moody's source, build it first (without sudo):" >&2
-    echo "  cargo build --release -p moody-trackpad" >&2
-    exit 1
-fi
+[ -f "$built" ] || fail "there is no helper to install; in Moody's source, first: cargo build --release -p moody-trackpad"
 
 install -Dm755 -o root -g root "$built" "$helper"
 sed -e "s|@HELPER@|$helper|" -e "s|@ALLOW@|$allow|" "$here/moody.trackpad.policy" |
     install -Dm644 -o root -g root /dev/stdin "$policy"
+if [ -n "$play" ]; then exec "$helper"; fi
 echo "Installed. In Moody: the Editor's Trackpad button, on a MIDI item."

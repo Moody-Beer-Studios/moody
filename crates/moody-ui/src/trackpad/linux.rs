@@ -4,13 +4,13 @@
 //! run. While the trackpad plays the helper takes it from the desktop, so the pointer stays
 //! and nothing taps, scrolls or swipes.
 
-use super::{Contact, Pads};
+use super::{Contact, Needs, Pads};
 use eframe::egui;
 use moody_trackpad::{PLAY, REST, SAY_EVERY, Said, VERSION};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -18,6 +18,9 @@ use std::time::{Duration, Instant};
 /// Where the packages and `trackpad/install.sh` put it. Only root can write there: what runs
 /// as root is never looked for anywhere else.
 const HELPERS: [&str; 2] = ["/usr/local/lib/moody/moody-trackpad", "/usr/lib/moody/moody-trackpad"];
+/// The helper's installer: in what the `.tar.gz` unpacks beside `bin/moody`, and in the source
+/// from `target/release/moody`: how many folders up, and where from there.
+const INSTALLERS: [(usize, &str); 2] = [(2, "share/moody/trackpad/install.sh"), (3, "packaging/linux/trackpad/install.sh")];
 /// The kernel says nothing of a finger that lies still, and the pads count on frames to hear a
 /// landing out and to repeat a held note: the last frame comes again this often.
 const STILL: Duration = Duration::from_millis(8);
@@ -52,17 +55,24 @@ impl Helper {
     /// Starts the helper unless it runs, its frames going to `pads`.
     pub(super) fn listen(&self, pads: &Arc<Mutex<Pads>>) {
         let Some(helper) = HELPERS.into_iter().find(|p| Path::new(p).exists()) else {
-            let why = "Moody's trackpad helper is not installed: see the docs, Playing on the trackpad";
-            refuse(pads, why.into());
+            need(pads, Needs::Installing);
             return;
         };
-        let mut ask = Command::new("pkexec");
-        // Without a desktop to ask, no question in the terminal Moody was started from.
-        ask.arg("--disable-internal-agent").arg(helper);
-        self.start(ask, pads);
+        let mut ask = pkexec();
+        ask.arg(helper);
+        self.start(ask, pads, None);
     }
 
-    fn start(&self, mut command: Command, pads: &Arc<Mutex<Pads>>) {
+    /// Runs the installer, which goes on as the helper: one question for both.
+    pub(super) fn set_up(&self, pads: &Arc<Mutex<Pads>>, needs: Option<Needs>) {
+        let Some(installer) = installer() else { return };
+        let mut ask = pkexec();
+        ask.arg(installer).arg("--then-play");
+        self.start(ask, pads, needs);
+    }
+
+    /// Runs `command` as the helper. `needs` is what is needed still when it never gets ready.
+    fn start(&self, mut command: Command, pads: &Arc<Mutex<Pads>>, needs: Option<Needs>) {
         let mut inner = self.inner();
         if !matches!(inner.state, State::Off) {
             return;
@@ -75,9 +85,12 @@ impl Helper {
             }
         };
         *inner = Inner { state: State::Asking, tell: child.stdin.take(), said: None };
-        lock(pads).trouble = None;
+        {
+            let mut pads = lock(pads);
+            (pads.trouble, pads.needs) = (None, None);
+        }
         let (helper, pads) = (self.clone(), pads.clone());
-        std::thread::spawn(move || helper.read(child, &pads));
+        std::thread::spawn(move || helper.read(child, &pads, needs));
     }
 
     pub(super) fn asking(&self) -> bool {
@@ -114,7 +127,7 @@ impl Helper {
     }
 
     /// The helper's life, on a thread of its own.
-    fn read(&self, mut child: Child, pads: &Mutex<Pads>) {
+    fn read(&self, mut child: Child, pads: &Mutex<Pads>, needs: Option<Needs>) {
         let mut trouble = None;
         if let Some(out) = child.stdout.take() {
             trouble = self.follow(out, pads);
@@ -128,7 +141,11 @@ impl Helper {
             _ => "The trackpad's helper stopped: Fingers play starts it again".into(),
         });
         log::info!("trackpad: {why}");
-        lock(pads).taken = false;
+        {
+            let mut pads = lock(pads);
+            let ready = std::mem::take(&mut pads.taken);
+            pads.needs = pads.needs.or(needs.filter(|_| !ready));
+        }
         refuse(pads, why);
     }
 
@@ -167,7 +184,8 @@ impl Helper {
                         }
                     }
                     Some(Said::Ready(_)) => {
-                        return Some("its helper is another version's; install it again".into());
+                        need(pads, Needs::Updating);
+                        return Some("its helper is another version's".into());
                     }
                     Some(Said::Trouble(why)) => trouble = Some(why),
                     Some(Said::Frame { device, touches }) => {
@@ -199,6 +217,27 @@ fn feed(pads: &Mutex<Pads>, device: u32, contacts: &[Contact]) {
     pads.frame(now, Some(device), contacts);
 }
 
+fn need(pads: &Mutex<Pads>, needs: Needs) {
+    let mut pads = lock(pads);
+    pads.needs = Some(needs);
+    if let Some(ctx) = &pads.repaint {
+        ctx.request_repaint();
+    }
+}
+
+fn pkexec() -> Command {
+    let mut pkexec = Command::new("pkexec");
+    // Without a desktop to ask, no question in the terminal Moody was started from.
+    pkexec.arg("--disable-internal-agent");
+    pkexec
+}
+
+/// The installer that came with this Moody. The `.deb` has none: it brings the helper.
+pub(super) fn installer() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    INSTALLERS.iter().find_map(|(up, at)| exe.ancestors().nth(*up).map(|dir| dir.join(at)).filter(|p| p.is_file()))
+}
+
 fn refuse(pads: &Mutex<Pads>, why: String) {
     lock(pads).refuse(why);
 }
@@ -213,7 +252,7 @@ mod tests {
         let helper = Helper::default();
         let mut sh = Command::new("sh");
         sh.arg("-c").arg(script);
-        helper.start(sh, &pads);
+        helper.start(sh, &pads, None);
         (helper, pads)
     }
 
@@ -252,7 +291,7 @@ mod tests {
         assert!(!helper.asking());
         let mut sh = Command::new("sh");
         sh.arg("-c").arg("echo ready 1; read a");
-        helper.start(sh, &pads);
+        helper.start(sh, &pads, None);
         until("a yes", || lock(&pads).taken);
         assert_eq!(lock(&pads).trouble, None);
     }
@@ -262,6 +301,23 @@ mod tests {
         let (_helper, pads) = started("echo ready 999; read a");
         until("a refusal", || lock(&pads).refused);
         assert!(!lock(&pads).taken);
-        assert!(lock(&pads).take_refused().is_some_and(|why| why.contains("install it again")));
+        assert_eq!(lock(&pads).needs, Some(Needs::Updating), "the view offers to update it");
+    }
+
+    #[test]
+    fn a_no_to_setting_it_up_leaves_it_to_set_up() {
+        let (helper, pads) = started("exit 0");
+        until("the first ends", || lock(&pads).take_refused().is_some());
+        let run = |script: &str| {
+            let mut sh = Command::new("sh");
+            sh.arg("-c").arg(script);
+            helper.start(sh, &pads, Some(Needs::Installing));
+        };
+        run("exit 126");
+        until("a no", || lock(&pads).take_refused().is_some());
+        assert_eq!(lock(&pads).needs, Some(Needs::Installing));
+        run("echo ready 1; read a");
+        until("a yes", || lock(&pads).taken);
+        assert_eq!(lock(&pads).needs, None);
     }
 }

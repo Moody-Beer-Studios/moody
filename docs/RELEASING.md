@@ -88,8 +88,8 @@ loads in a build from `cargo run` but not in the signed app points at those enti
   `moody` (with `~/.local/bin` on the PATH). Both need ALSA (`libasound2`, `alsa-lib`; through
   PipeWire, `pipewire-alsa`) and a desktop with Vulkan or OpenGL. Playing on the trackpad needs
   a helper that belongs to root (`crates/moody-trackpad`): the `.deb` has it, and from the
-  `.tar.gz` `sudo ~/.local/share/moody/trackpad/install.sh` installs it. An update of a
-  `~/.local` install does not renew it; Moody says so when the two no longer fit
+  `.tar.gz` *Set up…* in the Trackpad view installs it (`share/moody/trackpad/install.sh`). An
+  update of a `~/.local` install does not renew it; the view offers to when the two no longer fit
   (`moody_trackpad::VERSION`).
 
 ## Updates

@@ -15,7 +15,7 @@ use crate::drummap::DrumMap;
 use crate::gestures::Kind;
 use crate::gestures::editor as places;
 use crate::kit::{self, State, trackpad as picture};
-use crate::trackpad::{Clock, Hit, Layout, Notes};
+use crate::trackpad::{Clock, Hit, Layout, Needs, Notes};
 use eframe::egui::{Align2, FontId, Painter, Pos2, Rect, pos2, vec2};
 use moody_model::pads::{chord_name, note_name};
 use moody_model::{Held, ItemId, Key, Moves, NoteLayout, NotePads, Scale, TrackId};
@@ -43,6 +43,11 @@ const CHIP_H: f32 = 18.0;
 pub(crate) const BUTTON_W: f32 = 70.0;
 pub(crate) const PLAY_W: f32 = 84.0;
 pub(crate) const SET_W: f32 = 66.0;
+/// Setting up the trackpad's helper, and updating it: the words' height, and the button under them.
+const SETUP_WORDS_H: f32 = 140.0;
+const UPDATE_WORDS_H: f32 = 76.0;
+const SETUP_W: f32 = 84.0;
+const SETUP_H: f32 = 24.0;
 /// The key the notes' pads play where the song has none.
 const NO_KEY: Key = Key { root: 0, scale: Scale::Major };
 
@@ -115,6 +120,8 @@ pub struct TrackpadLayout {
     pub drums: Vec<(Option<u8>, Rect)>,
     /// What the view says under the settings.
     pub words: Rect,
+    /// In the settings' place while the trackpad's helper needs setting up: Set up….
+    pub setup: Option<Rect>,
 }
 
 impl TrackpadLayout {
@@ -208,6 +215,11 @@ impl App {
         self.trackpad.pads().refuse(why.into());
     }
 
+    /// For the tests: the trackpad's helper is not installed, or is another version's.
+    pub fn trackpad_needs_setup(&mut self, old: bool) {
+        self.trackpad.pads().needs = Some(if old { Needs::Updating } else { Needs::Installing });
+    }
+
     /// For the tests: where the song is for a held finger's repeats, on the tests' times.
     pub fn trackpad_clock(&mut self, at: f64, beat: f64, per_sec: f64, step: f64) {
         self.trackpad.pads().clock = Clock { at, beat, per_sec, step };
@@ -227,6 +239,9 @@ impl App {
         let refused = self.trackpad.pads().take_refused();
         if let Some(why) = refused {
             self.message = why;
+            self.editor.trackpad.setting = true;
+        }
+        if self.trackpad.pads().needs.is_some() {
             self.editor.trackpad.setting = true;
         }
         let plays = shown.as_ref().filter(|_| !self.editor.trackpad.setting);
@@ -307,7 +322,17 @@ impl App {
             step: [Rect::NOTHING; 2],
             drums: Vec::new(),
             words: Rect::NOTHING,
+            setup: None,
         };
+        let needs = self.trackpad.pads().needs;
+        if let Some(needs) = needs {
+            if self.trackpad.can_set_up() {
+                let words = if needs == Needs::Installing { SETUP_WORDS_H } else { UPDATE_WORDS_H };
+                let at = pos2(side.left(), (side.top() + words).min(side.bottom() - SETUP_H).max(side.top()));
+                out.setup = Some(Rect::from_min_size(at, vec2(SETUP_W, SETUP_H)));
+            }
+            return out;
+        }
         let mut y = side.top() + LABEL_H;
         match plays {
             Plays::Drums(map) => {
@@ -385,6 +410,12 @@ impl App {
         let Some(tp) = &layout.trackpad else { return false };
         if p.x >= layout.keys.left() || p.y < tp.side.top() {
             return false;
+        }
+        if tp.setup.is_some_and(|r| r.contains(p)) {
+            self.did(places::TRACKPAD_SETUP, Kind::Click);
+            self.trackpad.set_up();
+            self.editor.trackpad.setting = false;
+            return true;
         }
         if let Some(n) = tp.pads.iter().position(|r| r.contains(p)) {
             self.did(places::TRACKPAD_PAD, Kind::Click);
@@ -582,6 +613,37 @@ impl App {
         }
 
         let side = tp.side;
+        let needs = self.trackpad.pads().needs;
+        if let Some(needs) = needs {
+            let title = match needs {
+                Needs::Installing => "Set up the trackpad",
+                Needs::Updating => "Update the trackpad's helper",
+            };
+            let how = match (needs, tp.setup.is_some()) {
+                (_, false) => "Its installer is not beside this Moody: the docs say how, under Playing on the trackpad.",
+                (Needs::Installing, _) => {
+                    "Linux keeps your fingers on the trackpad from every app. Moody has a small helper that reads them, \
+                     only while you play.\n\nSetting it up asks for your password. After that, Moody asks the first time \
+                     you play after each start."
+                }
+                (Needs::Updating, _) => "The one installed is from another version of Moody. Updating it asks for your password.",
+            };
+            let head = painter.layout(title.into(), FontId::proportional(12.0), t.text, side.width());
+            let below = side.top() + head.size().y + 8.0;
+            painter.galley(side.min, head, t.text);
+            let words = painter.layout(how.into(), FontId::proportional(11.0), t.dim, side.width());
+            let room = tp.setup.map_or(side.bottom(), |r| r.top() - 4.0);
+            painter.with_clip_rect(Rect::from_min_max(side.min, pos2(side.right(), room))).galley(
+                pos2(side.left(), below),
+                words,
+                t.dim,
+            );
+            if let Some(r) = tp.setup {
+                let name = if needs == Needs::Installing { "Set up…" } else { "Update…" };
+                kit::button::text(painter, t, r, name, State::at(r, hover, false), true);
+            }
+            return;
+        }
         let label = |r: Rect, text: &str| {
             painter.text(
                 pos2(side.left(), r.top() - 3.0),

@@ -58,7 +58,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Editor: piano roll and drum grid](details/editor.md) | `#editor` | Built | 25, 29, 37, 70, 154 | Controller lanes: more lanes and heights, rename, program lane (check details).<br>A note's right-click Set channel…; pitch by pad in the drum grid. |
 | [Drums that follow a track](details/follow.md) | `#follow` | Built | 158, 159, 160 | The link mark before the name in the lane.<br>A promo movie from the real app (Beer asked). |
 | [Playing free, the grid follows](details/free.md) | `#free` | Built |  |  |
-| [Trackpad drums](details/trackpad.md) | `#trackpad` | Built, waiting for Beer to try it | 163 | Learn… and Reset for the pads.<br>Tried on a real Mac trackpad.<br>Linux, through its helper: tried on a real trackpad. |
+| [Trackpad drums](details/trackpad.md) | `#trackpad` | Built, waiting for Beer to try it | 163 | Learn… and Reset for the pads.<br>Tried on a real Mac trackpad. |
 | [Trackpad notes](details/trackpad-notes.md) | `#trackpad-notes` | Built, waiting for Beer to try it | 202, 205 | Tried on a real Mac trackpad. |
 | [Velocity curves](details/velocity.md) | `#velocity` | Proposal |  | Everything: a curve per MIDI input, Settings › MIDI. |
 | [Strum selected notes](details/strum.md) | `#strum` | Built |  | Flams in the drum grid, a quicker-towards-the-end spacing (open questions). |

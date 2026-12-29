@@ -83,7 +83,7 @@ fn a_trackpad_the_system_refuses_goes_to_set_pads_and_says_why_until_it_is_asked
     let (mut rig, _) = drums("trackpad-refused");
     rig.click(rig.editor().trackpad_button.unwrap().center(), NONE);
     assert!(rig.app.trackpad_plays());
-    let why = "Moody's trackpad helper is not installed: see the docs, Playing on the trackpad";
+    let why = "The trackpad was not given to Moody: Fingers play asks again";
     rig.app.refuse_trackpad(why);
     rig.frame(vec![], NONE);
     assert!(!rig.app.trackpad_plays() && rig.editor().trackpad.is_some(), "the pointer is back, the view stays");
@@ -91,6 +91,28 @@ fn a_trackpad_the_system_refuses_goes_to_set_pads_and_says_why_until_it_is_asked
     rig.look("refused");
     rig.click(rig.editor().trackpad_play.unwrap().center(), NONE);
     assert!(rig.app.trackpad_plays(), "said once");
+}
+
+#[test]
+fn a_trackpad_whose_helper_is_missing_is_explained_with_a_button_that_sets_it_up() {
+    let (mut rig, _) = drums("trackpad-setup");
+    rig.click(rig.editor().trackpad_button.unwrap().center(), NONE);
+    for (old, title, button) in [(false, "Set up the trackpad", "Set up…"), (true, "Update the trackpad's helper", "Update…")]
+    {
+        rig.app.trackpad_needs_setup(old);
+        rig.frame(vec![], NONE);
+        rig.frame(vec![], NONE);
+        assert!(!rig.app.trackpad_plays());
+        let tp = rig.editor().trackpad.expect("the view stays");
+        let setup = tp.setup.expect("a button");
+        assert_eq!(rig.texts_in(setup), [button]);
+        let side = rig.texts_in(tp.side);
+        assert!(side.iter().any(|s| s == title) && side.iter().any(|s| s.contains("your password")), "{side:?}");
+        rig.look_at(button.trim_end_matches('…'), rig.editor().zone);
+        rig.click(setup.center(), NONE);
+        assert!(rig.app.trackpad_plays(), "it plays once it is set up");
+        assert!(rig.editor().trackpad.is_some_and(|tp| tp.setup.is_none() && !tp.layouts.is_empty()));
+    }
 }
 
 #[test]
