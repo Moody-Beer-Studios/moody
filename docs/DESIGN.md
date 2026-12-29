@@ -2658,6 +2658,17 @@ start. It is written with the entry (`{ "section": …, "times": 3 }`; an entry 
 once is its section's id alone). A section's block in the Sections lane says a repeated
 entry as "3×2". Applying makes each time round a section of its own.
 
+**A variation** (O-10) is a section that says which it `varies`. It lies after the end of
+the song, a bar's gap before it, its items linked with the section's (D-19), with
+the section's tempo, signatures, key and automation copied. The entry names it in the
+section's place, so playing, *Apply*, the render and the `.mid` go by it with no rule of
+their own. `arrangement.make_variation` takes the last time round of an entry off as an entry
+that plays one; `arrangement.revert_variation` gives the entry its section back, and the
+variation goes with its time when nothing else plays it. The song ends before the first
+variation (`Project::song_end`): the timeline as it lies stops there when it was started
+before it, *Cursor to end* goes there, and the whole project is rendered to there. From
+inside a variation the timeline plays on.
+
 ## 16. Assistant
 
 Moody talks to models itself, on this computer or hosted, and exposes itself as an MCP server

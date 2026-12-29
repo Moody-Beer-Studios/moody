@@ -207,3 +207,41 @@ fn next_and_previous_entry_step_at_the_bar_line_while_playing_and_move_the_playh
     rig.wait(2.0);
     assert!(rig.cursor() > 8.0 && rig.cursor() < 12.0, "C after A: {}", rig.cursor());
 }
+
+#[test]
+fn a_variation_lies_after_the_song_which_stops_before_it() {
+    let mut rig = live("arrangement-varied");
+    rig.app.session_mut().run("arrangement.make_variation", json!({ "entry": 3 })).unwrap();
+    rig.frame(vec![], NONE);
+    let end = rig.app.session().project().song_line().unwrap();
+    let varied = rig.sections().iter().find(|s| s.varies.is_some()).unwrap().clone();
+    assert!((varied.start - end - 2.0).abs() < 1e-6, "a bar after the end: {varied:?}, {end}");
+    let row = rig.at(varied.start + 0.1, 0, 0.0).x;
+    let texts: Vec<_> = rig.texts().into_iter().filter(|(r, t)| t == "variation" && r.left() > row).collect();
+    assert_eq!(texts.len(), 1, "said once, in the Sections lane");
+    rig.look("varied");
+
+    // Through the arrangement it comes where the entry has it.
+    rig.playhead_to(1.0);
+    rig.key(Key::Space, NONE);
+    rig.wait(1.0);
+    rig.wait(0.5);
+    assert!((rig.cursor() - varied.start - 0.5).abs() < 0.1, "half a second into the variation, not {}", rig.cursor());
+    rig.key(Key::Space, NONE);
+
+    // The timeline as it lies stops where the song does...
+    rig.app.run_menu("arrangement.choose");
+    rig.playhead_to(end - 0.5);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.25);
+    assert!(rig.app.playing());
+    rig.wait(0.5);
+    rig.wait(0.1);
+    assert!(!rig.app.playing(), "it stops at the end of the song");
+    // ... and from within the variation it plays on.
+    rig.playhead_to(varied.start + 0.5);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    assert!(rig.app.playing() && (rig.cursor() - varied.start - 1.0).abs() < 0.1, "{}", rig.cursor());
+    rig.key(Key::Space, NONE);
+}

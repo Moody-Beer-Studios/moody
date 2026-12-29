@@ -711,6 +711,27 @@ impl Project {
         self.all_tracks().into_iter().flat_map(|t| t.items()).map(Item::end).fold(0.0, f64::max)
     }
 
+    /// Where the first variation of a section starts, if there is one: the song is before it.
+    fn variations_from(&self) -> Option<f64> {
+        self.props.sections.iter().filter(|s| s.varies.is_some()).map(|s| s.start).min_by(f64::total_cmp)
+    }
+
+    /// The end of the last item of the song as it lies, seconds: of those before the first
+    /// variation of a section (`Section::varies`), which lie after the song.
+    pub fn song_end(&self) -> f64 {
+        let Some(from) = self.variations_from() else { return self.end() };
+        let items = self.all_tracks().into_iter().flat_map(|t| t.items()).filter(|i| i.start < from);
+        items.map(Item::end).fold(0.0, f64::max).min(from)
+    }
+
+    /// Where the song stops with variations after it: the end of its last item or section.
+    /// None without variations, where nothing lies past the song.
+    pub fn song_line(&self) -> Option<f64> {
+        let from = self.variations_from()?;
+        let sections = self.props.sections.iter().filter(|s| s.start < from).map(|s| s.end());
+        Some(sections.fold(self.song_end(), f64::max).min(from))
+    }
+
     pub fn track(&self, id: TrackId) -> Option<&Track> {
         self.all_tracks().into_iter().find(|t| t.id == id)
     }

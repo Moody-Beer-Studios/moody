@@ -156,7 +156,7 @@ impl RangeSpec {
     }
 
     pub fn resolve(&self, scope: &Scope) -> Result<Vec<Range>, String> {
-        let sections = scope.project.props.sections.iter().filter(|s| !s.is_marker());
+        let sections = scope.project.props.sections.iter().filter(|s| !s.is_marker() && s.varies.is_none());
         let arrangements = scope.project.props.arrangements.iter();
         let found: Vec<Range> = match self {
             RangeSpec::Arrangements => arrangements.map(|a| Range::Arrangement(a.id)).collect(),

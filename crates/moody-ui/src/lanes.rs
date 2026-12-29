@@ -497,7 +497,10 @@ impl App {
 
     /// The colour a section is drawn in: its own, or the next of the track palette.
     pub(crate) fn section_colour(&self, index: usize, section: &Section) -> [u8; 3] {
-        self.theme.own_or_palette(section.colour, index)
+        // A variation is in the colour of what it varies.
+        let sections = &self.session.project().props.sections;
+        let of = section.varies.and_then(|of| sections.iter().position(|s| s.id == of));
+        self.theme.own_or_palette(section.colour, of.unwrap_or(index))
     }
 
     /// Every section with the rectangle it is drawn in and picked by. A region is in its
@@ -1416,14 +1419,28 @@ impl App {
                 let places = self.entry_places(section.id);
                 let out = places.as_ref().is_some_and(|p| p.is_empty());
                 let fill = if selected { 0.5 } else { 0.3 } * if out { 0.4 } else { 1.0 };
-                clip.rect_filled(*r, 3.0, tint(colour, fill, theme.panel));
+                let varied = section.varies.is_some();
+                clip.rect_filled(*r, 3.0, tint(colour, if varied { fill * 0.5 } else { fill }, theme.panel));
+                if varied && !selected {
+                    crate::kit::button::dashed(&clip, *r, 3.0, Stroke::new(1.0, tint(colour, 1.0, theme.panel)), (4.0, 3.0));
+                }
                 clip.rect_filled(Rect::from_min_size(r.min, vec2(2.0, r.height())), 1.0, tint(colour, 1.0, theme.panel));
                 if selected {
                     clip.rect_stroke(*r, 3.0, Stroke::new(1.0, theme.accent), StrokeKind::Inside);
                 }
                 let at = pos2(r.left().max(sections.left()) + 6.0, r.center().y);
                 let ink = if out { theme.dim } else { theme.text };
-                let name = clip.with_clip_rect(*r).text(at, Align2::LEFT_CENTER, &section.name, FontId::proportional(11.0), ink);
+                let mut name =
+                    clip.with_clip_rect(*r).text(at, Align2::LEFT_CENTER, &section.name, FontId::proportional(11.0), ink);
+                if varied {
+                    let at = pos2(name.right() + 6.0, r.center().y);
+                    let font = FontId::proportional(10.0);
+                    let tag = clip.layout_no_wrap(crate::arrangements::VARIATION.into(), font, theme.accent);
+                    if at.x + tag.size().x + 4.0 <= r.right() {
+                        name = Rect::from_min_size(pos2(at.x, at.y - tag.size().y * 0.5), tag.size());
+                        clip.galley(name.min, tag, theme.accent);
+                    }
+                }
                 if let Some(places) = places.filter(|p| !p.is_empty()) {
                     // After the name, where there is room for it.
                     let at = pos2(name.right() + 8.0, r.center().y);
@@ -1435,6 +1452,11 @@ impl App {
             if let (Some(e), Some(field_rect)) = (editing_this, self.edit_rect(lanes, Pick::Section(section.id))) {
                 field(&clip, field_rect, &e.text, FontId::proportional(11.0));
             }
+        }
+        if let Some(end) = self.session.project().song_line() {
+            let x = self.x_of(lanes, end).round();
+            let line = Rect::from_min_max(pos2(x, sections.top()), pos2(x + 2.0, sections.bottom()));
+            clip.rect_filled(line, 0.0, theme.text.gamma_multiply(0.8));
         }
         self.draw_section_drop(painter, lanes);
 

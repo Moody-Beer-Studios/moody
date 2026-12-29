@@ -15,6 +15,10 @@ use eframe::egui::{self, Align2, CursorIcon, FontId, Painter, Pos2, Rect, Stroke
 use moody_model::{ArrangementId, MAX_REPEATS, SectionId};
 use serde_json::json;
 
+/// What the button before an entry's count does.
+const VARY: &str = "arrangement.make_variation";
+const REVERT: &str = "arrangement.revert_variation";
+
 const TOP_H: f32 = 18.0;
 const HEAD_H: f32 = 20.0;
 const ROW_H: f32 = 22.0;
@@ -92,6 +96,8 @@ pub struct EntryRow {
     /// Its place in the arrangement, counted from 0.
     pub index: usize,
     pub rect: Rect,
+    /// The fork that makes it different, or on a variation the arrow back.
+    pub vary: Rect,
     /// One time fewer, the count, one more, and the cross that takes it out.
     pub less: Rect,
     pub count: Rect,
@@ -208,7 +214,15 @@ impl App {
             }
             let square = |right: f32| Rect::from_min_size(pos2(rect.right() - right, rect.top() + 2.0), vec2(16.0, ROW_H - 6.0));
             let count = Rect::from_min_size(pos2(rect.right() - 68.0, rect.top()), vec2(24.0, ROW_H - 2.0));
-            rows.push(EntryRow { index, rect, less: square(86.0), count, more: square(42.0), remove: square(20.0) });
+            rows.push(EntryRow {
+                index,
+                rect,
+                vary: square(108.0),
+                less: square(86.0),
+                count,
+                more: square(42.0),
+                remove: square(20.0),
+            });
         }
         let regions = project.props.sections.iter().filter(|s| !s.is_marker());
         let mut available = Vec::new();
@@ -316,9 +330,18 @@ impl App {
         state.sections_scroll = state.sections_scroll.clamp(0.0, most(regions, layout.sections));
 
         let over = |r: &Rect| pointer.over.is_some_and(|p| r.contains(p));
+        if let Some(row) = layout.rows.iter().find(|row| over(&row.vary) && over(&layout.entries)) {
+            let times = self.shown_arrangement().and_then(|a| a.entries.get(row.index)).map_or(1, |e| e.times);
+            let (says, action) = match (self.entry_varied(row.index), times) {
+                (true, _) => ("Back to the section as the others play it", REVERT),
+                (false, 1) => ("Make this one different", VARY),
+                (false, _) => ("Make the last time different", VARY),
+            };
+            self.tip(&pointer, row.vary, says, action);
+        }
         let on_button = layout.tabs.iter().any(|(_, r)| over(r))
             || layout.buttons.iter().any(|(_, r)| over(r))
-            || layout.rows.iter().any(|row| over(&row.less) || over(&row.more) || over(&row.remove));
+            || layout.rows.iter().any(|row| over(&row.vary) || over(&row.less) || over(&row.more) || over(&row.remove));
         let icon = if self.zone.grip.held() || over(&layout.grip) {
             Some(CursorIcon::ResizeVertical)
         } else if self.arrangement_panel.drag.is_some_and(|d| d.moved) {
@@ -331,6 +354,12 @@ impl App {
         if let Some(icon) = icon {
             ui.ctx().set_cursor_icon(icon);
         }
+    }
+
+    /// Whether entry `index` of the arrangement shown plays a variation.
+    fn entry_varied(&self, index: usize) -> bool {
+        let section = self.shown_arrangement().and_then(|a| a.entries.get(index)).map(|e| e.section);
+        self.session.project().props.sections.iter().any(|s| Some(s.id) == section && s.varies.is_some())
     }
 
     fn arrangement_press(&mut self, p: Pos2, layout: &ArrangementLayout, now: f64) {
@@ -355,6 +384,10 @@ impl App {
             if row.remove.contains(p) {
                 self.did(places::ARR_REMOVE, Kind::Click);
                 self.act("arrangement.remove_entry", json!({ "entry": entry , "arrangement": self.shown_arg() }));
+            } else if row.vary.contains(p) {
+                let action = if self.entry_varied(row.index) { REVERT } else { VARY };
+                self.did(places::ARR_VARY, Kind::Click);
+                self.act(action, json!({ "entry": entry, "arrangement": self.shown_arg() }));
             } else if row.less.contains(p) {
                 self.press_on(places::ARR_LESS);
                 if times > 1 {
@@ -498,9 +531,18 @@ impl App {
         // The row of a section: a band of its colour, its name, and its length at `right`.
         let row = |clip: &Painter, r: Rect, id: SectionId, lit: bool, right: f32| {
             let Some((section, colour)) = colour_of(id) else { return };
-            clip.rect_filled(r, 3.0, tint(colour, if lit { 0.5 } else { 0.22 }, t.lane));
+            let varied = section.varies.is_some();
+            if lit || !varied {
+                clip.rect_filled(r, 3.0, tint(colour, if lit { 0.5 } else { 0.22 }, t.lane));
+            }
+            if varied {
+                let line = Stroke::new(1.0, tint(colour, 0.8, t.lane));
+                crate::kit::button::dashed(clip, r, 3.0, line, (3.0, 3.0));
+                let at = pos2(right - 34.0, r.center().y);
+                clip.text(at, Align2::RIGHT_CENTER, crate::arrangements::VARIATION, small.clone(), t.accent);
+            }
             clip.rect_filled(Rect::from_min_size(r.min, vec2(2.0, r.height())), 1.0, tint(colour, 1.0, t.lane));
-            let name = clip.with_clip_rect(Rect::from_min_max(r.min, pos2(right - 44.0, r.bottom())));
+            let name = clip.with_clip_rect(Rect::from_min_max(r.min, pos2(right - if varied { 84.0 } else { 44.0 }, r.bottom())));
             name.text(pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, &section.name, body.clone(), t.text);
             clip.text(pos2(right - 6.0, r.center().y), Align2::RIGHT_CENTER, length(section.len), small.clone(), t.dim);
         };
@@ -519,7 +561,10 @@ impl App {
                 for r in &layout.rows {
                     let Some(entry) = a.entries.get(r.index) else { continue };
                     let dragged = self.arrangement_panel.drag.is_some_and(|d| d.moved && d.what == Dragged::Entry(r.index));
-                    row(&clip, r.rect, entry.section, playing == Some(r.index), r.less.left() - 4.0);
+                    row(&clip, r.rect, entry.section, playing == Some(r.index), r.vary.left() - 2.0);
+                    let icon = if self.entry_varied(r.index) { crate::kit::Icon::Back } else { crate::kit::Icon::Vary };
+                    let state = crate::kit::State::hovered(r.vary, hover);
+                    crate::kit::button::small_icon(&clip, t, r.vary, icon, 12.0, t.dim, state);
                     let number = pos2(r.rect.left() + 18.0, r.rect.center().y);
                     clip.text(number, Align2::CENTER_CENTER, (r.index + 1).to_string(), FontId::monospace(10.0), t.dim);
                     for (square, sign, ready) in [(r.less, "-", entry.times > 1), (r.more, "+", entry.times < MAX_REPEATS)] {

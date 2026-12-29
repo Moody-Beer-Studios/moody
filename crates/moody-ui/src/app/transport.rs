@@ -5,10 +5,17 @@ use super::*;
 impl App {
     pub(crate) fn seek(&mut self, secs: f64) {
         self.stale = Some(self.engine.pos());
+        self.in_song = self.before_variations(secs);
         self.engine.seek(secs);
         self.heard = (secs, Instant::now());
         // A device's next callback may still report where it was; a stepped one cannot.
         self.hold_until = (!self.engine.stepped()).then(|| Instant::now() + Duration::from_millis(80));
+    }
+
+    /// Whether `secs` is in the song, with variations of its sections after it: played from
+    /// there it stops where the song does.
+    fn before_variations(&self, secs: f64) -> bool {
+        self.session.project().song_line().is_some_and(|end| secs < end - 1e-9)
     }
 
     pub(crate) fn toggle_play(&mut self) {
@@ -25,6 +32,7 @@ impl App {
             self.play_origin = Some(self.cursor());
             // An arrangement plays from the playhead when it is in one of its sections,
             // else from its first. Round a loop the timeline plays as it lies.
+            self.in_song = self.before_variations(self.cursor());
             self.sync_route();
             let from = self.arrangement_start(self.cursor()).filter(|_| self.route_sent.is_some()).unwrap_or(self.cursor());
             self.session.view_mut().cursor = from;
@@ -63,7 +71,7 @@ impl App {
     /// What the loop goes round while it is on: the range, else the whole song, from its
     /// start to where its last item ends. None for a song with nothing in it.
     pub fn loop_span(&self) -> Option<(f64, f64)> {
-        let song = || Some((0.0, self.session.project().end())).filter(|(_, end)| *end > 0.0);
+        let song = || Some((0.0, self.session.project().song_end())).filter(|(_, end)| *end > 0.0);
         self.looping.then(|| self.session.view().range.or_else(song)).flatten()
     }
 

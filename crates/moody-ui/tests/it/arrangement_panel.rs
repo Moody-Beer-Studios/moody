@@ -252,3 +252,23 @@ fn a_click_on_an_entry_while_playing_queues_it_outlined_from_the_next_bar_line()
     assert!((rig.cursor() - 4.5).abs() < 0.15, "the Chorus: {}", rig.cursor());
     assert_eq!(rig.app.entry_waiting_now(), None);
 }
+
+#[test]
+fn the_fork_makes_the_last_time_round_different_and_the_arrow_back_undoes_it() {
+    let mut rig = Rig::for_arranging("arranger-vary");
+    let row = rig.arranger().rows[2].clone();
+    rig.click(row.more.center(), NONE);
+    rig.click(rig.arranger().rows[2].vary.center(), NONE);
+    assert_eq!(rig.entries(), once(&["Intro", "Verse", "Chorus", "Chorus"]), "the last time is an entry of its own");
+    let said = |rig: &Rig, n: usize| rig.rows_said()[n].iter().any(|t| t == "variation");
+    assert_eq!((said(&rig, 2), said(&rig, 3)), (false, true), "{:?}", rig.rows_said());
+    let varied = rig.sections().iter().find(|s| s.varies.is_some()).unwrap().clone();
+    assert!((rig.cursor() - varied.start).abs() < 1e-6, "the playhead is on it");
+    let window = rig.arranger().rows.iter().map(|r| r.rect).reduce(|a, b| a.union(b)).unwrap();
+    rig.look_at("varied", window.union(rig.arranger().available[3].1).expand(6.0));
+
+    // The arrow back: the section again, the variation and its time gone.
+    rig.click(rig.arranger().rows[3].vary.center(), NONE);
+    assert_eq!(rig.entries()[2..], [("Chorus".to_string(), 2)]);
+    assert!(rig.sections().iter().all(|s| s.varies.is_none()));
+}

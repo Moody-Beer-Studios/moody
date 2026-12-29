@@ -18,6 +18,7 @@ pub(crate) const ARR_TAB: Place = Place(A, "Tab of the timeline or of an arrange
 pub(crate) const ARR_PLAY: Place = Place(A, "The ▶ before a tab");
 pub(crate) const ARR_BUTTON: Place = Place(A, "Button New, Duplicate, Rename, Delete or Apply");
 pub(crate) const ARR_ENTRY: Place = Place(A, "Entry of what plays");
+pub(crate) const ARR_VARY: Place = Place(A, "Entry's fork, or a variation's arrow back");
 pub(crate) const ARR_LESS: Place = Place(A, "Entry's − button");
 pub(crate) const ARR_MORE: Place = Place(A, "Entry's + button");
 pub(crate) const ARR_REMOVE: Place = Place(A, "Entry's cross");
@@ -95,6 +96,7 @@ const ACTED: &[Place] = &[
     TASK_TITLE,
     ARR_TAB,
     ARR_PLAY,
+    ARR_VARY,
     ARR_LESS,
     ARR_MORE,
     ARR_REMOVE,
@@ -146,6 +148,7 @@ const PRESSED: &[Place] = &[
     ARR_PLAY,
     ARR_BUTTON,
     ARR_ENTRY,
+    ARR_VARY,
     ARR_LESS,
     ARR_MORE,
     ARR_REMOVE,
@@ -228,6 +231,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ARR_ENTRY], Drag, Keys::ANY, "Moves the entry to the place the line shows when it is let go over the list. Let go on its own place or beside the list it stays.")
         .when("Starts after 4 points")
         .cursor("Grabbing"),
+    on(&[ARR_VARY], Click, Keys::ANY, "The fork gives the entry a variation of its section, after the end of the song, and puts the playhead there; an entry that plays more than once keeps its other times. On a variation the arrow makes it play the section again, and a variation nothing else plays goes. On the press, one undo step.")
+        .cursor("PointingHand"),
     on(&[ARR_LESS], Click, Keys::ANY, "The entry plays one time fewer, on the press. Holding does not repeat.")
         .when("It plays more than once")
         .cursor("PointingHand"),
