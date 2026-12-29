@@ -198,7 +198,6 @@ impl App {
             let lanes: std::collections::BTreeSet<moody_model::LaneId> =
                 project.tracks_flat().iter().flat_map(|(t, _)| t.lanes.iter().map(|l| l.id)).collect();
             self.take_h = view.take_heights.iter().filter(|(id, _)| lanes.contains(id)).map(|(id, h)| (*id, *h as f32)).collect();
-            self.pin_h = view.pin_heights.map(|h| h.map(|h| h as f32));
             let known = |ids: &std::collections::BTreeSet<TrackId>| {
                 ids.iter().copied().filter(|id| project.track(*id).is_some()).collect()
             };
@@ -265,7 +264,6 @@ impl App {
                 .map(|(id, h)| (*id, *h as f64))
                 .collect(),
             take_heights: self.take_h.iter().map(|(id, h)| (*id, *h as f64)).collect(),
-            pin_heights: self.pin_h.map(|h| h.map(f64::from)),
             pins_hidden: [self.session.view().master_hidden, self.session.view().monitor_hidden],
             cursor: self.cursor(),
             hidden: self.session.view().hidden.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
