@@ -57,6 +57,8 @@ pub(crate) enum Part {
     /// The sheet of *Notes to MIDI…* (`tomidi.rs`): inside the main window it covers a part of
     /// it; in a window of its own it is that window's.
     ToMidi,
+    /// The window *Apply groove* (`groovewindow.rs`), as the sheet above.
+    Groove,
     /// The field that asks what replaces an fx, hanging from a built-in window's name
     /// (`replacelist.rs`): it lies over the windows.
     ReplaceList,

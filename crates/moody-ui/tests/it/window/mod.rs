@@ -27,6 +27,7 @@ mod fades;
 mod flatten;
 mod free;
 mod fxlist;
+mod groove;
 mod groups;
 mod headers;
 mod history;

@@ -497,6 +497,7 @@ impl App {
     pub(super) fn editor_preview(&mut self, id: &str, args: Value) {
         let before = self.cursor();
         if !self.session.previewing() {
+            self.session.take_down();
             self.rest = Some(self.session.project().clone());
         }
         let result = self.session.preview(id, args);

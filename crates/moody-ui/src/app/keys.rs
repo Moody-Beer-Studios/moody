@@ -94,6 +94,7 @@ impl App {
             crate::lanes::TOGGLE_ALL => self.toggle_global_lanes(),
             crate::properties::PROPERTIES => self.properties_command(args["open"].as_bool().unwrap_or(false)),
             crate::tomidi::OPEN => self.open_notes_to_midi(),
+            crate::groovewindow::OPEN => self.open_groove(),
             crate::commands::SHOW_PATH => self.mixer_shows("path"),
             crate::commands::MIXER_SHOWS => self.mixer_shows(args["what"].as_str().unwrap_or_default()),
             "view.toggle_editor" => self.toggle_editor(),
@@ -256,6 +257,7 @@ impl App {
             || self.cue_escape()
             || (!self.hand.holding() && self.drop_spoken())
             || (!self.hand.holding() && self.to_midi.take().is_some())
+            || self.groove_escape()
         {
         } else if self.session.previewing() {
             // The range a drag of automation moved goes back with it.
