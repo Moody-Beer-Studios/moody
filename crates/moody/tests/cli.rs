@@ -17,7 +17,9 @@ fn help_and_h_list_every_command_and_open_no_window() {
         assert!(o.status.success(), "{flag}: {o:?}");
         let text = out(&o);
         assert!(text.starts_with("usage: moody"), "{flag}: {text}");
-        for command in ["render PROJECT", "mcp PROJECT", "import-reaper SONG.rpp", "--version", "MOODY_DEVICE"] {
+        for command in
+            ["render PROJECT", "mcp PROJECT", "import-reaper SONG.rpp", "compare OLDER NEWER", "--version", "MOODY_DEVICE"]
+        {
             assert!(text.contains(command), "{flag} lacks {command}: {text}");
         }
     }
@@ -25,9 +27,12 @@ fn help_and_h_list_every_command_and_open_no_window() {
 
 #[test]
 fn each_command_prints_its_own_help_either_way_round() {
-    for (command, usage) in
-        [("render", "usage: moody render"), ("mcp", "usage: moody mcp"), ("import-reaper", "usage: moody import-reaper")]
-    {
+    for (command, usage) in [
+        ("render", "usage: moody render"),
+        ("mcp", "usage: moody mcp"),
+        ("import-reaper", "usage: moody import-reaper"),
+        ("compare", "usage: moody compare"),
+    ] {
         for args in [vec![command, "--help"], vec![command, "-h"], vec!["help", command]] {
             let o = moody(&args);
             assert!(o.status.success(), "{args:?}: {o:?}");
@@ -53,4 +58,26 @@ fn an_unknown_option_or_command_to_help_is_refused_with_the_help() {
         let err = String::from_utf8_lossy(&o.stderr);
         assert!(err.starts_with("moody: no option or command") && err.contains("usage: moody"), "{args:?}: {err}");
     }
+}
+
+#[test]
+fn compare_says_what_a_version_changed_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = moody_model::Project::new();
+    project.tracks.push(moody_model::Track::new("Bass"));
+    let store = moody_core::Store::create(&dir.path().join("Song")).unwrap();
+    store.save(&project).unwrap();
+    let mut newer = project.clone();
+    newer.tracks[0].props.gain_db = -2.0;
+    let (next, _) = store.copy_to(&store.next_version(), &newer).unwrap();
+    let (a, b) = (store.dir().display().to_string(), next.dir().display().to_string());
+    let documents = || [&store, &next].map(|s| std::fs::read(s.document()).unwrap());
+    let before = documents();
+    let o = moody(&["compare", &a, &b]);
+    assert!(o.status.success(), "{o:?}");
+    assert_eq!(out(&o), "Mix\n  Bass: Fader down 2 dB: 0.0 → −2.0\n");
+    assert_eq!(out(&moody(&["compare", &a, &a])), "Song and Song are the same.\n");
+    assert_eq!(documents(), before);
+    assert_eq!(moody(&["compare", &a]).status.code(), Some(2));
+    assert_eq!(moody(&["compare", &a, "/nowhere"]).status.code(), Some(1));
 }

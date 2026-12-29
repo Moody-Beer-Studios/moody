@@ -53,6 +53,7 @@ mod variations;
 mod versions;
 mod visibility;
 mod warp;
+mod whatchanged;
 
 use std::fs;
 use std::path::{Path, PathBuf};
