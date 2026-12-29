@@ -51,9 +51,10 @@ ul.decided i, .logl i { color: var(--pg-accent); font-style: normal; font-size: 
 .was { font-size: 13px; color: var(--pg-faint); }
 .stub { font-size: 13px; color: var(--pg-faint); font-style: italic; }
 .builders { font-size: 13px; color: var(--pg-dim); border-top: 1px solid var(--pg-line); padding-top: 12px; }
-.card1 table { border-collapse: collapse; font-size: 14px; }
-.card1 th, .card1 td { text-align: left; vertical-align: top; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--pg-line); }
-.card1 th { color: var(--pg-dim); font-weight: 600; font-size: 12.5px; }
+/* a card's own tables, not those in the mock, which sits in the card too */
+.card1 table:where(:not(.win *)) { border-collapse: collapse; font-size: 14px; }
+.card1 th:where(:not(.win *)), .card1 td:where(:not(.win *)) { text-align: left; vertical-align: top; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--pg-line); }
+.card1 th:where(:not(.win *)) { color: var(--pg-dim); font-weight: 600; font-size: 12.5px; }
 
 .logl { display: grid; grid-template-columns: 7.2em minmax(0, 12em) minmax(0, 1fr); gap: 4px 14px; padding: 8px 0; border-bottom: 1px solid var(--pg-line); font-size: 14px; }
 .logl .d { color: var(--pg-faint); font: 12px/1.9 var(--f-mono); }
