@@ -3,6 +3,9 @@
 //! each pair of devices (B-7), the devices chosen, the rate and buffer each output device
 //! was last used at, the monitor section (X-8), how playback renders ahead (ARCHITECTURE
 //! §7) and the projects opened last (S-12). None of it is in a project.
+//!
+//! Several Moodys may run at once, each with this file in memory: one writes only what it
+//! changed, over what the others have written since.
 
 use moody_engine::{Choice, Listen, StopMode};
 use moody_model::{FxKind, FxSlot};
@@ -77,13 +80,25 @@ fn whole(v: &Value, key: &str) -> Option<u32> {
     v.get(key)?.as_u64().and_then(|n| u32::try_from(n).ok())
 }
 
+/// The object under `key`, or an empty one.
+fn object(v: &Value, key: &str) -> Map<String, Value> {
+    v.get(key).and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+fn recent(v: &Value) -> Vec<PathBuf> {
+    let listed = v.get("recent_projects").and_then(Value::as_array).into_iter().flatten();
+    listed.filter_map(Value::as_str).map(PathBuf::from).take(RECENT).collect()
+}
+
+fn read(path: &Path) -> Value {
+    std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
+}
+
 impl Machine {
     /// Reads the file at `path`. A missing or unreadable one gives an empty record, and
     /// whatever in it cannot be read is left as if it were not there.
     pub fn load(path: &Path) -> Self {
-        let read = std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
-        let read = read.unwrap_or(Value::Null);
-        let object = |key: &str| read.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+        let read = read(path);
         let devices = read.get("devices").map_or_else(Choice::default, |d| Choice {
             output: text(d, "output"),
             input: text(d, "input"),
@@ -110,18 +125,16 @@ impl Machine {
             Some("ring_out") => StopMode::RingOut,
             _ => StopMode::Instant,
         };
-        let recent = read.get("recent_projects").and_then(Value::as_array).cloned().unwrap_or_default();
-        let recent = recent.iter().filter_map(Value::as_str).map(PathBuf::from).take(RECENT).collect();
         Self {
             path: path.to_path_buf(),
-            round_trips: object("round_trips"),
+            round_trips: object(&read, "round_trips"),
             devices,
-            per_device: object("per_device"),
+            per_device: object(&read, "per_device"),
             monitor,
             monitor_fx,
             render_ahead,
             stop_mode,
-            recent,
+            recent: recent(&read),
             author: text(&read, "comment_author"),
         }
     }
@@ -131,10 +144,15 @@ impl Machine {
         if let Some(id) = self.author.as_deref().and_then(|a| a.parse().ok()) {
             return id;
         }
+        // Another Moody may have made it since.
+        self.author = text(&self.on_disk(), "comment_author");
+        if let Some(id) = self.author.as_deref().and_then(|a| a.parse().ok()) {
+            return id;
+        }
         let id = moody_model::AuthorId::new();
         self.author = Some(id.to_string());
         // Unwritten, it lasts this run, and the comments of this run keep one author.
-        let _ = self.save();
+        let _ = self.save(&["comment_author"]);
         id
     }
 
@@ -144,8 +162,9 @@ impl Machine {
 
     /// Remembers a measurement and writes the file.
     pub fn set_round_trip(&mut self, pair: &str, secs: f64) -> Result<(), String> {
+        self.round_trips.extend(object(&self.on_disk(), "round_trips"));
         self.round_trips.insert(pair.to_string(), json!(secs));
-        self.save()
+        self.save(&["round_trips"])
     }
 
     /// The rate and buffer `device` was last chosen at.
@@ -157,27 +176,28 @@ impl Machine {
     /// Remembers the devices chosen, and the rate and buffer of the output among them
     /// under `device`, the output device they go with; writes the file.
     pub fn set_devices(&mut self, devices: Choice, device: Option<&str>) -> Result<(), String> {
+        self.per_device.extend(object(&self.on_disk(), "per_device"));
         if let Some(device) = device {
             self.per_device.insert(device.to_string(), json!({ "rate": devices.rate, "buffer": devices.buffer }));
         }
         self.devices = devices;
-        self.save()
+        self.save(&["devices", "per_device"])
     }
 
     pub fn set_monitor(&mut self, monitor: MonitorSection) -> Result<(), String> {
         self.monitor = monitor;
-        self.save()
+        self.save(&["monitor"])
     }
 
     pub fn set_monitor_fx(&mut self, fx: Vec<FxSlot>) -> Result<(), String> {
         self.monitor_fx = fx;
-        self.save()
+        self.save(&["monitor_fx"])
     }
 
     /// Remembers how playback renders ahead; writes the file.
     pub fn set_playback(&mut self, render_ahead: Option<u32>, stop_mode: StopMode) -> Result<(), String> {
         (self.render_ahead, self.stop_mode) = (render_ahead, stop_mode);
-        self.save()
+        self.save(&["playback"])
     }
 
     /// The project folders opened last, the latest first, as far as they are still there.
@@ -197,19 +217,29 @@ impl Machine {
 
     /// The project that was at `from` is at `to` now, and is the latest; writes the file.
     pub fn moved(&mut self, from: &Path, to: &Path) -> Result<(), String> {
+        let disk = self.on_disk();
+        if disk.get("recent_projects").is_some() {
+            self.recent = recent(&disk);
+        }
         self.recent.retain(|dir| dir != from && dir != to);
         self.recent.insert(0, to.to_path_buf());
         self.recent.truncate(RECENT);
-        self.save()
+        self.save(&["recent_projects"])
     }
 
-    fn save(&self) -> Result<(), String> {
+    /// The file as it is now, which another Moody may have written since this one read it.
+    fn on_disk(&self) -> Value {
+        read(&self.path)
+    }
+
+    /// Writes the file: what is `changed` as it is here, the rest as it is in the file.
+    fn save(&self, changed: &[&str]) -> Result<(), String> {
         let fail = |e: std::io::Error| format!("{}: {e}", self.path.display());
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir).map_err(fail)?;
         }
         let (d, m) = (&self.devices, &self.monitor);
-        let whole = json!({
+        let mut whole = json!({
             "round_trips": self.round_trips,
             "devices": { "output": d.output, "input": d.input, "rate": d.rate, "buffer": d.buffer },
             "per_device": self.per_device,
@@ -222,8 +252,13 @@ impl Machine {
             "recent_projects": self.recent,
             "comment_author": self.author,
         });
+        if let (Some(whole), Value::Object(disk)) = (whole.as_object_mut(), self.on_disk()) {
+            whole.extend(disk.into_iter().filter(|(key, _)| !changed.contains(&key.as_str())));
+        }
         let text = serde_json::to_string_pretty(&whole).unwrap_or_default();
-        std::fs::write(&self.path, text + "\n").map_err(fail)
+        // In one step: another Moody never reads half of it, which would count as nothing.
+        let beside = self.path.with_extension(format!("{}.tmp", moody_model::system::process_id()));
+        std::fs::write(&beside, text + "\n").and_then(|()| std::fs::rename(&beside, &self.path)).map_err(fail)
     }
 }
 
@@ -233,6 +268,27 @@ mod tests {
 
     fn file(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("moody-machine-{}-{name}", std::process::id())).join("deep").join("settings.json")
+    }
+
+    #[test]
+    fn two_moodys_at_once_keep_each_other_s_changes() {
+        let path = file("two");
+        let (mut one, mut two) = (Machine::load(&path), Machine::load(&path));
+        one.opened(Path::new("/songs/Verse")).unwrap();
+        two.opened(Path::new("/songs/Chorus")).unwrap();
+        one.set_round_trip("a", 0.01).unwrap();
+        two.set_round_trip("b", 0.02).unwrap();
+        one.set_monitor(MonitorSection { dim: true, ..MonitorSection::default() }).unwrap();
+        two.opened(Path::new("/songs/Bridge")).unwrap();
+        let author = one.author();
+        assert_eq!(two.author(), author, "one person, whichever window they write in");
+        let again = Machine::load(&path);
+        let recent: Vec<_> = again.recent.iter().map(|p| p.display().to_string()).collect();
+        assert_eq!(recent, ["/songs/Bridge", "/songs/Chorus", "/songs/Verse"]);
+        assert_eq!((again.round_trip("a"), again.round_trip("b")), (Some(0.01), Some(0.02)));
+        assert!(again.monitor.dim, "opening a song in the other window leaves the monitors as set here");
+        assert_eq!(std::fs::read_dir(path.parent().unwrap()).unwrap().count(), 1, "nothing is left beside it");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
     }
 
     #[test]

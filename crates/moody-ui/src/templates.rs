@@ -76,19 +76,6 @@ fn folder_name(name: &str) -> String {
     name.trim().chars().map(|c| if c.is_control() || "/\\:".contains(c) { '-' } else { c }).collect()
 }
 
-/// A file in `dir` named as `file` is, with a number added when that is taken.
-fn free_name(dir: &Path, file: &Path) -> PathBuf {
-    let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "sound.wav".into());
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((stem, ext)) => (stem.to_string(), format!(".{ext}")),
-        None => (name.clone(), String::new()),
-    };
-    (1..)
-        .map(|n| if n == 1 { dir.join(&name) } else { dir.join(format!("{stem} ({n}){ext}")) })
-        .find(|p| !p.exists())
-        .unwrap_or_default()
-}
-
 impl App {
     /// Where templates are kept: `Templates/` beside the ideas.
     pub fn templates_dir(&self) -> PathBuf {
@@ -313,7 +300,7 @@ impl App {
         if !cfg!(target_os = "macos") || !trash.is_dir() {
             return self.message = format!("remove its folder by hand: {}", dir.display());
         }
-        match fs::rename(&dir, free_name(&trash, &dir)) {
+        match fs::rename(&dir, moody_core::free_name(&trash, &dir)) {
             Ok(()) => self.message = format!("The template “{name}” is in the Trash"),
             Err(e) => self.message = format!("cannot move “{name}” to the Trash: {e}"),
         }
@@ -374,20 +361,15 @@ impl App {
         if !coming.sources.is_empty() {
             let Some(here) = self.ensure_store() else { return };
             let audio = here.audio_dir();
-            if let Err(e) = fs::create_dir_all(&audio) {
-                return self.message = format!("cannot make {}: {e}", audio.display());
-            }
             for source in project.sources.iter_mut().filter(|s| coming.sources.iter().any(|c| c.id == s.id)) {
                 if self.session.project().sources.iter().any(|s| s.hash == source.hash) {
                     continue;
                 }
                 let file = store.resolve(&source.path);
-                let to = free_name(&audio, &file);
-                if fs::hard_link(&file, &to).is_err()
-                    && let Err(e) = fs::copy(&file, &to)
-                {
-                    return self.message = format!("cannot copy {}: {e}", file.display());
-                }
+                let to = match moody_core::bring(&audio, &file) {
+                    Ok(to) => to,
+                    Err(e) => return self.message = format!("cannot copy {}: {e}", file.display()),
+                };
                 source.path = here.source_path(&to);
             }
         }
@@ -400,15 +382,10 @@ impl App {
                 continue;
             }
             let Some(here) = self.ensure_store() else { return };
-            let files = here.files_dir();
-            let to = free_name(&files, &file);
-            let copied = fs::create_dir_all(&files).and_then(|()| match fs::hard_link(&file, &to) {
-                Ok(()) => Ok(()),
-                Err(_) => fs::copy(&file, &to).map(|_| ()),
-            });
-            if let Err(e) = copied {
-                return self.message = format!("cannot copy {}: {e}", file.display());
-            }
+            let to = match moody_core::bring(&here.files_dir(), &file) {
+                Ok(to) => to,
+                Err(e) => return self.message = format!("cannot copy {}: {e}", file.display()),
+            };
             moved.insert(path, here.source_path(&to));
         }
         for op in project.move_fx_files(&moved) {
