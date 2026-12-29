@@ -79,6 +79,57 @@ fn the_trackpad_view_draws_the_pads_beside_a_narrower_grid_and_a_finger_lights_i
 }
 
 #[test]
+fn a_trackpad_the_system_refuses_goes_to_set_pads_and_says_why_until_it_is_asked_for_again() {
+    let (mut rig, _) = drums("trackpad-refused");
+    rig.click(rig.editor().trackpad_button.unwrap().center(), NONE);
+    assert!(rig.app.trackpad_plays());
+    let why = "The trackpad was not given to Moody: Fingers play asks again";
+    rig.app.refuse_trackpad(why);
+    rig.frame(vec![], NONE);
+    assert!(!rig.app.trackpad_plays() && rig.editor().trackpad.is_some(), "the pointer is back, the view stays");
+    assert!(rig.status().iter().any(|s| s == why), "{:?}", rig.status());
+    rig.look("refused");
+    rig.click(rig.editor().trackpad_play.unwrap().center(), NONE);
+    assert!(rig.app.trackpad_plays(), "said once");
+}
+
+#[test]
+fn a_trackpad_whose_helper_is_missing_is_explained_with_a_button_that_sets_it_up() {
+    let (mut rig, _) = drums("trackpad-setup");
+    rig.click(rig.editor().trackpad_button.unwrap().center(), NONE);
+    for (old, title, button) in [(false, "Set up the trackpad", "Set up…"), (true, "Update the trackpad's helper", "Update…")]
+    {
+        rig.app.trackpad_needs_setup(old);
+        rig.frame(vec![], NONE);
+        rig.frame(vec![], NONE);
+        assert!(!rig.app.trackpad_plays());
+        let tp = rig.editor().trackpad.expect("the view stays");
+        let setup = tp.setup.expect("a button");
+        assert_eq!(rig.texts_in(setup), [button]);
+        let side = rig.texts_in(tp.side);
+        assert!(side.iter().any(|s| s == title) && side.iter().any(|s| s.contains("your password")), "{side:?}");
+        rig.look_at(button.trim_end_matches('…'), rig.editor().zone);
+        rig.click(setup.center(), NONE);
+        assert!(rig.app.trackpad_plays(), "it plays once it is set up");
+        assert!(rig.editor().trackpad.is_some_and(|tp| tp.setup.is_none() && !tp.layouts.is_empty()));
+    }
+
+    // While the system asks the view says so, and it says when it is done.
+    rig.app.trackpad_set_up(false);
+    rig.frame(vec![], NONE);
+    let tp = rig.editor().trackpad.unwrap();
+    assert!(tp.setup.is_none() && tp.layouts.is_empty(), "nothing to press a second time");
+    assert!(rig.texts_in(tp.side).iter().any(|s| s.contains("Waiting for your password")), "{:?}", rig.texts_in(tp.side));
+    rig.look_at("waiting", rig.editor().zone);
+    rig.app.trackpad_set_up(true);
+    rig.frame(vec![], NONE);
+    rig.frame(vec![], NONE);
+    assert!(rig.app.trackpad_plays() && !rig.editor().trackpad.unwrap().layouts.is_empty());
+    assert!(rig.status().iter().any(|s| s == "The trackpad is set up: put a finger down to play"), "{:?}", rig.status());
+    rig.look("done");
+}
+
+#[test]
 fn set_pads_gives_a_pad_a_drum_in_the_map_s_file_and_each_layout_keeps_its_own() {
     let test = "trackpad-set-pads";
     let (mut rig, _) = drums(test);

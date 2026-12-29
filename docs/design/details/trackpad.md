@@ -73,6 +73,17 @@ Try *Trackpad drums*, *Trackpad: step input* and *Trackpad: set pads* above. A p
 - Taps and scrolls are swallowed while a finger is down and for 0.3 s after the last lifts; a mouse's go through otherwise.
 - Not tried on a Mac yet by the build itself: the framework, the held pointer and how it feels need Beer's hands. The rig feeds frames as the framework gives them.
 
+**On Linux** (2026-12-29, Beer: a helper, and the system asks first)
+
+- Only root may read a trackpad, and Linux gives such rights to people, not to programs. A small helper, `moody-trackpad`, is started with `pkexec`: polkit asks for the person's password, or a fingerprint where its PAM stack takes one, once a run of Moody. `install.sh --no-password` leaves the question out.
+- It opens the trackpads only (found in sysfs, no other device is opened), gives up root for the person who asked, and sends fingers only while it holds the trackpad from everything else (`EVIOCGRAB`). So nothing can start it and watch unnoticed, and the desktop's taps, scrolls and three- and four-finger swipes do not get in the way of playing. *Hold the pointer still* is always on there.
+- It takes the trackpad once no finger is down, or the desktop would never hear that finger lift. It lets go at *Set pads*, Esc, when Moody leaves the front, ends, or has said nothing for 3 s.
+- The question takes the keyboard from Moody; that is not Moody leaving the front (`Trackpad::asking`). After a no the view goes to *Set pads*, the status line says why, and *Fingers play* asks again.
+- **Setting it up** (Beer, 2026-12-29: *“we should probably make it really easy”*): the `.deb` brings the helper. Elsewhere the view, where the settings are, says what the helper is and why the system asks, with *Set up…*; where the installed one is another version's, *Update…*. The button runs `install.sh --then-play` through `pkexec`, which goes on as the helper, so one password does for installing and playing. While the system asks, the view says it waits for the password; when it is done the settings are back and the status line says *The trackpad is set up*. After a no the view offers it again.
+- How loud: the contact's area (major × minor axis), else the pressure; a trackpad with neither plays every hit the same.
+- Tried on a real trackpad, an M1 MacBook Air with Omarchy (Beer, 2026-12-29): the area works well for how loud, and the password, Esc and *Fingers play* again do as they should.
+- Touch ID on the M1 is not supported by Omarchy yet (2026-12); Moody needs no change when it is.
+
 **To build**, each step useful alone (all built)
 
 - **The contacts** (`moody-ui/src/trackpad.rs`, macOS): MultitouchSupport loaded at run time, its frames turned into hits: a finger that lands, the peak of its contact over the window, through the learnt range to a velocity. No window needed: tests feed it frames and assert a soft landing is quieter than a spreading one, a resting finger never hits, a finger lifted before the window ends still hits, and two trackpads' contacts are kept apart.
@@ -83,6 +94,6 @@ Try *Trackpad drums*, *Trackpad: step input* and *Trackpad: set pads* above. A p
 
 **In the code**
 
-- Built: `crates/moody-ui/src/trackpad/` (`mod.rs` from frames to hits, `LEARNT_FROM` 32, `AFTER_LIFT` 0.3 s; `mac.rs` the framework and holding the pointer); `editor/trackpad.rs` (the view, `COLUMN` 528 pt: picture 300, settings 200); `kit/trackpad.rs` (`ASPECT` 1.6, a flash 0.25 s); `drummap.rs` `MapPads`; `TrackpadIn` and `Engine::set_trackpad` in `moody-engine`; `TRACKPAD_PORT` in `moody-model`; window tests in `moody-ui/tests/it/trackpad.rs`.
+- Built: `crates/moody-ui/src/trackpad/` (`mod.rs` from frames to hits, `LEARNT_FROM` 32, `AFTER_LIFT` 0.3 s; `mac.rs` the framework and holding the pointer, `linux.rs` the helper's frames, `STILL` 8 ms); `crates/moody-trackpad` the helper (`evdev.rs` the kernel's events, `lib.rs` what the two say to each other) and `packaging/linux/trackpad` its polkit policy and installer; `editor/trackpad.rs` (the view, `COLUMN` 528 pt: picture 300, settings 200); `kit/trackpad.rs` (`ASPECT` 1.6, a flash 0.25 s); `drummap.rs` `MapPads`; `TrackpadIn` and `Engine::set_trackpad` in `moody-engine`; `TRACKPAD_PORT` in `moody-model`; window tests in `moody-ui/tests/it/trackpad.rs`.
 - The spike: `spikes/drumpad` on branch `claude/project-thread-yyf7vk` (`src/mac.rs`: the framework, the 96-byte contact, holding the pointer; `src/touch.rs`: from frames to hits, the learnt range).
 - Used as built: `MidiIn` in `crates/moody-model/src/midi.rs`; step input in `crates/moody-ui/src/editor/step.rs` and `Engine::set_step_midi`; drum maps in `crates/moody-ui/src/drummap.rs` and `editor/maps.rs`; an AppKit event monitor as `menubar.rs` `watch_keys` has one. The mock: `mock/20-trackpad.js`.

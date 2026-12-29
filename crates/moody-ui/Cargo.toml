@@ -54,6 +54,8 @@ wayland-client.workspace = true
 wayland-protocols.workspace = true
 x11rb.workspace = true
 libc.workspace = true
+# What the trackpad's helper says (`trackpad/linux.rs`).
+moody-trackpad.workspace = true
 
 # The menu bar. These four are in the build already, through winit.
 [target.'cfg(target_os = "macos")'.dependencies]

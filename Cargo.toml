@@ -31,6 +31,7 @@ moody-model = { path = "crates/moody-model" }
 moody-plugins = { path = "crates/moody-plugins" }
 moody-reaper = { path = "crates/moody-reaper" }
 moody-report = { path = "crates/moody-report" }
+moody-trackpad = { path = "crates/moody-trackpad" }
 moody-ui = { path = "crates/moody-ui" }
 moody-update = { path = "crates/moody-update" }
 

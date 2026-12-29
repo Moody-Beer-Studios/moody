@@ -84,6 +84,7 @@ pub(crate) const TRACKPAD_MODE: Place = Place(Z, "Trackpad view button: Fingers 
 pub(crate) const TRACKPAD_CHOICE: Place =
     Place(Z, "Trackpad view chip: a layout, Step input, a drum for the chosen pad; the notes' octave, holding and moving");
 pub(crate) const TRACKPAD_PAD: Place = Place(Z, "Pad in the Trackpad view's picture");
+pub(crate) const TRACKPAD_SETUP: Place = Place(Z, "Trackpad view button: Set up…, or Update… (Linux)");
 pub(crate) const TRACKPAD_REST: Place = Place(Z, "Trackpad view elsewhere: around the picture, the settings' words");
 
 const BUTTONS: &[Place] = &[
@@ -109,6 +110,7 @@ const BUTTONS: &[Place] = &[
     TRACKPAD_BUTTON,
     TRACKPAD_MODE,
     TRACKPAD_CHOICE,
+    TRACKPAD_SETUP,
 ];
 /// The gain line: a point of it is within 6 points of the pointer, the line within 5.
 const GAIN: &[Place] = &[GAIN_POINT, GAIN_LINE];
@@ -183,6 +185,7 @@ const NO_MENU: &[Place] = &[
     TRACKPAD_BUTTON,
     TRACKPAD_MODE,
     TRACKPAD_CHOICE,
+    TRACKPAD_SETUP,
     TRACKPAD_PAD,
     TRACKPAD_REST,
 ];
@@ -252,6 +255,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TRACKPAD_MODE], Click, Keys::ANY, "Fingers play: the trackpad is the pads, the pointer held still, its taps and scrolls drums; Escape, Set pads or Moody leaving the front gives it back. Set pads (Pointer on notes): the trackpad is the pointer again, and a click on a pad chooses it. On the press."),
     on(&[TRACKPAD_CHOICE], Click, Keys::ANY, "A layout cuts the trackpad into those pads, each layout keeping its own; Off and On are Step input, as the Step button; a drum gives the chosen pad that row of the map, or Nothing. A change to the pads is a change to the drum map, one undo step. On notes: a layout, − and + an octave, what a held finger does and what moving it sends, kept with the track, one undo step each."),
     on(&[TRACKPAD_PAD], Click, Keys::ANY, "Chooses the pad (outlined in Set pads, where the settings list what it can play) and sounds its drum, or its note or chord, through the track's instrument."),
+    on(&[TRACKPAD_SETUP], Click, Keys::ANY, "Installs the helper that reads the trackpad for Moody, or its new version, on the press: the system asks for the password, and the trackpad then plays.")
+        .when("On Linux, while the helper is not installed or is another version's"),
     nothing(&[TRACKPAD_PAD, TRACKPAD_REST], Drag, Keys::ANY, "the pads are played with fingers on the trackpad, not dragged"),
     nothing(&[TRACKPAD_REST], Click, Keys::ANY, "the picture's frame and the settings' words are shown only"),
     // The head's buttons.
@@ -568,5 +573,5 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[RULER], Escape, Keys::ANY, "Lets go of the playhead, which stays where it got to."),
     on(&[KEY_BUTTON, KEY_ROOT, KEY_SCALE, KEY_FRAME], Escape, Keys::ANY, "Closes the key chooser; a key the press set stays."),
     on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, STEP, GRID_CHOICE, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE, LANE_NAME, VIEW_BUTTON, GAIN_MENU, LINKED_BUTTON, PITCH_NOTE, PITCH_GROUND], Escape, Keys::ANY, AS_NO_BUTTON),
-    on(&[TRACKPAD_BUTTON, TRACKPAD_MODE, TRACKPAD_CHOICE, TRACKPAD_PAD, TRACKPAD_REST], Escape, Keys::ANY, "As with no button down; while the trackpad plays, Escape gives it back first (Set pads)."),
+    on(&[TRACKPAD_BUTTON, TRACKPAD_MODE, TRACKPAD_CHOICE, TRACKPAD_SETUP, TRACKPAD_PAD, TRACKPAD_REST], Escape, Keys::ANY, "As with no button down; while the trackpad plays, Escape gives it back first (Set pads)."),
 ];

@@ -277,7 +277,7 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Trackpad",
         "trackpad_hold_pointer",
         "Hold the pointer still",
-        "While the trackpad plays drums the pointer stays where it was, so that drumming neither moves it nor clicks somewhere else",
+        "While the trackpad plays drums the pointer stays where it was, so that drumming neither moves it nor clicks somewhere else (on Linux it always does)",
         one of &["on", "off"], "on"
     ),
     setting!(
