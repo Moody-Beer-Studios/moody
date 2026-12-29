@@ -31,11 +31,21 @@ pub(crate) enum Lower {
     History,
     /// The MIDI controller drawn as a panel (`controller/`).
     Controller,
+    /// The headphone mixes (`cuewindow.rs`).
+    Cues,
 }
 
 impl Lower {
-    pub const ALL: [Lower; 7] =
-        [Lower::Mixer, Lower::Render, Lower::Media, Lower::Editor, Lower::Arrangement, Lower::History, Lower::Controller];
+    pub const ALL: [Lower; 8] = [
+        Lower::Mixer,
+        Lower::Render,
+        Lower::Media,
+        Lower::Editor,
+        Lower::Arrangement,
+        Lower::History,
+        Lower::Controller,
+        Lower::Cues,
+    ];
 
     /// As the view file keeps it.
     pub fn name(self) -> &'static str {
@@ -47,6 +57,7 @@ impl Lower {
             Lower::Arrangement => "arrangement",
             Lower::History => "history",
             Lower::Controller => "controller",
+            Lower::Cues => "headphones",
         }
     }
 
@@ -69,13 +80,14 @@ impl Lower {
             Lower::Arrangement => Some(4),
             Lower::History => Some(5),
             Lower::Controller => Some(6),
+            Lower::Cues => Some(7),
         }
     }
 
     /// A task (the design page's `lower`): opened, used and closed, always in a window of its
     /// own, never in the lower zone. Nothing in it follows the playhead.
     pub fn task(self) -> bool {
-        matches!(self, Lower::Render | Lower::Media | Lower::Arrangement | Lower::History | Lower::Controller)
+        !matches!(self, Lower::Mixer | Lower::Editor)
     }
 
     /// Its window's title.
@@ -88,6 +100,7 @@ impl Lower {
             Lower::Arrangement => "Arrangement",
             Lower::History => "Undo history",
             Lower::Controller => "Controller",
+            Lower::Cues => "Headphone mixes",
         }
     }
 
@@ -317,6 +330,7 @@ impl App {
         }
         self.finish_level_edit(true);
         self.finish_render_edit(true);
+        self.finish_cue_name(true);
         // A filter out of sight takes no more typing, and an edge out of sight is let go:
         // the next press on it starts afresh.
         self.mixer.filtering = false;
@@ -463,6 +477,7 @@ impl App {
             Lower::Arrangement => self.arrangement_panel(ui, &painter, zone),
             Lower::History => self.history_panel(ui, &painter, zone),
             Lower::Controller => self.controller_panel(ui, &painter, zone),
+            Lower::Cues => self.cue_panel(ui, &painter, zone),
         }
         self.show_tip(ui);
     }

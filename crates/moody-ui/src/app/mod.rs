@@ -640,6 +640,8 @@ pub struct App {
     pub(crate) arrangement_panel: crate::arrpanel::ArrangementPanel,
     /// The History window's scroll (`historywindow.rs`).
     pub(crate) history: crate::historywindow::HistoryWindow,
+    /// The headphone mixes' window (`cuewindow.rs`).
+    pub(crate) cue_window: crate::cuewindow::CueWindow,
     /// The MIDI controllers drawn, and the window that shows one (`controller/`).
     pub(crate) controllers: crate::controller::Controllers,
     /// The MIDI editor: the item it edits, its view, its gesture and the drum maps (`editor/`).
@@ -884,6 +886,7 @@ impl App {
             click: Default::default(),
             arrangement_panel: Default::default(),
             history: Default::default(),
+            cue_window: Default::default(),
             controllers: Default::default(),
             editor: Default::default(),
             files: Default::default(),
@@ -1495,6 +1498,7 @@ impl App {
                 None => self.engine.set_project(other.as_ref().unwrap_or(self.session.project()), &self.media),
             }
             self.synced = Some(self.session.revision());
+            self.follow_heard_cue();
         }
         // The input is open while a track is armed, so that `R` records at once, and while
         // the settings window shows its levels.

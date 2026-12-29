@@ -1,8 +1,8 @@
 //! The master and the monitor as two rows pinned under the tracks' headers, as their strips
 //! stand at the end of the mixer: the tracks scroll beneath them. Each is a header in the
 //! tracks' columns: its name, the level block (the master's meter and gain; the monitor's
-//! level, which has no meter) and, on line 2, the master's fx and the monitor's Dim, Mono
-//! and Swap; the monitor's Mute stands in the tracks' M column. They are not tracks: not
+//! level, which has no meter) and, on line 2, the master's fx and the monitor's Dim, Mono,
+//! Swap and Phones; the monitor's Mute stands in the tracks' M column. They are not tracks: not
 //! selected, moved or dropped on, and their lane side is ground alone. Each is hidden and
 //! shown on its own (`track.toggle_hidden`), and has a height of its own once its upper
 //! edge was dragged: they stand on the timeline's end, so it is that edge that moves.
@@ -54,6 +54,8 @@ pub struct PinnedRow {
     pub mute: Option<Rect>,
     /// The monitor's Dim, Mono and Swap, on line 2.
     pub words: [Option<Rect>; 3],
+    /// After them *Phones*, which opens the headphone mixes.
+    pub phones: Option<Rect>,
 }
 
 /// Where the pinned rows are: the master's, and under it the monitor's, each while shown.
@@ -169,6 +171,7 @@ impl App {
                 true => [0, 1, 2].map(|n| next(button::head_word_width(SWITCHES[n].0) + 4.0)),
                 false => [None; 3],
             };
+            let phones = if monitor { next(button::head_word_width("Phones") + 4.0) } else { None };
             let mute = monitor.then_some(head.buttons[0]);
             // The name has the room of the letters a pinned row lacks.
             let name_right = mute.map_or(head.level.left() - 6.0, |m| m.left() - 3.0);
@@ -182,6 +185,7 @@ impl App {
                 fx,
                 mute,
                 words,
+                phones,
             }
         };
         Some(PinnedLayout {
@@ -209,7 +213,7 @@ impl App {
             false if on(row.fx) => headers::PIN_MASTER_FX,
             false => headers::PIN_MASTER,
             true if row.level.contains(p) => headers::PIN_MONITOR_LEVEL,
-            true if on(row.mute) || row.words.iter().any(|r| on(*r)) => headers::PIN_MONITOR_BUTTON,
+            true if on(row.mute) || on(row.phones) || row.words.iter().any(|r| on(*r)) => headers::PIN_MONITOR_BUTTON,
             true => headers::PIN_MONITOR,
         }
     }
@@ -266,6 +270,9 @@ impl App {
             if let Some(n) = rects.iter().position(|r| r.is_some_and(|r| r.contains(p))) {
                 self.does(Kind::Click);
                 self.audio_command(SWITCHES[n].1, &Value::Null);
+            } else {
+                self.does(Kind::Click);
+                self.toggle_lower(crate::panel::Lower::Cues);
             }
         }
         true
@@ -449,6 +456,20 @@ impl App {
                 let font = egui::FontId::proportional(11.0);
                 clip.text(r.center(), egui::Align2::CENTER_CENTER, SWITCHES[n].0, font, look.ink);
             }
+            if let Some(r) = row.phones {
+                let (heard, gone, _) = self.phones_button();
+                let look = match (heard, state(r)) {
+                    (true, state) => t.head_lit(state, t.accent),
+                    (false, State::Rest | State::NotNow) => t.head_group(false),
+                    (false, state) => t.head_button(state, false, true),
+                };
+                button::head_ground(&clip, r, look);
+                let ink = if gone && !heard { t.armed } else { look.ink };
+                if gone {
+                    button::edge(&clip, r, button::HEAD_R, t.armed);
+                }
+                clip.text(r.center(), egui::Align2::CENTER_CENTER, "Phones", egui::FontId::proportional(11.0), ink);
+            }
         }
         // The line the tracks scroll under.
         let top = layout.rect.top();
@@ -478,6 +499,9 @@ impl App {
             if let Some(r) = r {
                 self.tip_of(pointer, r, action);
             }
+        }
+        if let Some(r) = monitor.phones {
+            self.tip(pointer, r, self.phones_button().2, crate::cuewindow::TOGGLE);
         }
         let says = "The monitor's level: what you hear, never what is rendered";
         self.tip(pointer, monitor.level, says, "");

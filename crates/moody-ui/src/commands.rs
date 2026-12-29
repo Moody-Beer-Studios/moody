@@ -232,6 +232,9 @@ const EDITOR_REMOVE_LANE_PARAMS: &[Param] =
     &[Param::num("lane", "The lane, counted from 1 at the top; 0 is the last", Some(0.0))];
 const MONITOR_LEVEL_PARAMS: &[Param] = &[Param::num("db", "The monitor level in decibels, apart from the master's fader", None)];
 
+const HEAR_CUE_PARAMS: &[Param] = &[Param::text("mix", "A headphone mix's id or name; empty is the main mix again", None)];
+const NAME_CUE_PARAMS: &[Param] = &[Param::text("mix", "A headphone mix's id", None)];
+
 const fn with(id: &'static str, title: &'static str, also: &'static str, params: &'static [Param]) -> Command {
     Command { id, title, also, params, listed: true }
 }
@@ -988,6 +991,24 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("monitor.toggle_swap", "Swap left and right in the monitors", "monitor section, reverse stereo, flip channels"),
     command("monitor.toggle_mute", "Mute the monitors or unmute them", "monitor section, cut, silence speakers"),
     with("monitor.set_level", "Set the monitor level", "monitor section, volume, speakers, headphones", MONITOR_LEVEL_PARAMS),
+    command(
+        crate::cuewindow::TOGGLE,
+        "Headphone mixes",
+        "cue mix, monitor mix, in-ear, in ear, iem, phones, foldback, musicians, what the band hears",
+    ),
+    with(
+        crate::cuewindow::HEAR,
+        "Listen to a headphone mix",
+        "cue mix, in-ear, phones, solo cue, check what the singer hears, main mix again",
+        HEAR_CUE_PARAMS,
+    ),
+    Command {
+        id: crate::cuewindow::NAME,
+        title: "Type a headphone mix's name in its window",
+        also: "",
+        params: NAME_CUE_PARAMS,
+        listed: false,
+    },
     command("settings.open", "Settings…", "preferences, options, configuration, settings window"),
     command(
         "about.open",

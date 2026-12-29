@@ -235,7 +235,7 @@ fn chains(t: &Txn, text: &str) -> Result<Vec<Chain>, Error> {
     }
 }
 
-fn track_arg(t: &Txn, text: &str) -> Result<TrackId, Error> {
+pub(crate) fn track_arg(t: &Txn, text: &str) -> Result<TrackId, Error> {
     let id: TrackId = text.trim().parse().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
     match t.project().tracks_flat().iter().any(|(track, _)| track.id == id) {
         true => Ok(id),
@@ -576,7 +576,7 @@ fn edit_send(t: &mut Txn, a: &Args, change: impl FnOnce(&mut Vec<Send>, usize)) 
 }
 
 /// What `track.set_output` was given: device outputs, or none of its own ("master").
-fn output_arg(text: &str) -> Result<Option<Output>, Error> {
+pub(crate) fn output_arg(text: &str) -> Result<Option<Output>, Error> {
     let text = text.trim();
     if text.is_empty() || ["master", "main", "mix"].contains(&text.to_lowercase().as_str()) {
         return Ok(None);

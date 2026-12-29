@@ -21,6 +21,7 @@ mod automation;
 mod board;
 mod comments;
 mod controller;
+mod cues;
 mod editing;
 mod fades;
 mod flatten;

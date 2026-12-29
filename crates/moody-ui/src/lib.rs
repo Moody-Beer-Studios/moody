@@ -29,6 +29,7 @@ mod comments;
 mod context;
 mod controller;
 mod controllers;
+mod cuewindow;
 mod devicemaps;
 mod drummap;
 mod editor;
@@ -122,6 +123,7 @@ pub use colourpicker::ColourPickerLayout;
 pub use commentlist::{CommentListLayout, Filter as CommentFilter};
 pub use comments::{CommentPin, ConversationLayout, PinOn};
 pub use controller::{ControlAt, ControllerLayout, drawing::Kind as ControlKind};
+pub use cuewindow::{CueCell, CueHead, CueLayout, CueRow};
 pub use editor::{
     AudioView, Dot as FollowDot, EditorLane, EditorLayout, EditorRow, FollowLayout, FormantHandle, Found, LaneShows, NoteEnd,
     PitchButton, PitchCut, PitchLayout, TrackpadLayout, WaveLayout, note_label,

@@ -105,6 +105,9 @@ impl App {
             id if id.starts_with("trackpad.") => self.trackpad_command(id, &args),
             id if id.starts_with("render.") => self.render_command(id, &args),
             "monitor.add_fx" | "monitor.remove_fx" | "monitor.toggle_fx_bypass" => self.monitor_fx_command(id, &args),
+            crate::cuewindow::TOGGLE => self.toggle_lower(Lower::Cues),
+            crate::cuewindow::HEAR => self.hear_cue(args["mix"].as_str().unwrap_or_default()),
+            crate::cuewindow::NAME => self.name_cue(args["mix"].as_str().unwrap_or_default()),
             id if id.starts_with("audio.") || id.starts_with("monitor.") => self.audio_command(id, &args),
             id if id.starts_with("assistant.") => self.assistant_command(id, &args),
             id if id.starts_with("media.") => self.media_command(id, &args),
@@ -247,6 +250,7 @@ impl App {
             || self.input_menu.take().is_some()
             || self.cancel_section_drag()
             || self.pinned_escape()
+            || self.cue_escape()
             || (!self.hand.holding() && self.drop_spoken())
             || (!self.hand.holding() && self.to_midi.take().is_some())
         {
@@ -353,6 +357,9 @@ impl App {
         } else if self.render.editing.is_some() {
             self.held.clear();
             self.render_input(&events);
+        } else if self.cue_window.naming.is_some() {
+            self.held.clear();
+            self.cue_name_input(&events);
         } else if self.rename.is_some() {
             self.held.clear();
             self.rename_input(&events);

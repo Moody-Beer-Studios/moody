@@ -27,15 +27,16 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .cql.main b { color: var(--dim); } .cql.none i, .cql.none s { display: none; } .cql.out b { text-decoration: line-through; } .cql.out i, .cql.out s { display: none; }
 .win .cqc .sw { all: unset; width: 12px; height: 18px; display: grid; place-items: center; cursor: pointer; flex: none; } .cqc .sw::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--meter); } .cqc .sw.o::before { background: none; box-shadow: inset 0 0 0 1.5px var(--dim); }
 .cqf { border-top: 1px solid var(--line); padding: 8px 10px; color: var(--dim); font-size: 11px; line-height: 1.45; }
-.win .word.cqgone { color: var(--armed); box-shadow: inset 0 0 0 1px var(--armed); } .win .word.cqhear { background: var(--accent); color: var(--bg); }
+.win .word.cqgone, .win .sbt.cqgone { color: var(--armed); box-shadow: inset 0 0 0 1px var(--armed); } .win .word.cqhear, .win .sbt.cqhear { background: var(--accent); color: var(--bg); }
 .cqadd { padding: 10px; }
 </style>`);
 
 // a mix: name, the first of its two outputs, its own level, muted, and a level for each track that has one of its own
-const CQ0 = () => ({ shown: false, hear: null, open: new Set(['gtr']), edit: null, mixes: [
+const CQ0 = () => ({ hear: null, open: new Set(['gtr']), edit: null, mixes: [] });
+const cqTwo = () => [
   { n: 'Drummer', out: 3, vol: 0, mute: false, own: { click: 6, gtr: -4 }, off: {} },
-  { n: 'Guitarist', out: 5, vol: -3, mute: false, own: { vox: 3, click: -8, gl: -6 }, off: { fx: true } }] });
-const CQ = CQ0(); // shown: only on its own card while it is a proposal
+  { n: 'Guitarist', out: 5, vol: -3, mute: false, own: { vox: 3, click: -8, gl: -6 }, off: { fx: true } }];
+const CQ = CQ0();
 const cqOuts = o => `Outputs ${o}–${o + 1}`, cqDev = () => AS_OUT[asOut()];
 const cqGone = m => m.out + 1 > cqDev().ch, cqAnyGone = () => CQ.mixes.some(cqGone);
 const cqWhy = m => `${cqOuts(m.out)} are not on ${cqDev().n}, which has ${cqDev().ch}`;
@@ -80,7 +81,10 @@ const drawWindowsBeforeCq = drawWindows;
 drawWindows = () => { drawWindowsBeforeCq(); if (!S.wopen.cues) return; S.task.cues = S.task.cues || { x: 330, y: 96 }; owin('cues', 'Headphone mixes', S.task.cues, 158 + 128 + Math.max(1, CQ.mixes.length) * 172 + 112, 436, cqWindow(), 'task'); // eslint-disable-line no-func-assign
   const i = win.querySelector('.cqh input'); if (i) setTimeout(() => { i.focus(); i.select(); }); };
 const pinnedBeforeCq = pinnedHTML;
-pinnedHTML = () => !CQ.shown ? pinnedBeforeCq() : pinnedBeforeCq().replace(/(data-v="swap"[^>]*>Swap<\/button>)/, `$1<button class="word ${CQ.hear != null ? 'cqhear' : cqAnyGone() ? 'cqgone' : ''}" data-act="cqwin" ${tip(CQ.hear != null ? `You hear ${CQ.mixes[CQ.hear].n}’s mix` : cqAnyGone() ? cqSay() : 'What each musician hears', '', 'view.headphone_mixes')}>Phones</button>`); // eslint-disable-line no-func-assign
+const cqTip = () => tip(CQ.hear != null ? `You hear ${CQ.mixes[CQ.hear].n}’s mix` : cqAnyGone() ? cqSay() : 'What each musician hears', '', 'view.headphone_mixes'), cqLook = () => CQ.hear != null ? 'cqhear' : cqAnyGone() ? 'cqgone' : '';
+pinnedHTML = () => pinnedBeforeCq().replace(/(data-v="swap"[^>]*>Swap<\/button>)/, `$1<button class="word ${cqLook()}" data-act="cqwin" ${cqTip()}>Phones</button>`); // eslint-disable-line no-func-assign
+const monitorBeforeCq = monitorStrip;
+monitorStrip = () => monitorBeforeCq().replace('<div class="slot add"', `<button class="sbt ${cqLook()}" data-act="cqwin" ${cqTip()}>Phones</button><div class="slot add"`); // eslint-disable-line no-func-assign
 { // a level dragged, as every level block; a double click goes back to the main mix's
   let d = null, last = { t: 0, v: '' };
   const put = db => { const { k, m, id } = cqAt(d.v); if (k < 0) byId(id).vol = db; else if (!id) m.vol = db; else { delete m.off[id]; m.own[id] = db; } };
@@ -100,7 +104,7 @@ pinnedHTML = () => !CQ.shown ? pinnedBeforeCq() : pinnedBeforeCq().replace(/(dat
   win.addEventListener('contextmenu', e => { const c = e.target.closest && e.target.closest('[data-cqm]'); if (!c) return; e.preventDefault(); e.stopImmediatePropagation(); more(c, e.clientX, e.clientY); }, true);
 }
 { const resetWas = resetExtras; resetExtras = () => { resetWas(); Object.assign(CQ, CQ0()); S.wopen.cues = false; S.task.cues = null; }; } // eslint-disable-line no-func-assign
-const cqDemo = (o, wopen = true) => { calm(); CQ.shown = true; AS.out = 'helix'; S.lower = false; S.wopen.cues = wopen; Object.assign(CQ, o); S.msg = 'Phones, in the monitor’s row, opens the headphone mixes'; };
+const cqDemo = (o, wopen = true) => { calm(); AS.out = 'helix'; S.lower = false; S.wopen.cues = wopen; Object.assign(CQ, { mixes: cqTwo() }, o); S.msg = 'Phones, in the monitor’s row, opens the headphone mixes'; };
 Object.assign(DEMOS, {
   cues: () => cqDemo({}),
   cuesgone: () => { cqDemo({}); AS.plugged = false; S.msg = cqSay(); },

@@ -26,8 +26,8 @@ pub(crate) const MONITOR_W: f32 = 72.0;
 #[derive(Clone, Debug)]
 pub struct MonitorLayout {
     pub rect: Rect,
-    /// Dim, Mono, Swap and Mute.
-    pub buttons: [Rect; 4],
+    /// Dim, Mono, Swap, Mute and Phones.
+    pub buttons: [Rect; 5],
     pub fader: Rect,
     pub level: Rect,
     pub name: Rect,
@@ -56,8 +56,8 @@ impl MonitorLayout {
         let top = rect.top() + 6.0;
         let room = |buttons_h: f32| ((fader.bottom() - min_fader - 6.0 - (top + buttons_h + 2.0)) / BUTTON_H).floor();
         // A button a row; two a row when that leaves no room for a single fx.
-        let paired = total > 0 && room(4.0 * (BUTTON_H + 4.0)) < 2.0;
-        let buttons = [0, 1, 2, 3].map(|n| match paired {
+        let paired = room(5.0 * (BUTTON_H + 4.0)) < if total > 0 { 2.0 } else { 1.0 };
+        let buttons = [0, 1, 2, 3, 4].map(|n| match paired {
             false => Rect::from_min_size(pos2(left, top + n as f32 * (BUTTON_H + 4.0)), vec2(right - left, BUTTON_H)),
             true => {
                 let w = (right - left - 3.0) / 2.0;
@@ -65,7 +65,7 @@ impl MonitorLayout {
                 Rect::from_min_size(at, vec2(w, BUTTON_H))
             }
         });
-        let mut y = buttons[3].bottom() + 4.0 + 2.0;
+        let mut y = buttons[4].bottom() + 4.0 + 2.0;
         let rows = (((fader.bottom() - min_fader - 6.0 - y) / BUTTON_H).floor().max(1.0) as usize).min(total + 1);
         let shown = total.min(rows - 1);
         let first = ((scroll / BUTTON_H).round().max(0.0) as usize).min(total - shown);
@@ -276,6 +276,7 @@ impl App {
                 out.push(format!("{n} outputs are not on {}; they play through the master", self.engine.device().unwrap_or("?")))
             }
         }
+        out.extend(self.cues_not_there());
         out.extend(self.silent_midi_notices());
         out
     }
@@ -467,14 +468,19 @@ impl App {
         let small = FontId::proportional(10.0);
         let section = self.machine.monitor;
         painter.rect_filled(m.rect, 4.0, t.strip);
+        let (heard, gone, _) = self.phones_button();
         let states = [
             ("Dim", section.dim, t.solo),
             ("Mono", section.mono, t.accent),
             ("Swap", section.swap, t.accent),
             ("Mute", section.mute, t.muted),
+            ("Phones", heard, t.accent),
         ];
         for (r, (text, on, lit)) in m.buttons.iter().zip(states) {
             crate::kit::button::text_in(painter, t, *r, text, crate::kit::State::Rest, on.then_some(lit));
+        }
+        if gone {
+            crate::kit::button::edge(painter, m.buttons[4], crate::kit::button::TEXT_BUTTON_R, t.armed);
         }
         // The monitor fx: a switch that bypasses and the name, as on a strip; "+ fx" adds.
         for (id, row) in &m.fx {

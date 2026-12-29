@@ -100,7 +100,7 @@ fn sources_used(tracks: &[Track]) -> HashSet<SourceId> {
 /// Keeps the tracks in `keep` and takes the others out. A track that goes takes nothing
 /// with it: those inside it that are kept take its place, one level up (at the top they
 /// play to the master). Sends to a track that went go, with their automation; visibility
-/// sets and edit groups forget it. Returns the names of the sends that went.
+/// sets, edit groups and headphone mixes forget it. Returns the names of the sends that went.
 pub fn keep_tracks(project: &mut Project, keep: &HashSet<TrackId>) -> Vec<String> {
     let tracks = std::mem::take(&mut project.tracks);
     project.tracks = prune(tracks, keep);
@@ -108,6 +108,7 @@ pub fn keep_tracks(project: &mut Project, keep: &HashSet<TrackId>) -> Vec<String
     walk(&project.tracks, &mut |t| _ = left.insert(t.id));
     project.props.sets.iter_mut().for_each(|set| set.shown.retain(|id| left.contains(id)));
     project.props.groups.iter_mut().for_each(|group| group.tracks.retain(|id| left.contains(id)));
+    project.props.cues.iter_mut().for_each(|cue| cue.levels.retain(|level| left.contains(&level.track)));
     let mut lost = Vec::new();
     each_mut(&mut project.tracks, &mut |track| {
         let gone: Vec<_> = track.props.sends.iter().filter(|s| !left.contains(&s.to)).map(|s| s.id).collect();

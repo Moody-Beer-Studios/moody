@@ -395,15 +395,18 @@ pub(super) fn copy_track(track: &Track, content: bool) -> Track {
 /// are not armed: they would otherwise record the same input twice.
 pub(super) fn duplicate_tracks(t: &mut Txn, content: bool) -> Result<(), Error> {
     let mut copies = Vec::new();
+    let mut pairs = Vec::new();
     for id in top_selected(t) {
         let (Some(track), Some(slot)) = (t.project().track(id), t.project().slot_of(id)) else { continue };
         let mut copy = copy_track(track, content);
+        crate::cues::paired(track, &copy, &mut pairs);
         if !content {
             arm(&mut copy.props, false);
         }
         copies.push(copy.id);
         t.apply(Op::InsertTrack { slot: TrackSlot { index: slot.index + 1, ..slot }, track: copy })?;
     }
+    crate::cues::copy_levels(t, &pairs)?;
     t.view.selection.tracks = copies.into_iter().collect();
     t.view.selection.items.clear();
     Ok(())

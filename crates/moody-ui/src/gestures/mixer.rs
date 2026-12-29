@@ -26,7 +26,7 @@ pub(crate) const MASTER_REST: Place = Place(M, "Name and background of the maste
 pub(crate) const AROUND: Place = Place(M, "Around the strips");
 pub(crate) const SHOWS: Place = Place(M, "Shown and Path buttons of the mixer's line");
 pub(crate) const LINE: Place = Place(M, "The mixer's line elsewhere");
-pub(crate) const MONITOR_BUTTON: Place = Place(M, "Dim, Mono, Swap and Mute of the monitor");
+pub(crate) const MONITOR_BUTTON: Place = Place(M, "Dim, Mono, Swap, Mute and Phones of the monitor");
 pub(crate) const MONITOR_FX_SWITCH: Place = Place(M, "Bypass switch of a monitor fx row");
 pub(crate) const MONITOR_FX_NAME: Place = Place(M, "Name of a monitor fx row");
 pub(crate) const MONITOR_FX_ADD: Place = Place(M, "+ row of the monitor's fx");
@@ -415,7 +415,7 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(DEAD, Click, ANY, "nothing is there to press"),
     nothing(AT_ONCE, Double, ANY, "each press acts: a double click is two clicks"),
     // The monitor section.
-    on(&[MONITOR_BUTTON], Click, ANY, "Toggles dim, mono, swap or mute of the monitor, on the press."),
+    on(&[MONITOR_BUTTON], Click, ANY, "Toggles dim, mono, swap or mute of the monitor, or shows or hides the headphone mixes (Phones), on the press."),
     on(&[MONITOR_FX_NAME], Click, ANY, "On the press: opens the monitor fx's parameters in the detail column, or closes them when they are open there."),
     nothing(&[MONITOR_FX_NAME], Drag, ANY, "the monitor's fx are not picked up"),
     on(&[MONITOR_FADER], Double, ANY, "Puts the monitor level back to 0 dB.")

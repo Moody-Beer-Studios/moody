@@ -178,7 +178,10 @@ impl App {
                 ["monitor.toggle_dim", "monitor.toggle_mono", "monitor.toggle_swap", "monitor.toggle_mute"];
             if let Some(n) = monitor.buttons.iter().position(|b| b.contains(p)) {
                 self.does(Kind::Click);
-                self.audio_command(TOGGLES[n], &Value::Null);
+                match TOGGLES.get(n) {
+                    Some(id) => self.audio_command(id, &Value::Null),
+                    None => self.toggle_lower(crate::panel::Lower::Cues),
+                }
             } else if let Some((fx, row)) = monitor.fx.iter().find(|(_, r)| r.contains(p)) {
                 self.does(Kind::Click);
                 if bypass_switch(*row).contains(p) {

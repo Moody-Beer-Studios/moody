@@ -10,7 +10,7 @@
 //!   answers them as its own: Space and undo work whichever window is in front.
 //! - A press in one window is told to the others, so that what ends on a press elsewhere
 //!   (a field being typed in, a menu, the Editor's hold on the keys) ends.
-//! - The tasks, Render, Media files, the Arrangement, the undo history and the MIDI controller, and the Comments window
+//! - The tasks, Render, Media files, the Arrangement, the undo history, the MIDI controller and the headphone mixes, and the Comments window
 //!   (`commentlist.rs`) are windows of their own too, run the same way. They are never
 //!   docked: where the system gives no windows each is drawn inside the main one, over the
 //!   timeline, with a title line and a cross (`tasks_inside`).
@@ -31,12 +31,20 @@ pub(crate) const DOCK: &str = "view.dock_panel";
 const MIN_W: f32 = 480.0;
 
 /// The windows that hold a panel: the mixer's, the Editor's, then the tasks'.
-pub(crate) const SLOTS: usize = 7;
+pub(crate) const SLOTS: usize = 8;
 /// Those, the Comments window, the sheet of *Notes to MIDI…* and the one to talk to Moody in.
 const WINDOWS: usize = SLOTS + 3;
 /// The panels that can live in a window, in the order of their slots.
-const PANELS: [Lower; SLOTS] =
-    [Lower::Mixer, Lower::Editor, Lower::Render, Lower::Media, Lower::Arrangement, Lower::History, Lower::Controller];
+const PANELS: [Lower; SLOTS] = [
+    Lower::Mixer,
+    Lower::Editor,
+    Lower::Render,
+    Lower::Media,
+    Lower::Arrangement,
+    Lower::History,
+    Lower::Controller,
+    Lower::Cues,
+];
 
 /// The size a panel's window has the first time it opens.
 fn first_size(lower: Lower) -> Vec2 {
@@ -47,6 +55,7 @@ fn first_size(lower: Lower) -> Vec2 {
         Lower::Arrangement => vec2(380.0, 520.0),
         Lower::History => vec2(360.0, 500.0),
         Lower::Controller => crate::controller::SIZE,
+        Lower::Cues => crate::cuewindow::SIZE,
         _ => vec2(1000.0, 520.0),
     }
 }
@@ -57,6 +66,7 @@ fn least_size(lower: Lower) -> Vec2 {
         Lower::Arrangement => vec2(320.0, 360.0),
         Lower::History => vec2(300.0, 300.0),
         Lower::Controller => vec2(480.0, 340.0),
+        Lower::Cues => crate::cuewindow::LEAST,
         Lower::Media => vec2(560.0, 300.0),
         Lower::Render => vec2(900.0, MIN_LOWER_H),
         _ => vec2(MIN_W, MIN_LOWER_H),
