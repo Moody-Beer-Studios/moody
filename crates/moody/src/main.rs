@@ -5,6 +5,7 @@
 //!   moody mcp PROJECT
 //!   moody import-reaper SONG.rpp [FOLDER]
 //!   moody compare OLDER NEWER
+//!   moody setlist SHOW [options]
 //!   moody bench PROJECT [options]
 //!   moody help [COMMAND]
 //!
@@ -13,7 +14,7 @@
 //! files with no window and no audio device (see `render.rs`); `mcp` serves it to an assistant
 //! outside over the Model Context Protocol (see `mcp.rs`); `import-reaper` makes a project
 //! from a Reaper one (see `reaper.rs`); `compare` says what two versions differ in (see
-//! `compare.rs`). `-h`, `--help` and `help` print what is in `USAGE`.
+//! `compare.rs`); `setlist` prepares the songs of a show (see `setlist.rs`). `-h`, `--help` and `help` print what is in `USAGE`.
 
 // A window and no console on Windows; what is printed goes to the console it was run from.
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -23,6 +24,7 @@ mod compare;
 mod mcp;
 mod reaper;
 mod render;
+mod setlist;
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -41,6 +43,7 @@ Commands, which run without a window:
   mcp PROJECT [options]            serve a project to an assistant over the Model Context Protocol
   import-reaper SONG.rpp [FOLDER]  make a Moody project from a Reaper project
   compare OLDER NEWER              say what changed between two versions of a song
+  setlist SHOW [options]           list the songs of a show, prepare them and lay them out to play
   bench PROJECT [options]          play a project on the simulated device and say how hard the
                                    audio callback worked
   help [COMMAND]                   this help, or a command's options
@@ -71,11 +74,12 @@ enum Asked {
 /// Starts with a new idea, whatever the settings start with.
 const NEW_WINDOW: &str = "--new-window";
 
-const COMMANDS: [(&str, Run); 5] = [
+const COMMANDS: [(&str, Run); 6] = [
     ("render", render::main),
     ("mcp", mcp::main),
     ("import-reaper", reaper::main),
     ("compare", compare::main),
+    ("setlist", setlist::main),
     ("bench", bench::main),
 ];
 

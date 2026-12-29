@@ -43,6 +43,7 @@ pub mod retakes;
 mod reverse;
 mod ripple;
 mod session;
+pub mod setlist;
 pub mod share;
 mod silence;
 pub mod sound;

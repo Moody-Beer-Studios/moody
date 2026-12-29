@@ -58,6 +58,7 @@ id!(AutoId);
 id!(SetId);
 id!(GroupId);
 id!(ArrangementId);
+id!(SetSongId);
 id!(
     /// What linked copies of an item have in common (`Item::link`).
     LinkId

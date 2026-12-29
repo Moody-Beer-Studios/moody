@@ -71,7 +71,7 @@ Revisit only if the M0 spikes fail.
 | `moody-page` | The whole of Moody on a web page: the app as it is, on `wasm32-wasip1-threads` (`tools/page.sh`; see below) | draw, engine, ui |
 | `moody-piano-web` | The Piano alone in an AudioWorklet, for the page `site/last-orders`, whose recording its example `last_orders` renders (`tools/last-orders.sh`) | dsp |
 | `moody-ui` | Windows, timeline, mixer, editors, palette; reading themes from disk | core, draw |
-| `moody` | The binary: `moody` (GUI), `moody render`, `moody run`, `moody mcp` | all |
+| `moody` | The binary: `moody` (GUI), `moody render`, `moody compare`, `moody setlist`, `moody run`, `moody mcp` | all |
 
 **Moody on a page** (`moody-page`). The target `wasm32-wasip1-threads` has Rust's own files, clocks
 and threads, so the app is built nearly as it is, and the page gives what a system would:
@@ -862,7 +862,9 @@ struct ActionDef {
 - **CLI**: `moody render <project> --preset <name>`, `moody run <project> <script>`,
   `moody actions`, `moody mcp`. Headless, no window, no audio device needed. `moody render`
   is built (`crates/moody/src/render.rs`, flags in DESIGN §13): the same `RenderTask` the
-  window runs, so the same preset writes the same bytes (N-8, tested).
+  window runs, so the same preset writes the same bytes (N-8, tested). `moody setlist` prepares
+  the songs of a show with that task too, and lays them out as one project
+  (`crates/moody/src/setlist.rs`, docs/design/details/setlist.md).
 - **Lua** scripts live in the user's config folder and register as actions, so they appear
   in the palette and can be bound to keys.
 - **MCP** maps tools onto the same API: describe the project, list and run actions, analyse

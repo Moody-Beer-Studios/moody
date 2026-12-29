@@ -728,13 +728,13 @@ pub struct Headless {
 }
 
 /// What `headless` renders, as worked out from the project, the preset and what is asked.
-struct Ready {
-    job: Job,
+pub(crate) struct Ready {
+    pub job: Job,
     /// The preset's name, and where the files go.
     preset: String,
     folder: PathBuf,
     /// The cells that cannot be rendered.
-    results: Vec<FileResult>,
+    pub results: Vec<FileResult>,
     /// Why audio could not be read.
     lost: HashMap<moody_model::SourceId, String>,
     /// The plug-ins, from the scan's cache, and whether they were scanned again.
@@ -804,7 +804,13 @@ pub fn cues(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<String>, St
 /// what a person at a terminal should: the plan, progress, missing plug-ins. Returns how
 /// each file ended (the cells that could not even start first), or why it could not start.
 pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileResult>, String> {
-    let Ready { job, preset, folder, mut results, lost, mut plugins, scanned } = ready(ask, say)?;
+    let ready = ready(ask, say)?;
+    write(ask, ready, say)
+}
+
+/// Renders what `ready` worked out from `ask`.
+pub(crate) fn write(ask: &Headless, ready: Ready, say: &mut dyn FnMut(&str)) -> Result<Vec<FileResult>, String> {
+    let Ready { job, preset, folder, mut results, lost, mut plugins, scanned } = ready;
     // Scanned again first when the cache lacks one the project uses.
     let unknown = plugins.missing_in(&job).iter().any(|m| matches!(m.what, Lacking::Plugin(FxKind::Plugin { .. })));
     if unknown && !scanned {
@@ -888,7 +894,7 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
 }
 
 /// Reads the project as the window would and works out the job, telling what cannot be rendered.
-fn ready(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Ready, String> {
+pub(crate) fn ready(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Ready, String> {
     let (store, mut project) = Store::open(&ask.project).map_err(|e| e.to_string())?;
     // As the window opens it: what a crash left in the journal, or what a running Moody
     // has changed and not saved yet, is in the journal. It is only read here.

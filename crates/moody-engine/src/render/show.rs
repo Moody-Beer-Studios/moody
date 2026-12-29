@@ -3,7 +3,7 @@
 //! files of a job from being the show's: a muted click, a track in no file or in two.
 
 use super::{Job, Planned, Source};
-use moody_model::{Control, ControlKind, TrackId};
+use moody_model::{Control, ControlKind, Output, Project, Track, TrackId};
 
 /// Controller events nearer to each other than this, seconds, are one movement: a pedal
 /// swept, a lane's curve.
@@ -56,6 +56,22 @@ pub struct Note {
     pub track: Option<TrackId>,
     /// As a person is told.
     pub text: String,
+}
+
+/// What a project sends to each output it plays to: the master, then every track with outputs of
+/// its own that can be heard. Together they are all it sounds like (#425).
+pub fn outputs_of(project: &Project) -> Vec<(Source, Option<Output>)> {
+    let sounding = crate::plan::sounding(project);
+    let own = project.tracks.iter().filter(|t| t.props.output.is_some() && sounding.contains_key(&t.id));
+    let own = own.filter(|t| !super::midifile::no_audio(project, t)).map(|t| (Source::Track(t.id), t.props.output));
+    std::iter::once((Source::Master, project.props.master.output)).chain(own).collect()
+}
+
+/// The tracks that play to a MIDI port, in the order of the tree: not those that are muted.
+pub fn ports_of(project: &Project) -> Vec<&Track> {
+    let sounding = crate::plan::sounding(project);
+    let tracks = super::midifile::tracks_under(&project.tracks).into_iter();
+    tracks.filter(|t| t.props.midi_out.is_some() && sounding.contains_key(&t.id)).collect()
 }
 
 impl Planned {

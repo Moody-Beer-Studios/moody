@@ -28,10 +28,10 @@ pub use preset::{Place, Preset, RangeSpec, SourceSpec, presets_in};
 #[cfg(target_os = "macos")]
 pub use run::render_class;
 pub use run::{COLUMNS, Clip, FileResult, Job, Outcome, Progress, Reading, Running, Watch, Wave, run, run_on};
-pub use show::{Cue, Note, NoteKind};
+pub use show::{Cue, Note, NoteKind, outputs_of, ports_of};
 pub use verify::{Checked, Fault};
 // The model's own, so that a caller needs no other crate to read what a .mid holds.
-pub use midifile::{has_midi, no_audio, song, song_of_route, tracks_of};
+pub use midifile::{has_midi, no_audio, song, song_of, song_of_route, tracks_of};
 pub use moody_model::smf;
 
 use crate::media::Media;
