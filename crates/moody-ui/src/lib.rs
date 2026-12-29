@@ -97,6 +97,7 @@ mod templates;
 mod theme;
 // What the window draws with no system behind it lives in moody-draw, under the same names.
 use moody_draw::{field, fxview, meter, scroll};
+mod groovewindow;
 mod ticks;
 mod timeline;
 mod tips;
@@ -136,6 +137,7 @@ pub use fxlist::{FxListLayout, FxListRow};
 pub use fxview::loudness_reset;
 pub use fxview::pair::at as cuts_at;
 pub use gestures::{Listed, listed};
+pub use groovewindow::{GrooveButton, GrooveLayout};
 pub use historywindow::{HistoryLayout, HistoryRow};
 pub use import::Ghost;
 pub use inspector::{InspectorLayout, Section};

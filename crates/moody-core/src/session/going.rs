@@ -8,12 +8,12 @@ impl Session {
     /// How many steps the history holds, both sides, and how many of them are done: the
     /// state the project is in comes after that many.
     pub fn history_len(&self) -> (usize, usize) {
-        (self.undo.len() + self.redo.len(), self.undo.len())
+        (self.done().len() + self.redo.len(), self.done().len())
     }
 
     fn step_at(&self, n: usize) -> Option<&Step> {
-        match n.checked_sub(self.undo.len()) {
-            None => self.undo.get(n),
+        match n.checked_sub(self.done().len()) {
+            None => self.done().get(n),
             Some(m) => self.redo.len().checked_sub(m + 1).map(|m| &self.redo[m]),
         }
     }

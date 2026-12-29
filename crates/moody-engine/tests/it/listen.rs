@@ -2108,3 +2108,58 @@ fn a_song_changed_under_the_playhead_to_hear_what_moody_made_is_no_more_than_a_c
         assert!(click < most, "{name} clicks: {click:.1} dB");
     }
 }
+
+/// A played shaker's groove on a loop of even plucks: its timing by itself, and its accents too,
+/// which go in the gain line. To judge: does it sound played, and does the stretch between the
+/// plucks stay out of the way?
+#[test]
+fn a_groove_on_a_loop_moves_its_plucks_and_makes_the_accented_ones_louder_without_a_click() {
+    use moody_core::{Analysis, Session};
+    use serde_json::json;
+    let at: Vec<f64> = (0..16).map(|i| 0.02 + i as f64 * 0.25).collect();
+    // Low enough that the accents keep it under full scale.
+    let loop_: Vec<f32> = notes_at(HZ, 4.0, &at).iter().map(|x| x * 0.5).collect();
+    let mut doc = Doc::of(loop_.clone());
+    let audio = doc.track(None, true, |_| {});
+    let shaker = doc.track(None, true, |p| p.mute = true);
+    let target = doc.project.track(audio).unwrap().lanes[0].items[0].clone();
+    // Off-beats a little late and soft, the back beats hard.
+    let vel = |i: i64| if i % 4 == 2 { 115 } else { [95, 65][(i % 2) as usize] };
+    let notes = (0..16).map(|i| Note::new(i * PPQ / 2 + 100 * (i % 2), 100, 70, vel(i))).collect();
+    let played = Item::new_midi(Clip::new(notes, Vec::new()), 0.0, 4.0);
+    let (lane, source) = (doc.project.track(shaker).unwrap().lanes[0].id, played.id);
+    let mut s = Session::new(doc.project.clone());
+    s.edit("Add", |t| t.apply(Op::InsertItem { lane, item: played })).unwrap();
+    s.set_analysis(target.source().unwrap(), std::sync::Arc::new(Analysis::of(RATE, &[loop_])));
+    let mut render = |name: &str, args: Option<serde_json::Value>| {
+        if let Some(args) = args {
+            s.view_mut().selection.items = [source].into();
+            s.run("groove.copy", json!({})).unwrap();
+            s.view_mut().selection.items = [target.id].into();
+            s.run("groove.apply", args).unwrap();
+        }
+        doc.project = s.project().clone();
+        let mut engine = doc.engine();
+        engine.play();
+        let heard = engine.advance_heard(4.0);
+        hear("listen-groove", name, &heard, RATE);
+        if s.undo_title() == Some("Apply groove") {
+            s.undo();
+        }
+        mono(&heard)
+    };
+    let even = render("as-it-was", None);
+    let timed = render("timing", Some(json!({})));
+    let accented = render("timing-and-accents", Some(json!({ "audio": true })));
+    // How loud the pluck of eighth `i` is, wherever within 40 ms it went.
+    let pluck = |x: &[f32], i: usize| {
+        let from = ((at[i] + 0.03) * RATE as f64) as usize;
+        rms_db(&x[from..from + RATE as usize / 20])
+    };
+    let change = pluck(&accented, 6) - pluck(&timed, 6);
+    assert!(change > 6.0, "a back beat is louder: {change:.1} dB");
+    let change = pluck(&accented, 5) - pluck(&timed, 5);
+    assert!(change < -4.0, "an off-beat is softer: {change:.1} dB");
+    let of = |x: &[f32]| splatter_db(x, RATE, ABOVE);
+    assert!(of(&accented) < of(&even).max(CLICK) + 6.0, "it clicks: {:.1} dB, {:.1} before", of(&accented), of(&even));
+}

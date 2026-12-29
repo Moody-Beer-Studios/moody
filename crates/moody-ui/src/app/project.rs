@@ -96,6 +96,7 @@ impl App {
         self.set_store(None);
         self.forget_pitch();
         self.close_notes_to_midi();
+        self.groove = None;
         self.analyser.forget_played();
         self.share_keys();
         self.session.set_device_maps(self.device_maps.list.clone());
@@ -416,7 +417,7 @@ impl App {
         }
         if !self.session.dirty() {
             self.dirty_since = None;
-        } else if !self.session.previewing() {
+        } else if !self.session.previewing() && !self.session.standing() {
             let since = *self.dirty_since.get_or_insert(now);
             if now - since >= self.settings.num("autosave_delay") {
                 self.write();

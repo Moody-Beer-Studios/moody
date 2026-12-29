@@ -6,7 +6,7 @@
 //! palette, and *Open…* is the system's chooser.
 
 use super::Kind::{Click, Double, Drag, Escape, Hover, Right, Wheel};
-use super::{CTRL, Gesture, Keys, Place, Zone, nothing, on};
+use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Zone, nothing, on};
 
 // The top bar and the status line.
 pub(crate) const INSPECTOR_BUTTON: Place = Place(Zone::TopBar, "Inspector button");
@@ -169,6 +169,10 @@ pub(crate) const PROPS_REST: Place = Place(Zone::Properties, "Properties window 
 pub(crate) const TOMIDI_CHOICE: Place = Place(Zone::ToMidi, "A choice in the sheet");
 pub(crate) const TOMIDI_PUSH: Place = Place(Zone::ToMidi, "Make the MIDI item, Cancel or its cross");
 pub(crate) const TOMIDI_REST: Place = Place(Zone::ToMidi, "The sheet elsewhere");
+pub(crate) const GROOVE_STRENGTH: Place = Place(Zone::Groove, "Timing or Accents");
+pub(crate) const GROOVE_CHOICE: Place = Place(Zone::Groove, "A choice, or Hear it as it was");
+pub(crate) const GROOVE_PUSH: Place = Place(Zone::Groove, "Apply, Cancel or its cross");
+pub(crate) const GROOVE_REST: Place = Place(Zone::Groove, "The window elsewhere");
 
 // The list of a track's fx that its header's chip opens.
 pub(crate) const FXLIST_DOT: Place = Place(Zone::FxList, "Dot before an fx");
@@ -325,6 +329,9 @@ const ACTED: &[Place] = &[
     TOMIDI_CHOICE,
     TOMIDI_PUSH,
     TOMIDI_REST,
+    GROOVE_CHOICE,
+    GROOVE_PUSH,
+    GROOVE_REST,
     FXLIST_DOT,
     FXLIST_REMOVE,
     FXLIST_REPLACE,
@@ -457,6 +464,10 @@ const LEFT_ONLY: &[Place] = &[
     TOMIDI_CHOICE,
     TOMIDI_PUSH,
     TOMIDI_REST,
+    GROOVE_STRENGTH,
+    GROOVE_CHOICE,
+    GROOVE_PUSH,
+    GROOVE_REST,
     FXLIST_FIELD,
     FXLIST_RESULT,
     REPLACE_FIELD,
@@ -770,6 +781,17 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TOMIDI_CHOICE], Click, Keys::ANY, "Takes the notes that way, and shows them so in the picture: one at a time or several at once, how sure a note must be, bends, loudness. On the press."),
     on(&[TOMIDI_PUSH], Click, Keys::ANY, "Make puts the notes shown on a new MIDI track under the audio's, as one undo step, and closes the sheet; Cancel and the cross close it with nothing made. On the press."),
     nothing(&[TOMIDI_REST], Click, Keys::ANY, "the picture and the words only say; the press stays the sheet's, so nothing under it reacts"),
+    // The window Apply groove.
+    on(&[GROOVE_STRENGTH], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Sets how much of the groove's timing or accents the part takes, 0 to 100% across the row's width, measured from the press. The part is seen and heard so at once; it becomes an undo step with Apply.")
+        .cursor("ResizeHorizontal"),
+    on(&[GROOVE_STRENGTH], Drag, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays."),
+    on(&[GROOVE_STRENGTH], Double, Keys::ANY, "Puts it back to 100%, at the second press.")
+        .when("Two presses within 0.5 s; one that moved more than 2 points is not the first of two"),
+    nothing(&[GROOVE_STRENGTH], Click, Keys::ANY, "a press that does not move changes nothing: it is the first of two, or the start of a drag"),
+    on(&[GROOVE_STRENGTH], Escape, Keys::ANY, "Puts it back where it was at the press."),
+    on(&[GROOVE_CHOICE], Click, Keys::ANY, "Reads the groove that way: after how many bars it repeats, on which grid, and whether its accents go on recordings too. Hear it as it was plays the part without the groove, and with it again. On the press."),
+    on(&[GROOVE_PUSH], Click, Keys::ANY, "Apply keeps what is heard as one undo step and closes the window; Cancel and the cross close it with the part as it was. On the press."),
+    nothing(&[GROOVE_REST], Click, Keys::ANY, "the picture and the words only say; the press stays the window's, so nothing under it reacts"),
     // The window.
     on(&[MENU_BAR], Click, Keys::ANY, "Runs the entry's action in the next frame. No key held changes an entry: the keys beside the entries are the keymap's.")
         .when("The system's own menus; no code of the window sees the pointer there"),

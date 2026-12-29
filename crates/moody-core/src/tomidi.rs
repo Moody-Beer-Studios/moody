@@ -24,6 +24,8 @@ const EVEN: u8 = 96;
 const LOUDEST: f64 = 120.0;
 const SOFTEST: f64 = 20.0;
 const QUIET_DB: f64 = 30.0;
+/// How much louder one velocity more is.
+pub(crate) const DB_PER_VELOCITY: f64 = QUIET_DB / (LOUDEST - SOFTEST);
 /// A note among others is as loud as the sound is in its first moments, seconds: later, what is
 /// heard is the notes after it.
 const STRUCK: f64 = 0.25;

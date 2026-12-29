@@ -270,6 +270,8 @@ pub struct Session {
     /// The controller events `control.copy` or `control.cut` took, for `control.paste`,
     /// counted from the first one's tick; copying notes or time empties it, and the reverse.
     control_clip: Option<Vec<moody_model::Control>>,
+    /// What `groove.copy` took, for `groove.apply`: beside the clipboard, which leaves it.
+    groove_clip: Option<Arc<crate::groove::Copied>>,
     /// Takes waiting for their files' analysis to be fitted to their attacks (R-10).
     pub(crate) waiting: Vec<crate::attacks::Waiting>,
     /// Whether a source was analysed since the parts that follow were last made (16b).
@@ -308,6 +310,14 @@ struct Preview {
     change: Option<Change>,
     /// The tracks that got a second lane, whose lanes show once the drag is committed.
     shown: BTreeSet<TrackId>,
+    /// It is a window's trial, not a drag's (`Session::stand`).
+    standing: Option<Standing>,
+}
+
+/// The selection a trial found, and the one it left.
+struct Standing {
+    before: Selection,
+    left: Selection,
 }
 
 /// A change in progress. Edits applied through it are recorded so that the whole
@@ -335,6 +345,8 @@ pub struct Txn<'a> {
     pub note_clip: &'a mut Option<Vec<moody_model::Note>>,
     /// The controller events copied, which the control actions read and write.
     pub control_clip: &'a mut Option<Vec<moody_model::Control>>,
+    /// The groove copied, which the groove actions read and write.
+    pub groove_clip: &'a mut Option<Arc<crate::groove::Copied>>,
     /// The sources analysed so far.
     pub analysis: &'a HashMap<SourceId, Arc<Analysis>>,
     /// The sources whose notes are found so far, which the pitch actions read.
@@ -582,6 +594,7 @@ impl Session {
             clipboard: None,
             note_clip: None,
             control_clip: None,
+            groove_clip: None,
             waiting: Vec::new(),
             follow_stale: false,
             matching: Vec::new(),
@@ -828,6 +841,11 @@ impl Session {
         self.control_clip.as_deref()
     }
 
+    /// The groove last copied, which `groove.apply` puts on other parts.
+    pub fn groove_clip(&self) -> Option<&Arc<crate::groove::Copied>> {
+        self.groove_clip.as_ref()
+    }
+
     /// Tells `automation.add` what the plug-in in slot `fx` says of its parameters.
     pub fn set_plugin_params(&mut self, fx: FxId, params: Vec<PluginParam>) {
         self.plugin_params.insert(fx, params);
@@ -913,6 +931,7 @@ impl Session {
         if !matches!(self.action(id).map(|a| a.run), Some(Run::Edit(_))) {
             return Err(Error::Refused(format!("\"{id}\" cannot be previewed")));
         }
+        self.take_down();
         self.revert_preview_step();
         let redo = match self.preview.take() {
             Some(preview) => preview.redo,
@@ -923,12 +942,75 @@ impl Session {
         let result = self.run_now(id, args);
         self.holding = false;
         let (change, shown) = (self.held.take(), std::mem::take(&mut self.held_shown));
-        self.preview = Some(Preview { has_step: self.undo.len() > depth, redo, change, shown });
+        self.preview = Some(Preview { has_step: self.undo.len() > depth, redo, change, shown, standing: None });
         result
+    }
+
+    /// Runs an action on `on` as a trial that a window shows while it is open: seen and heard,
+    /// and no step yet. Unlike a drag it does not end when something else is done: whatever
+    /// commits a preview, or begins one, takes it back first, so that nothing is built on it.
+    /// The window then puts it on again. What the user has selected stays so.
+    pub fn stand(&mut self, id: &str, args: serde_json::Value, on: &Selection) -> Result<(), Error> {
+        self.take_down();
+        let before = std::mem::replace(&mut self.view.selection, on.clone());
+        let result = self.preview(id, args);
+        if before != *on || result.is_err() {
+            self.view.selection = before.clone();
+        }
+        match (&result, &mut self.preview) {
+            (Ok(()), Some(preview)) => {
+                preview.standing = Some(Standing { before, left: self.view.selection.clone() });
+            }
+            _ => self.cancel_preview(),
+        }
+        result
+    }
+
+    /// Whether a trial is on.
+    pub fn standing(&self) -> bool {
+        self.preview.as_ref().is_some_and(|p| p.standing.is_some())
+    }
+
+    /// Keeps the trial as one undo step.
+    pub fn keep_standing(&mut self) {
+        if let Some(preview) = &mut self.preview {
+            preview.standing = None;
+        }
+        self.commit_preview();
+    }
+
+    /// Takes the trial back. Returns whether there was one.
+    pub fn take_down(&mut self) -> bool {
+        let Some(standing) = self.preview.as_mut().and_then(|p| p.standing.take()) else { return false };
+        let now = self.view.selection.clone();
+        // A note's place in its clip may be another's once the trial's are back: one selected
+        // since is let go rather than taken for its neighbour.
+        let key = |s: &Session, (id, n): (ItemId, usize)| {
+            s.project.item(id).and_then(|p| p.item.midi()?.clip.notes.get(n).map(|n| (n.pitch, n.ch)))
+        };
+        let keys: BTreeMap<(ItemId, usize), _> = now.notes.iter().map(|n| (*n, key(self, *n))).collect();
+        self.cancel_preview();
+        if now == standing.left {
+            self.view.selection = standing.before;
+        } else {
+            let kept = now.notes.iter().copied().filter(|n| key(self, *n) == keys[n]).collect();
+            self.view.selection = Selection { notes: kept, ..now };
+        }
+        self.prune_selection();
+        true
+    }
+
+    /// The steps that are done, without a trial's.
+    fn done(&self) -> &[Step] {
+        let trial = self.preview.as_ref().is_some_and(|p| p.has_step && p.standing.is_some());
+        &self.undo[..self.undo.len() - trial as usize]
     }
 
     /// Ends a drag and keeps what it did. Harmless when no drag is in progress.
     pub fn commit_preview(&mut self) {
+        if self.take_down() {
+            return;
+        }
         if let Some(preview) = self.preview.take() {
             if preview.has_step {
                 self.changes.extend(preview.change);
@@ -955,8 +1037,9 @@ impl Session {
         }
     }
 
+    /// Whether a drag is in progress; a trial (`stand`) is none.
     pub fn previewing(&self) -> bool {
-        self.preview.is_some()
+        self.preview.is_some() && !self.standing()
     }
 
     fn revert_preview_step(&mut self) {
@@ -995,6 +1078,7 @@ impl Session {
             clipboard: &mut self.clipboard,
             note_clip: &mut self.note_clip,
             control_clip: &mut self.control_clip,
+            groove_clip: &mut self.groove_clip,
             analysis: &self.analysis,
             sung: &self.sung,
             played: &self.played,
@@ -1098,17 +1182,17 @@ impl Session {
 
     /// How many steps undo can take back: a change of it says a step was made.
     pub fn undo_len(&self) -> usize {
-        self.undo.len()
+        self.done().len()
     }
 
     /// The title of the step `undo` would take back.
     pub fn undo_title(&self) -> Option<&str> {
-        self.undo.last().map(|s| s.title.as_str())
+        self.done().last().map(|s| s.title.as_str())
     }
 
     /// Which step undo would take back, whatever is undone and redone in between.
     pub fn last_step(&self) -> Option<u64> {
-        self.undo.last().map(|s| s.id)
+        self.done().last().map(|s| s.id)
     }
 
     /// How many undos take back the recording that is step `id`, when nothing was done
@@ -1129,7 +1213,7 @@ impl Session {
 
     /// The titles of the steps undo can take back, the next one first.
     pub fn undo_titles(&self) -> Vec<&str> {
-        self.undo.iter().rev().map(|s| s.title.as_str()).collect()
+        self.done().iter().rev().map(|s| s.title.as_str()).collect()
     }
 
     pub fn redo_title(&self) -> Option<&str> {
