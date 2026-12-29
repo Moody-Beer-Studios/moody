@@ -135,7 +135,7 @@ pub(crate) fn track_hits(t: &Txn, track: TrackId) -> Result<Vec<f64>, Error> {
     Ok(merged(hits))
 }
 
-fn waiting(n: usize) -> Error {
+pub(crate) fn waiting(n: usize) -> Error {
     Error::Refused(format!("the transients of {n} of the items are still being found"))
 }
 

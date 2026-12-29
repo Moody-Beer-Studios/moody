@@ -415,3 +415,76 @@ fn moody_render_counts_in_lists_the_cues_and_checks_a_shows_files() {
     assert!(stderr.contains("“Click” is muted: its file is silent") && stderr.contains("is silent"), "{stderr}");
     assert!(!song.render(&["--count-in", "9"]).status.success());
 }
+
+#[test]
+fn a_printed_track_renders_as_it_did_live_with_its_sends_its_tail_and_a_track_with_latency_beside_it() {
+    let song = song();
+    let mut project = song.project.clone();
+    let builtin = |name: &str, params: &[(&str, f64)]| {
+        let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        FxSlot::new(FxKind::Builtin { name: name.into(), version: 1, params })
+    };
+    let keys = project.tracks[1].id;
+    let bass = project.tracks[0].children[0].id;
+    // A return the keys feed, which cannot be printed: others send to it.
+    let mut bus = Track::new("Hall");
+    bus.props.fx = vec![builtin("delay", &[])];
+    let to = bus.id;
+    Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 2 }, track: bus }.apply(&mut project).unwrap();
+    let mut set = |id: TrackId, change: &dyn Fn(&mut TrackProps)| {
+        let mut props = project.track(id).unwrap().props.clone();
+        change(&mut props);
+        Op::SetTrack { id, props }.apply(&mut project).unwrap();
+    };
+    set(bass, &|p| p.fx = vec![builtin("limiter", &[])]);
+    let missing = FxSlot::new(FxKind::plugin(PluginFormat::Clap, "com.nowhere.verb", "Nowhere Verb"));
+    set(keys, &|p| {
+        p.fx = vec![builtin("limiter", &[("input", 6.0)]), builtin("reverb", &[]), missing.clone()];
+        (p.gain_db, p.pan) = (-3.0, 0.4);
+        p.sends = vec![Send::new(to, -6.0), Send { pre: true, ..Send::new(to, -12.0) }];
+    });
+    song.store.save(&project).unwrap();
+    let render = || {
+        let out = song.render(&[]);
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{stderr}");
+        (Audio::load_wav(&written(&out)[0]).unwrap(), stderr)
+    };
+    let (live, said) = render();
+    assert!(said.contains("“Nowhere Verb” is not installed"), "{said}");
+
+    let mut media = Media::new();
+    media.load(&project, song.store.dir());
+    let track = project.track(keys).unwrap();
+    let audio = moody_engine::freeze::planned(&project, track);
+    let job = moody_engine::freeze::job_of(&project, keys, &audio, &song.store.prints_dir(), RATE, &media).unwrap();
+    let plan = Arc::new(job.compile(&mut Rack::default()));
+    run(&job, &plan, &Progress::default(), &[], |_, r| assert_eq!(r.outcome, Outcome::Wrote));
+    let key = moody_engine::print::key(&project, track);
+    let mut props = track.props.clone();
+    props.print = Some(Print { audio: Freeze { key, ..audio }, plays: Plays::Auto });
+    Op::SetTrack { id: keys, props: props.clone() }.apply(&mut project).unwrap();
+    assert!(!moody_engine::print::is_old(&project, project.track(keys).unwrap()));
+    song.store.save(&project).unwrap();
+    let (printed, said) = render();
+    assert!(said.contains("“Keys” renders from its printed audio"), "{said}");
+    let same = |a: &Audio, b: &Audio| {
+        let pairs = a.channels.iter().zip(&b.channels).flat_map(|(a, b)| a.iter().zip(b));
+        pairs.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
+    };
+    assert!(same(&live, &printed) < 2.0 / (1 << 23) as f32, "{}", same(&live, &printed));
+    let ends = |a: &Audio| a.channels[0].iter().rposition(|x| x.abs() > 1e-3).unwrap();
+    assert!(ends(&live) > 2 * RATE as usize && ends(&live).abs_diff(ends(&printed)) < 100, "with its tail");
+
+    // Told to play live, it does, and nothing is heard twice; a lost file is said.
+    props.print.as_mut().unwrap().plays = Plays::Live;
+    Op::SetTrack { id: keys, props: props.clone() }.apply(&mut project).unwrap();
+    song.store.save(&project).unwrap();
+    assert!(same(&live, &render().0) < 2.0 / (1 << 23) as f32);
+    props.print.as_mut().unwrap().plays = Plays::Print;
+    Op::SetTrack { id: keys, props }.apply(&mut project).unwrap();
+    song.store.save(&project).unwrap();
+    std::fs::remove_dir_all(song.store.prints_dir()).unwrap();
+    let (_, said) = render();
+    assert!(said.contains("the printed audio of “Keys” cannot be read"), "{said}");
+}

@@ -61,6 +61,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Trackpad notes](details/trackpad-notes.md) | `#trackpad-notes` | Built, waiting for Beer to try it | 202, 205 | Tried on a real Mac trackpad. |
 | [Velocity curves](details/velocity.md) | `#velocity` | Proposal |  | Everything: a curve per MIDI input, Settings › MIDI. |
 | [Strum selected notes](details/strum.md) | `#strum` | Built |  | Flams in the drum grid, a quicker-towards-the-end spacing (open questions). |
+| [A played groove on another part](details/groove.md) | `#groove` | Proposed; the core's part built | PR 447 | *Copy groove*, *Apply groove…* and its window: actions, menu lines, the preview while the sliders move. |
 | [A pitch for each click](details/clickpitch.md) | `#clickpitch` | Built | 327 (design), this PR | Built as drawn (2026-12-21): the pitch lane over the levels of the click's bars, *Every bar like this one* (`click.spread_bar`), `click.reset_pitches`. Nothing left to build. |
 | [Coming from REAPER](details/reaper.md) | `#reaper` | Built | 90–97 | Built (2026-12-19): *Open…* takes a REAPER project (chooser, palette, a drop, the command line), made into a Moody project beside it on REAPER's own audio. To build: *Import tracks from a REAPER project…* (a proposal first). |
 | [Comments and the assistant](details/comments.md) | `#comments` | Built, a proposed part not |  | Reading a conversation in the Comments window, and what the assistant is sent of it (proposed). |
@@ -73,7 +74,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Render: dry stems, normalize, the file you made](details/renders.md) | `#renders` | Built: speed, stem fx, normalize, waveforms that draw in as the progress, clips, the speed readout | 229, 230, this PR | Nothing; not tried on a Mac yet. |
 | [Render says what is missing](details/rendermissing.md) | `#rendermissing` | Built | 438, this PR | |
 | [A show's files](details/show.md) | `#show` | Proposal; the engine's part and `moody render --count-in`, `--cues`, `--check` built | this PR | The window's part, once decided. |
-| [Prepare for sharing](details/sharing.md) | `#sharing` | Built: the copy, its check and the window | this PR | The printed audio (issue #417). |
+| [Prepare for sharing](details/sharing.md) | `#sharing` | Built: the copy, its check, the window and the printed tracks | this PR | Printing one track from its header's menu, if Beer wants it. |
 | [Undo history](details/history.md) | `#history` | Built | 99, 101, 110, 112, 446 | The window's foot shows the size in memory, not on disk.<br>Lines taken back alone are not kept after reopening.<br>Tried with Helix Native: does it drop out while loading a state? |
 | [Versions of the project](details/versions.md) | `#versions` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
 | [Every pointer gesture, by place](details/interactions.md) | `#interactions` | Built |  |  |

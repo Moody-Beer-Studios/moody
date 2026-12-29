@@ -200,6 +200,9 @@ pub struct HeaderLayout {
     /// The snowflake on line 1, before the name, of a track or folder that is itself
     /// frozen: a click unfreezes. A freeze or a render in place under way fills it.
     pub freeze: Option<Rect>,
+    /// In the same place, the sign of a track with printed audio (`#sharing`): a click opens the
+    /// menu of what it plays.
+    pub print: Option<Rect>,
     /// At the end of the last line shown, while buttons are wrapped out of sight: where it
     /// is and how many they are.
     pub more: Option<(Rect, usize)>,
@@ -227,6 +230,7 @@ impl HeaderLayout {
             (Some(self.level), headers::LEVEL),
             (self.more.map(|(r, _)| r), headers::MORE),
             (self.freeze, headers::FREEZE),
+            (self.print, headers::PRINT),
             (self.instrument, headers::INSTRUMENT),
             (self.fx_dot, headers::FX_DOT),
             (self.fx, headers::FX),
@@ -271,6 +275,8 @@ pub(crate) struct Facts {
     /// Itself frozen, or being frozen or rendered in place: the snowflake stands before
     /// its name.
     pub snow: bool,
+    /// It has printed audio, and is not frozen: its sign stands there.
+    pub print: bool,
     /// How wide the automation's mode word is; none on a track without automation lanes.
     pub mode_w: Option<f32>,
     pub instrument: bool,
@@ -360,7 +366,8 @@ pub(super) fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f
     let name_left = if facts.folder { triangle.right() + 5.0 } else { lines_left };
     // The snowflake stands where the name began, and the name after it.
     let freeze = facts.snow.then(|| Rect::from_min_size(pos2(name_left, top), button::SNOW));
-    let name_left = freeze.map_or(name_left, |snow| snow.right() + LETTER_GAP);
+    let print = (facts.print && !facts.snow).then(|| Rect::from_min_size(pos2(name_left, top), button::SNOW));
+    let name_left = freeze.or(print).map_or(name_left, |sign| sign.right() + LETTER_GAP);
     let name_right = (buttons[0].left() - LETTER_GAP).max(name_left);
     let name = Rect::from_min_max(pos2(name_left, top), pos2(name_right, top + LETTER.y));
     let two_lines = h >= TWO_LINES;
@@ -390,6 +397,7 @@ pub(super) fn header_layout(track: TrackId, left: f32, width: f32, y0: f32, h: f
         takes: None,
         as_one: None,
         freeze,
+        print,
         more: None,
         full_h: MIN_TRACK_H,
         comments: None,
@@ -508,6 +516,7 @@ impl App {
             stereo: track.is_some_and(|t| t.props.format.is_stereo()),
             frozen: track.is_some_and(|t| t.props.freeze.is_some()) || self.frozen_in(row.track).is_some(),
             snow: self.snowflake_of(row.track),
+            print: self.print_state(row.track).is_some(),
             mode_w: track.filter(|t| !t.automation.lanes.is_empty()).map(|t| button::head_word_width(t.automation.mode.name())),
             instrument: self.instrument_of(row.track).is_some(),
             input_w: track.map_or(0.0, |t| button::head_input_width(&self.input_shown(t))),
@@ -897,6 +906,7 @@ impl App {
         // The buttons, by the action each runs.
         let buttons = [
             (head.freeze, "track.toggle_freeze"),
+            (head.print, "track.set_print"),
             (head.instrument, "track.open_instrument"),
             (head.fx_dot, CHAIN),
             (head.fx, FX_LIST),
@@ -938,6 +948,10 @@ impl App {
         match button {
             // Freezing is a command: it renders before it acts.
             Some("track.toggle_freeze") if plain => self.run_command("track.toggle_freeze", Value::Null),
+            Some("track.set_print") if plain => {
+                let under = head.print.map_or(p, |r| r.left_bottom() + egui::vec2(0.0, 3.0));
+                self.open_context_on(under, crate::context::Target::Printed(track));
+            }
             // Its own track's, whatever else is selected: one window opens.
             Some("track.open_instrument") if plain => {
                 self.run_command("track.open_instrument", json!({ "track": track.to_string() }))
@@ -1270,6 +1284,10 @@ impl App {
             let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
             self.draw_freeze_button(head_clip, r, track.id, State::at(r, pointer, d.f.down));
         }
+        if let (Some(r), Some(print)) = (layout.print, self.print_state(track.id)) {
+            let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
+            self.draw_print_sign(head_clip, r, print, State::at(r, pointer, d.f.down));
+        }
         self.draw_header_name(head_clip, t, layout.name);
         // The pointer lifts a button only while nothing is held: not in passing with a drag.
         let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
@@ -1442,6 +1460,9 @@ impl App {
             // What a press does to this track, as it stands.
             let folder = !track.children.is_empty();
             let says = match (self.freeze_state(track.id), folder) {
+                (crate::freeze::FreezeState::Freezing(_), _) if self.printing(track.id) => {
+                    "Printing to audio: click to stop".to_string()
+                }
                 (crate::freeze::FreezeState::Freezing(_), _) => "Freezing: click to stop".to_string(),
                 (crate::freeze::FreezeState::Thawed(why), _) => {
                     format!("Frozen, but it plays live ({why}). Click to freeze it again")
@@ -1455,6 +1476,9 @@ impl App {
                 _ => "Rendering in place: click to stop".to_string(),
             };
             self.tip(pointer, rect, says, "track.toggle_freeze");
+        }
+        if let (Some(rect), Some(print)) = (layout.print, self.print_state(track.id)) {
+            self.tip(pointer, rect, self.print_tip(track.id, print), "track.set_print");
         }
         if let Some(above) = &inside {
             // Its fader and pan are in the folder's files.

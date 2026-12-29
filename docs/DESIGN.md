@@ -807,6 +807,8 @@ a collect.
 - *Prepare for sharing…* (`project.share`, #416): one `.zip` with a copy of the song and every
   file it plays, checked by opening it without the originals; the project itself is only
   read. The window says what is missing and which plug-ins the other needs.
+  Tracks with plug-ins are printed to audio in the copy (#417): where a plug-in cannot run, its
+  track plays that print in place of its items and fx, before its fader, and stays editable.
 
 ## 8. Editing
 

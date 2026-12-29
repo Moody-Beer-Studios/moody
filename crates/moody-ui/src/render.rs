@@ -1013,9 +1013,7 @@ impl App {
     /// job holds its own copy of the project and the audio: what is edited from now on is not
     /// in it.
     fn render_job(&self, scope: &Scope, settings: Settings, cells: &[(Source, Range)], folder: &Path) -> (Job, Vec<Refused>) {
-        let live: Vec<_> = self.freezes.live.keys().copied().collect();
-        let heard = moody_engine::freeze::heard(self.session.project(), &live).into_owned();
-        prepare(scope, settings, cells, folder, heard, self.media.clone())
+        prepare(scope, settings, cells, folder, self.as_heard(), self.media.clone())
     }
 
     /// As `start_render`; `anyway` when it was told to go on without what is missing.

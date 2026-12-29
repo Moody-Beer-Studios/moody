@@ -16,6 +16,7 @@ pub mod follow;
 pub mod free;
 mod frozen;
 pub mod gain;
+pub mod groove;
 mod groups;
 mod inplace;
 mod item_controls;

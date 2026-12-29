@@ -17,6 +17,7 @@ pub(crate) const SOLO: Place = Place(Z, "Solo button");
 pub(crate) const ARM: Place = Place(Z, "Arm button");
 pub(crate) const INPUT: Place = Place(Z, "Input label");
 pub(crate) const FREEZE: Place = Place(Z, "Snowflake before the name");
+pub(crate) const PRINT: Place = Place(Z, "Sign of printed audio before the name");
 pub(crate) const INSTRUMENT: Place = Place(Z, "Instrument button");
 pub(crate) const FX: Place = Place(Z, "Fx button");
 pub(crate) const FX_DOT: Place = Place(Z, "Chain dot beside the fx button");
@@ -53,12 +54,13 @@ const PIN_LEVELS: &[Place] = &[PIN_MASTER_LEVEL, PIN_MONITOR_LEVEL];
 /// What a drag moves the track by.
 const BODY: &[Place] = &[BACKGROUND, NAME];
 /// What acts at the press and is not dragged.
-const NOT_SWIPED: &[Place] = &[AS_ONE, INPUT, MONITOR, FREEZE, INSTRUMENT, FX, FX_DOT, IO, AUTO_ROWS, AUTO_MODE, MORE];
+const NOT_SWIPED: &[Place] = &[AS_ONE, INPUT, MONITOR, FREEZE, PRINT, INSTRUMENT, FX, FX_DOT, IO, AUTO_ROWS, AUTO_MODE, MORE];
 /// Where `⇧` works on the selection of tracks. A `⌃`-press alone reaches no header (`overlays::CTRL_PRESS`).
 const SELECTS: &[Place] =
-    &[BACKGROUND, NAME, AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FX, FX_DOT, IO, AUTO_ROWS, AUTO_MODE, MORE];
+    &[BACKGROUND, NAME, AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, PRINT, INSTRUMENT, FX, FX_DOT, IO, AUTO_ROWS, AUTO_MODE, MORE];
 /// Where `⌘` does: M, S and R have a meaning of their own for it.
-const CMD_SELECTS: &[Place] = &[BACKGROUND, NAME, AS_ONE, INPUT, FREEZE, INSTRUMENT, FX, FX_DOT, IO, AUTO_ROWS, AUTO_MODE, MORE];
+const CMD_SELECTS: &[Place] =
+    &[BACKGROUND, NAME, AS_ONE, INPUT, FREEZE, PRINT, INSTRUMENT, FX, FX_DOT, IO, AUTO_ROWS, AUTO_MODE, MORE];
 
 /// No `⌘` and no `⇧`.
 const PLAIN: Keys = Keys::PLAIN.free(ALT | CTRL);
@@ -91,6 +93,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("On a folder, among the buttons of line 2"),
     on(&[FREEZE], Click, PLAIN, "Unfreezes the selected tracks when all are frozen, a folder with every track inside it; an unselected track becomes the selection first. While a freeze or a render in place is under way the button fills with its progress, and a press stops it. On a frozen track that plays live (its file is lost or stale: a red edge) the press freezes it again. Freezing itself is in the header's right-click menu.")
         .when("On line 1, after a folder's triangle and before the name, 18 points wide: only on a track or a folder that is itself frozen, or being frozen or rendered in place. Not on a track frozen with its folder, which is unfrozen there"),
+    on(&[PRINT], Click, PLAIN, "Opens a menu of what the track plays: live or its printed audio, printing it again, removing it. An unselected track becomes the selection first.")
+        .when("In the snowflake's place, on a track or folder with printed audio that is not frozen. A waveform: in the accent while the print plays, red when the track changed after it was printed, faint while it plays live"),
     on(&[INSTRUMENT], Click, PLAIN, "Opens the window of that track's instrument plug-in; an unselected track becomes the selection first.")
         .when("Among the buttons of line 2, on a track with an instrument plug-in"),
     on(&[FX], Click, PLAIN, "Opens the list of that track's fx under the button, or closes it when it is that track's that is open; an unselected track becomes the selection first.")
@@ -118,7 +122,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[INPUT_ROW], Hover, Keys::ANY, "The row under the pointer lights up."),
     on(&[IO], Hover, Keys::ANY, "The button lifts, and the headers of the tracks it is connected to are outlined: amber where it sends to, green where it gets a send from, by sends that are on. After a rest a tooltip gives its name.")
         .when("While nothing is held"),
-    on(&[MUTE, SOLO, ARM, AS_ONE, FREEZE, INSTRUMENT, FX, FX_DOT, AUTO_ROWS, AUTO_MODE, MORE, INPUT, MONITOR], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name, its key and its action."),
+    on(&[MUTE, SOLO, ARM, AS_ONE, FREEZE, PRINT, INSTRUMENT, FX, FX_DOT, AUTO_ROWS, AUTO_MODE, MORE, INPUT, MONITOR], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name, its key and its action."),
     // The pan.
     on(&[PAN], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Turns the pan knob of that track alone, which becomes the selection, as one undo step: up or right turns it right, 52 points from hard left to hard right, measured from the press; written to its automation lane when that is being written.")
         .when("Line 1, between R and the level, in a header at least 232 points wide. ⌘ and ⇧ do not select here. Not on a track inside a frozen folder, whose pan is in the folder's files: the press does nothing there, and the tooltip and the status line say where to unfreeze")

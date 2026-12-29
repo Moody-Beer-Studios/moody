@@ -27,6 +27,7 @@ mod monitor;
 pub mod page;
 mod plan;
 mod pool;
+pub mod print;
 mod processor;
 mod rack;
 mod reader;

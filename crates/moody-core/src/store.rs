@@ -155,6 +155,11 @@ impl Store {
         Ok(path)
     }
 
+    /// The files of printed tracks: part of the song, unlike the frozen ones.
+    pub fn prints_dir(&self) -> PathBuf {
+        self.dir().join("prints")
+    }
+
     /// Where frozen tracks' files are (T-7): in the cache, as they can be made again.
     pub fn freeze_dir(&self) -> PathBuf {
         self.dir().join(".moody").join("freeze")
@@ -389,12 +394,16 @@ impl Store {
         }
         // Frozen tracks stay frozen in the copy: their files are linked as recordings
         // are, or copied; one that is missing is made again there by freezing again.
-        let frozen = project.all_tracks().into_iter().filter_map(|t| t.props.freeze.as_ref());
-        for id in frozen.flat_map(|f| f.files()) {
+        // So are the prints.
+        let tracks = project.all_tracks();
+        let frozen = tracks.iter().filter_map(|t| t.props.freeze.as_ref()).map(|f| (f, self.freeze_dir(), copy.freeze_dir()));
+        let prints = tracks.iter().filter_map(|t| Some(&t.props.print.as_ref()?.audio));
+        let files = frozen.chain(prints.map(|p| (p, self.prints_dir(), copy.prints_dir())));
+        for (id, own, theirs) in files.flat_map(|(f, own, theirs)| f.files().map(move |id| (id, own.clone(), theirs.clone()))) {
             let name = format!("{id}.wav");
-            let (from, to) = (self.freeze_dir().join(&name), copy.freeze_dir().join(&name));
+            let (from, to) = (own.join(&name), theirs.join(&name));
             if from.is_file() {
-                fs::create_dir_all(copy.freeze_dir()).map_err(io(&to))?;
+                fs::create_dir_all(&theirs).map_err(io(&to))?;
                 if fs::hard_link(&from, &to).is_err() {
                     fs::copy(&from, &to).map_err(io(&from))?;
                 }

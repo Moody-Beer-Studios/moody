@@ -247,7 +247,8 @@ impl Rig {
         assert!(
             rig.app.message().is_empty()
                 || rig.app.message().starts_with("Recovered")
-                || rig.app.message().starts_with("output: "),
+                || rig.app.message().starts_with("output: ")
+                || rig.app.message().contains(" printed audio: "),
             "{}",
             rig.app.message()
         );

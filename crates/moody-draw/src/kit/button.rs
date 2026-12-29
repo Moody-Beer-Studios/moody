@@ -444,6 +444,12 @@ pub fn snowflake(painter: &Painter, rect: Rect, look: Look) {
     super::icon::HeadIcon::Freeze.draw_sized(painter, rect.center(), SNOW_ICON, look.ink);
 }
 
+/// The waveform before the name of a printed track (`#sharing`), in the snowflake's place.
+pub fn printed(painter: &Painter, rect: Rect, look: Look) {
+    head_ground(painter, rect, look);
+    super::icon::HeadIcon::Printed.draw_sized(painter, rect.center(), SNOW_ICON, look.ink);
+}
+
 /// What a header's button stands on, for a drawing the caller paints (the rack, the io).
 pub fn head_ground(painter: &Painter, rect: Rect, look: Look) {
     ground(painter, rect, HEAD_R, look);
