@@ -30,7 +30,8 @@ impl App {
             self.midi_open = true;
         }
         let secs = self.settings.num("capture_minutes") * 60.0;
-        self.engine.set_midi_capture(secs, self.armed_midi());
+        let armed = if self.practising() { Vec::new() } else { self.armed_midi() };
+        self.engine.set_midi_capture(secs, armed);
     }
 
     /// Starts recording the armed tracks that take MIDI; which they are. With none armed it
