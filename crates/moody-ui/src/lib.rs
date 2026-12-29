@@ -127,7 +127,7 @@ pub use editor::{
     PitchButton, PitchCut, PitchLayout, TrackpadLayout, WaveLayout, note_label,
 };
 pub use feedback::FeedbackLayout;
-pub use freeze::FreezeState;
+pub use freeze::{FreezeState, PrintState};
 pub use fxlist::{FxListLayout, FxListRow};
 pub use fxview::loudness_reset;
 pub use fxview::pair::at as cuts_at;

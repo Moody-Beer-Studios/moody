@@ -839,6 +839,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Hide the silent MIDI warning",
         "no instrument, dismiss, status line, message, silent midi, quiet",
     ),
+    with(
+        crate::freeze::PRINT_AGAIN,
+        "Print tracks to audio",
+        "printed audio, bounce, stand-in, share, missing plug-in",
+        TRACK_PARAMS,
+    ),
     with("track.freeze", "Freeze tracks", "freeze, render fx, unload plug-ins, cpu, bounce in place", TRACK_PARAMS),
     with("track.toggle_freeze", "Freeze or unfreeze tracks", "freeze, unfreeze, thaw, cpu", TRACK_PARAMS),
     with("freeze.cancel", "Cancel freezing", "stop, abort, freeze", TRACK_PARAMS),

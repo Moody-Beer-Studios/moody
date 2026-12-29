@@ -134,7 +134,7 @@ pub(crate) const FEEDBACK_REST: Place = Place(F, "Feedback window elsewhere");
 pub(crate) const FEEDBACK_BESIDE: Place = Place(F, "Beside the feedback window");
 // Prepare for sharing.
 const SH: Zone = Zone::Sharing;
-pub(crate) const SHARE_CHECK: Place = Place(SH, "Recordings nothing plays");
+pub(crate) const SHARE_CHECK: Place = Place(SH, "A line with a tick");
 pub(crate) const SHARE_FIND: Place = Place(SH, "Find… of a missing file");
 pub(crate) const SHARE_BUTTON: Place = Place(SH, "A button at its foot");
 pub(crate) const SHARE_REST: Place = Place(SH, "Prepare for sharing elsewhere");
@@ -641,7 +641,7 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[FEEDBACK_REST], Click, Keys::ANY, "the head, the lines under the checks and the foot only say; the press stays the window's, so nothing under it reacts"),
     nothing(&[FEEDBACK_BESIDE], Click, Keys::ANY, "a slip beside the window must not lose what was typed: Cancel and Esc close it. The press goes no further"),
     // Prepare for sharing.
-    on(&[SHARE_CHECK], Click, Keys::ANY, "Puts the recordings nothing plays in too, or leaves them out. Anywhere on its line, on the press."),
+    on(&[SHARE_CHECK], Click, Keys::ANY, "Puts the recordings nothing plays in too, or leaves them out; prints the tracks with plug-ins to audio, or does not. Anywhere on the line, on the press."),
     on(&[SHARE_FIND], Click, Keys::ANY, "Closes the window and looks for the file, as Media files does. On the press."),
     on(&[SHARE_BUTTON], Click, Keys::ANY, "Make it writes the file and checks it; Cancel closes the window, or stops the making and leaves nothing; Change… chooses another folder; Copy the list puts what the other needs on the clipboard; Reveal shows the file in the Finder; Done closes the window. On the press."),
     on(&[SHARE_OPEN], Wheel, Keys::ANY, "Scrolls its lines, where they do not all fit."),

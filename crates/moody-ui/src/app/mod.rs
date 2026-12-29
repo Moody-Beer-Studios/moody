@@ -1484,7 +1484,7 @@ impl App {
             self.engine.set_audition(audition);
             self.takes.audition_sent = audition;
         }
-        if self.synced != Some(self.session.revision()) {
+        if self.synced != Some(self.session.revision()) || self.prints_changed() {
             let other = self.heard_instead().cloned();
             match self.heard_project(other.as_ref()) {
                 Some(heard) => self.engine.set_project(&heard, &self.media),

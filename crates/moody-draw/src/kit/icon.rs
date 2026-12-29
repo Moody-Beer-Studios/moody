@@ -519,6 +519,8 @@ pub enum HeadIcon {
     /// The same, the arrow short of the jack: the input is not there.
     InputAway,
     Freeze,
+    /// A printed track's: a waveform.
+    Printed,
     Inst,
     Mono,
     Stereo,
@@ -526,7 +528,7 @@ pub enum HeadIcon {
     Group,
 }
 
-pub const HEAD: [HeadIcon; 13] = [
+pub const HEAD: [HeadIcon; 14] = [
     HeadIcon::Fx,
     HeadIcon::Io,
     HeadIcon::Auto,
@@ -535,6 +537,7 @@ pub const HEAD: [HeadIcon; 13] = [
     HeadIcon::Input,
     HeadIcon::InputAway,
     HeadIcon::Freeze,
+    HeadIcon::Printed,
     HeadIcon::Inst,
     HeadIcon::Mono,
     HeadIcon::Stereo,
@@ -574,6 +577,7 @@ impl HeadIcon {
             HeadIcon::Freeze => {
                 r#"<path d="M8 1.5v13M2.4 4.75l11.2 6.5M2.4 11.25l11.2-6.5M6.2 2.7 8 4.3l1.8-1.6M6.2 13.3 8 11.7l1.8 1.6"/>"#
             }
+            HeadIcon::Printed => r#"<path d="M2 8h1.2M4.8 5.5v5M7 3v10M9.2 5v6M11.4 6.5v3M13 8h1"/>"#,
             HeadIcon::Inst => {
                 r#"<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 8.5V13M10 8.5V13"/><rect class="f" x="4.6" y="3" width="2.8" height="5.5" rx=".5"/><rect class="f" x="8.6" y="3" width="2.8" height="5.5" rx=".5"/>"#
             }

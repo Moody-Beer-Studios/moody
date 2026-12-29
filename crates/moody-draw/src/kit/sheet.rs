@@ -288,6 +288,19 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         button::snowflake(p, r, look);
         rows.caption(r, caption);
     }
+    // The sign of a printed track in that place: playing, playing an old print, not playing.
+    let at = rows.row("button::printed", "kit/button.rs", 34.0);
+    p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 26.0)), 0.0, t.panel);
+    let prints = [
+        (Look::new(t.accent.gamma_multiply(0.16), t.accent), "print"),
+        (Look::new(t.armed.gamma_multiply(0.14), t.armed), "old print"),
+        (Look::new(t.button, t.faint), "live"),
+    ];
+    for (n, (look, caption)) in prints.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * STEP, at.y, button::SNOW.x, button::SNOW.y);
+        button::printed(p, r, look);
+        rows.caption(r, caption);
+    }
     // A level block of a list, which writes its value in itself.
     let at = rows.row("level::value_in", "kit/level.rs", 34.0);
     p.rect_filled(Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 26.0)), 0.0, t.panel);

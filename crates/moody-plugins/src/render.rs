@@ -34,7 +34,7 @@ use moody_engine::render::{
     Scope, SourceSpec, Watch, Wave, WhenMissing, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir,
     project_rate, today,
 };
-use moody_engine::{FxFactory, Layout, Media, Rack, make_builtin_slot};
+use moody_engine::{FxFactory, Layout, Media, Rack, make_builtin_slot, print};
 use moody_model::{FxId, FxKind, Project, TrackId};
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -823,8 +823,33 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
         let name = project.track(*track).map(|t| t.props.name.clone()).unwrap_or_default();
         say(&format!("“{name}” is frozen, but {why}: it renders live"));
     }
+    // The plug-ins, from the scan's cache.
+    let plugin_dirs = if ask.plugin_dirs.is_empty() { crate::default_dirs() } else { ask.plugin_dirs.clone() };
+    let mut plugins = Plugins::new(ScanConfig::new(plugin_dirs, ask.cache_dir.clone()));
+    plugins.set_hosting(ask.hosting.clone());
+    if let Some(settle) = ask.settle {
+        plugins.set_render_settle(settle);
+    }
     let live: Vec<_> = live.into_iter().map(|(t, _)| t).collect();
     let heard = moody_engine::freeze::heard(&project, &live).into_owned();
+    let mut scanned = false;
+    // A printed track plays its print where a plug-in it hears cannot run.
+    let mut printed = print::playing(&heard, &|slot| plugins.why_not_rendered(slot).is_some());
+    if !printed.is_empty() {
+        // The cache may only not know one yet.
+        say("scanning plug-ins…");
+        plugins.wait_for_scan();
+        scanned = true;
+        printed = print::playing(&heard, &|slot| plugins.why_not_rendered(slot).is_some());
+    }
+    for (track, why) in print::load(&heard, &mut printed, &store.prints_dir(), &mut media) {
+        let name = heard.track(track).map(|t| t.props.name.clone()).unwrap_or_default();
+        say(&format!("the printed audio of “{name}” cannot be read ({why}): it renders live"));
+    }
+    for name in printed.iter().filter_map(|t| heard.track(*t)).map(|t| &t.props.name) {
+        say(&format!("“{name}” renders from its printed audio"));
+    }
+    let heard = print::laid(heard, &printed);
 
     let name = store.name();
     let date = today();
@@ -842,16 +867,9 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
         results.push(FileResult::not_written(what, PathBuf::new(), Outcome::Failed(why)));
     }
 
-    // The plug-ins, from the scan's cache; scanned again first when it lacks one the
-    // project uses.
-    let plugin_dirs = if ask.plugin_dirs.is_empty() { crate::default_dirs() } else { ask.plugin_dirs.clone() };
-    let mut plugins = Plugins::new(ScanConfig::new(plugin_dirs, ask.cache_dir.clone()));
-    plugins.set_hosting(ask.hosting.clone());
-    if let Some(settle) = ask.settle {
-        plugins.set_render_settle(settle);
-    }
+    // Scanned again first when the cache lacks one the project uses.
     let unknown = plugins.missing_in(&job).iter().any(|m| matches!(m.what, Lacking::Plugin(FxKind::Plugin { .. })));
-    if unknown {
+    if unknown && !scanned {
         say("scanning plug-ins…");
         plugins.wait_for_scan();
     }

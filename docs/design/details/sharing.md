@@ -38,8 +38,21 @@ On the design page, `#sharing` (decided 2026-12-29, issues #416 and #417). Mock 
 - Tests: `moody-core/tests/it/share.rs`, `moody-ui/tests/it/sharing.rs`, `moody/tests/render.rs` (the same bytes rendered
   under another home).
 
-## To build
+- `moody-engine/src/print.rs`: `key` (a freeze's, and the plug-ins' settings), `playing` says which tracks play their print,
+  `laid` gives the engine and renders those tracks as frozen to it. Files are `prints/<id>.wav` in the project's folder.
+- While a print plays its plug-ins are out, as a frozen track's are. One that can play live does so until its print is read.
+- `TrackProps::print` holds the files and what plays (`Plays`). `track.set_print` (`auto`, `live`, `print`), `track.remove_print`
+  and `track.print_again` change it. The menu writes `auto` where that gives what was chosen, so the choice is right on the
+  other computer too.
+- Sharing prints only in the copy: into a temporary folder, from the song as it is heard, one track after another
+  (`sharing.rs`, `prints_to_make`). A frozen track's file is its print. Prints that came with the song go along again where
+  the plug-in is not here. An armed track is printed too.
+- The sign (`kit::button::printed`) stands in the snowflake's place; a track that is frozen shows the snowflake alone.
+- `moody render` plays prints by the same rule and says so.
+- Tests: `moody-ui/tests/it/sharing.rs` (there and back, with the plug-in and without), `moody/tests/render.rs` (a printed track with
+  sends, a tail and latency against the live one).
 
-- The tick *Print these tracks to audio too* and all of *Printed audio* (#417).
-- A printed track renders within its file's last bit of the live one, with sends, with a tail past the last item and beside a
-  track with latency; with the plug-in there the print is not heard as well.
+## Not built
+
+- A track others send to and the master are not printed; the window names them.
+- Printing a track by hand is in *Track › Freeze › Print tracks to audio* and the palette, not in the header's menu (open question).

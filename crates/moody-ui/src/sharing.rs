@@ -1,7 +1,8 @@
 //! Prepare for sharing (the design page, section `sharing`, issue #416): says what goes into
 //! one file for someone else, makes it on a thread of its own and opens it to check it
 //! (`moody_core::share`), then says what they still need. It lies over the window as the
-//! feedback window does. The project is only read.
+//! feedback window does. The project is only read: the tracks it prints to audio (#417) are
+//! printed in the copy alone.
 
 use crate::app::App;
 use crate::gestures::Kind as Gest;
@@ -11,14 +12,17 @@ use crate::pointer::Part;
 use crate::scroll::{self, fitted};
 use crate::timeline::Press;
 use eframe::egui::{self, Align2, Color32, FontId, Key, Painter, Rect, Stroke, StrokeKind, pos2, vec2};
-use moody_core::share::{Amount, Lost, Needed, Pack, Progress, Stopped, free_place, read_me};
-use moody_model::SourceId;
+use moody_core::share::{Amount, Lost, Needed, Pack, Printed, Progress, Stopped, free_place, read_me};
+use moody_engine::render::{Outcome, TAIL_CAP};
+use moody_engine::{freeze, print};
+use moody_model::{Freeze, FxKind, Project, SourceId, Track, TrackId};
+use moody_plugins::RenderTask;
 use serde_json::json;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
@@ -35,15 +39,78 @@ const PARA_H: f32 = 22.0;
 const BUTTON_H: f32 = 26.0;
 const FIND_W: f32 = 56.0;
 
+/// The bar's part for the printing, before the writing and the check.
+const PRINTING: f32 = 0.6;
+
 enum Step {
     Ask,
+    Printing(Box<Printing>),
     Making { progress: Arc<Progress>, done: Receiver<Result<Vec<Lost>, Stopped>>, to: PathBuf },
     Ready { file: PathBuf, bytes: u64, lacks: Vec<Lost> },
+}
+
+/// Tracks being printed, one after another, into a folder that goes when the file is made.
+struct Printing {
+    left: Vec<TrackId>,
+    now: Option<(TrackId, Freeze, RenderTask)>,
+    done: Vec<Printed>,
+    folder: Scratch,
+    to: PathBuf,
+}
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> std::io::Result<Scratch> {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        let n = MADE.fetch_add(1, Relaxed);
+        let dir = moody_model::system::temp_dir().join(format!("moody-share-{}-{n}", moody_model::system::process_id()));
+        std::fs::create_dir_all(&dir).map(|()| Scratch(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// What printing the tracks with plug-ins comes to.
+#[derive(Default)]
+struct Prints {
+    /// To render, with the project they are rendered from: the song as it is heard.
+    todo: Vec<TrackId>,
+    heard: Project,
+    rate: u32,
+    /// Frozen tracks, whose files are what a print is.
+    frozen: Vec<(TrackId, Freeze)>,
+    /// How many are in the song already and stay as they are.
+    kept: usize,
+    /// Those that cannot be printed, by name.
+    cannot: Vec<String>,
+}
+
+impl Prints {
+    fn count(&self) -> usize {
+        self.todo.len() + self.frozen.len()
+    }
+
+    /// About how many bytes the rendered ones take.
+    fn bytes(&self) -> u64 {
+        ((self.heard.end() + TAIL_CAP) * self.rate as f64) as u64 * 8 * self.todo.len() as u64
+    }
 }
 
 pub(crate) struct ShareWindow {
     pack: Arc<Pack>,
     plugins: Vec<Needed>,
+    /// The document as it was packed.
+    project: Project,
+    prints: Prints,
+    /// Whether tracks with plug-ins are printed.
+    print: bool,
+    /// Prints that did not work out, with why.
+    failed: Vec<String>,
     /// Whether the recordings nothing plays go in too.
     spare: bool,
     /// The folder the file goes into.
@@ -77,6 +144,8 @@ pub struct ShareLayout {
     pub body: Rect,
     pub body_h: f32,
     pub spare: Option<Rect>,
+    /// The tick that prints tracks to audio.
+    pub print: Option<Rect>,
     /// *Find…* of each missing file.
     pub find: Vec<(SourceId, Rect)>,
     pub buttons: Vec<(ShareButton, Rect)>,
@@ -85,7 +154,7 @@ pub struct ShareLayout {
 impl Default for ShareLayout {
     fn default() -> Self {
         let none = Rect::NOTHING;
-        ShareLayout { frame: none, body: none, body_h: 0.0, spare: None, find: Vec::new(), buttons: Vec::new() }
+        ShareLayout { frame: none, body: none, body_h: 0.0, spare: None, print: None, find: Vec::new(), buttons: Vec::new() }
     }
 }
 
@@ -102,6 +171,8 @@ enum Mark {
     In,
     /// Ticked or not: the recordings nothing plays.
     Spare(bool),
+    /// Ticked or not: printing tracks.
+    Print(bool),
     /// Missing.
     Bad(SourceId, bool),
     None,
@@ -119,7 +190,7 @@ enum Line {
     Big(String),
     Para(String),
     /// A step of the making: done, under way or to come.
-    Step(&'static str, std::cmp::Ordering),
+    Step(String, std::cmp::Ordering),
     Bar(f32),
 }
 
@@ -143,6 +214,18 @@ fn size_text(bytes: u64) -> String {
         mb if mb >= 1.0 => format!("{mb:.0} MB"),
         mb => format!("{:.1} MB", mb.max(0.1)),
     }
+}
+
+/// Printing changes nothing of a track, so an armed one is printed too, which a freeze refuses.
+pub(crate) fn disarm(tracks: &mut [Track]) {
+    for t in tracks {
+        t.props.armed = false;
+        disarm(&mut t.children);
+    }
+}
+
+fn is_plugin(kind: &FxKind) -> bool {
+    matches!(kind, FxKind::Plugin { .. })
 }
 
 fn count(n: usize, one: &str, more: &str) -> String {
@@ -188,12 +271,25 @@ impl ShareWindow {
                     out.push(Line::Para("None but Moody's own".into()));
                 }
                 plugins(&mut out);
+                if self.prints.count() > 0 {
+                    let note = "so the song sounds right without the plug-ins".into();
+                    let size = size_text(self.prints.bytes());
+                    out.push(thing(Mark::Print(self.print), "Print these tracks to audio too".into(), note, size));
+                }
+                if (self.print || self.prints.count() == 0) && !self.prints.cannot.is_empty() {
+                    let note = "they are silent or dry there without the plug-ins".into();
+                    out.push(thing(Mark::None, format!("Not printed: {}", self.prints.cannot.join(", ")), note, String::new()));
+                }
+            }
+            Step::Printing(printing) => {
+                let all = self.prints.todo.len().max(1);
+                let at = all - printing.left.len() - usize::from(printing.now.is_some());
+                let part = printing.now.as_ref().map_or(0.0, |(.., task)| task.fraction());
+                self.steps(&mut out, 0, (at as f64 + part) as f32 / all as f32 * PRINTING);
             }
             Step::Making { progress, .. } => {
-                let steps = ["Putting everything in one file", "Opening the copy without your files, to check it"];
-                let now = usize::from(progress.checking.load(Relaxed));
-                out.extend(steps.into_iter().enumerate().map(|(n, s)| Line::Step(s, n.cmp(&now))));
-                out.push(Line::Bar(progress.fraction()));
+                let from = if self.prints_any() { PRINTING } else { 0.0 };
+                self.steps(&mut out, 1 + usize::from(progress.checking.load(Relaxed)), from + progress.fraction() * (1.0 - from));
             }
             Step::Ready { file, bytes, lacks } => {
                 let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -207,8 +303,13 @@ impl ShareWindow {
                 let folder = file.parent().map(crate::home::short).unwrap_or_default();
                 out.push(Line::Para(format!("{}, in {folder}", size_text(*bytes))));
                 out.extend(lacks.iter().map(|l| missing(l, false)));
+                out.extend(self.failed.iter().map(|why| thing(Mark::None, why.clone(), String::new(), String::new())));
                 if !self.plugins.is_empty() {
-                    out.push(Line::Title("To hear these tracks as you do they need".into()));
+                    let whole = self.has_prints() && self.prints.cannot.is_empty() && self.failed.is_empty();
+                    out.push(Line::Title(match whole {
+                        true => "To hear the song they need only Moody. To change these sounds they need".into(),
+                        false => "To hear these tracks as you do they need".into(),
+                    }));
                     plugins(&mut out);
                 }
                 out.push(Line::Para(format!("This list is in the file too, as {}.", moody_core::share::READ_ME)));
@@ -217,21 +318,48 @@ impl ShareWindow {
         out
     }
 
-    fn list(&self) -> String {
-        let lost = if let Step::Ready { lacks, .. } = &self.step { lacks } else { &self.pack.lost };
-        read_me(&self.pack.name, &self.plugins, lost)
+    /// What is done of the making, and its bar: `now` is 0 while tracks are printed.
+    fn steps(&self, out: &mut Vec<Line>, now: usize, bar: f32) {
+        if self.prints_any() {
+            let title = format!("Printing {} to audio", count(self.prints.count(), "track", "tracks"));
+            out.push(Line::Step(title, 0.cmp(&now)));
+        }
+        let steps = ["Putting everything in one file", "Opening the copy without your files, to check it"];
+        out.extend(steps.into_iter().zip(1..).map(|(s, n)| Line::Step(s.into(), n.cmp(&now))));
+        out.push(Line::Bar(bar));
     }
 
-    /// Stops the making, if it is under way: its thread leaves nothing behind.
-    fn stop(&self) {
-        if let Step::Making { progress, .. } = &self.step {
-            progress.cancel.store(true, Relaxed);
+    /// Whether it prints tracks.
+    fn prints_any(&self) -> bool {
+        self.print && self.prints.count() > 0
+    }
+
+    /// Whether the copy has tracks with printed audio.
+    fn has_prints(&self) -> bool {
+        self.prints_any() || self.prints.kept > 0
+    }
+
+    fn list(&self) -> String {
+        let lost = if let Step::Ready { lacks, .. } = &self.step { lacks } else { &self.pack.lost };
+        read_me(&self.pack.name, &self.plugins, lost, self.has_prints())
+    }
+
+    /// Stops the making, if it is under way: nothing is left behind.
+    fn stop(&mut self) {
+        match &mut self.step {
+            Step::Making { progress, .. } => progress.cancel.store(true, Relaxed),
+            Step::Printing(printing) => {
+                if let Some((.., task)) = &mut printing.now {
+                    task.cancel();
+                }
+            }
+            _ => {}
         }
     }
 
     /// Where the window is, for tests.
     fn making(&self) -> bool {
-        matches!(self.step, Step::Making { .. })
+        matches!(self.step, Step::Making { .. } | Step::Printing(_))
     }
 }
 
@@ -254,6 +382,7 @@ impl App {
         // The settings of its plug-ins as they are now, as a save takes them.
         self.store_plugin_states();
         let Some(pack) = self.pack(false) else { return };
+        let prints = self.prints_to_make();
         self.press = Press::None;
         self.input_menu = None;
         self.close_fx_list();
@@ -267,6 +396,10 @@ impl App {
         self.sharing = Some(ShareWindow {
             pack: Arc::new(pack),
             plugins: self.plugins.needed(self.session.project()),
+            project: self.session.project().clone(),
+            print: prints.count() > 0,
+            prints,
+            failed: Vec::new(),
             spare: false,
             folder: self.share_folder(),
             step: Step::Ask,
@@ -281,6 +414,46 @@ impl App {
         let store = self.ensure_store()?;
         let offline = self.offline().into_iter().collect();
         Some(Pack::of(&store, self.session.project(), &offline, spare))
+    }
+
+    /// Which tracks with plug-ins can be printed: those whose own chain has one that is heard, as
+    /// they play now. Silent ones need no print.
+    fn prints_to_make(&self) -> Prints {
+        let mut heard = self.as_heard();
+        disarm(&mut heard.tracks);
+        let doc = self.session.project();
+        let mut out = Prints { rate: self.engine.rate().or(doc.record_rate).unwrap_or(48_000), ..Prints::default() };
+        let missing = |t: &Track| print::plugins(t).iter().any(|s| self.plugins.why_not_rendered(s).is_some());
+        for t in heard.all_tracks() {
+            if heard.frozen_above(t.id).is_some() {
+                continue;
+            }
+            let own_print = doc.track(t.id).and_then(|t| t.props.print.as_ref());
+            let all = || std::iter::once(t).chain(freeze::within(t).into_iter().map(|(t, _)| t));
+            if let Some(frozen) = &t.props.freeze {
+                match own_print.is_some_and(|p| p.audio.id == frozen.id) {
+                    true => out.kept += 1,
+                    false if all().any(|t| !print::plugins(t).is_empty()) => out.frozen.push((t.id, frozen.clone())),
+                    false => {}
+                }
+            } else if print::plugins(t).is_empty() || all().all(|t| t.items().next().is_none()) || t.props.midi_out.is_some() {
+            } else if all().any(missing) {
+                match own_print {
+                    Some(_) => out.kept += 1,
+                    None => out.cannot.push(t.props.name.clone()),
+                }
+            } else if freeze::refusal(&heard, t.id).is_some() {
+                out.cannot.push(t.props.name.clone());
+            } else {
+                out.todo.push(t.id);
+            }
+        }
+        let on_master = heard.props.master.fx.iter().filter(|s| !s.bypass);
+        if on_master.flat_map(|s| s.board.iter().flat_map(|b| b.nodes.iter().map(|n| &n.kind)).chain([&s.kind])).any(is_plugin) {
+            out.cannot.push("the master".into());
+        }
+        out.heard = heard;
+        out
     }
 
     /// The desktop, where a file to send is looked for; else beside the project.
@@ -338,16 +511,78 @@ impl App {
     }
 
     fn make_share(&mut self) {
+        let freeze_dir = self.store().map(|s| s.freeze_dir()).unwrap_or_default();
         let Some(window) = &mut self.sharing else { return };
         window.error = None;
+        window.failed.clear();
         window.scroll = 0.0;
         let to = free_place(&window.folder, &window.pack.name);
-        let (pack, list) = (window.pack.clone(), window.list());
+        if !window.prints_any() {
+            return self.pack_share(Vec::new(), None, to);
+        }
+        let files = |f: &Freeze| f.files().map(|id| freeze::path(&freeze_dir, id)).collect();
+        let done = window.prints.frozen.iter().map(|(t, f)| Printed { track: *t, audio: f.clone(), files: files(f) }).collect();
+        let left = window.prints.todo.iter().rev().copied().collect();
+        match Scratch::new() {
+            Ok(folder) => window.step = Step::Printing(Box::new(Printing { left, now: None, done, folder, to })),
+            Err(e) => window.error = Some(format!("Not made: {e}")),
+        }
+    }
+
+    /// Moves the printing on: the next track once one is done, and the packing after the last.
+    fn follow_prints(&mut self, ctx: &egui::Context) {
+        let may_load = self.plugins.loading().is_none();
+        let Some(window) = &mut self.sharing else { return };
+        let Step::Printing(printing) = &mut window.step else { return };
+        ctx.request_repaint_after(Duration::from_millis(50));
+        if let Some((_, _, task)) = &mut printing.now {
+            task.tick(may_load);
+            if !task.is_done() {
+                return;
+            }
+        }
+        let heard = &window.prints.heard;
+        let name = |id: TrackId| heard.track(id).map(|t| t.props.name.clone()).unwrap_or_default();
+        if let Some((track, audio, task)) = printing.now.take() {
+            let bad = task.results().iter().flatten().find_map(|r| match &r.outcome {
+                Outcome::Wrote => None,
+                Outcome::Failed(why) => Some(why.clone()),
+                Outcome::Cancelled => Some("it was stopped".into()),
+            });
+            match bad {
+                Some(why) => window.failed.push(format!("{} is not printed: {why}", name(track))),
+                None => {
+                    let files = audio.files().map(|id| freeze::path(&printing.folder.0, id)).collect();
+                    printing.done.push(Printed { track, audio, files });
+                }
+            }
+        }
+        if let Some(track) = printing.left.pop() {
+            let Some(t) = heard.track(track) else { return };
+            let audio = freeze::planned(heard, t);
+            match freeze::job_of(heard, track, &audio, &printing.folder.0, window.prints.rate, &self.media) {
+                Ok(job) => printing.now = Some((track, audio, RenderTask::start(&self.plugins, job, true))),
+                Err(why) => window.failed.push(format!("{} is not printed: {why}", name(track))),
+            }
+            return;
+        }
+        if let Step::Printing(printing) = std::mem::replace(&mut window.step, Step::Ask) {
+            let Printing { done, folder, to, .. } = *printing;
+            self.pack_share(done, Some(folder), to);
+        }
+    }
+
+    /// Writes the file on a thread of its own, with `made` printed; `folder` has their audio.
+    fn pack_share(&mut self, made: Vec<Printed>, folder: Option<Scratch>, to: PathBuf) {
+        let Some(window) = &mut self.sharing else { return };
+        let pack = (*window.pack).clone().with_prints(&window.project, &made, &print::key);
+        let list = window.list();
         let progress = Arc::new(Progress::default());
         let (tx, done) = channel();
         let (at, told) = (to.clone(), progress.clone());
         let started = std::thread::Builder::new().name("moody-share".into()).spawn(move || {
             let _ = tx.send(pack.make(&at, &list, &told));
+            drop(folder);
         });
         match started {
             Ok(_) => window.step = Step::Making { progress, done, to },
@@ -357,6 +592,7 @@ impl App {
 
     /// Takes what the thread made, once it has.
     fn follow_share(&mut self, ctx: &egui::Context) {
+        self.follow_prints(ctx);
         let Some(window) = &mut self.sharing else { return };
         if let Some(folder) = window.picked.borrow_mut().take() {
             window.folder = folder;
@@ -420,6 +656,11 @@ impl App {
                 && let Some(window) = &mut self.sharing
             {
                 (window.pack, window.spare) = (Arc::new(pack), spare);
+            }
+        } else if in_body && layout.print.is_some_and(|r| r.contains(p)) {
+            self.did(places::SHARE_CHECK, Gest::Click);
+            if let Some(window) = &mut self.sharing {
+                window.print = !window.print;
             }
         } else if let Some((id, _)) = layout.find.iter().find(|(_, r)| in_body && r.contains(p)) {
             // Media files looks for it and offers what it finds: the window makes way.
@@ -510,6 +751,10 @@ impl App {
                         form::check(painter, t, sign, on, State::hovered(row, over));
                         out.spare = Some(row);
                     }
+                    Mark::Print(on) => {
+                        form::check(painter, t, sign, on, State::hovered(row, over));
+                        out.print = Some(row);
+                    }
                     Mark::Bad(id, find) => {
                         said("!", t.armed);
                         ink = t.armed;
@@ -541,7 +786,7 @@ impl App {
         let (left, mut right) = (out.frame.left() + PAD, out.frame.right() - PAD);
         let buttons: &[(ShareButton, &str, f32)] = match window.step {
             Step::Ask => &[(ShareButton::Make, "Make it", 84.0), (ShareButton::Cancel, "Cancel", 76.0)],
-            Step::Making { .. } => &[(ShareButton::Cancel, "Cancel", 76.0)],
+            Step::Making { .. } | Step::Printing(_) => &[(ShareButton::Cancel, "Cancel", 76.0)],
             Step::Ready { .. } => &[(ShareButton::Done, "Done", 76.0), (ShareButton::Reveal, "Reveal", 76.0)],
         };
         let mut draw = |button: ShareButton, word: &str, rect: Rect| {
@@ -561,10 +806,11 @@ impl App {
             (Step::Ask, None) => {
                 let to = free_place(&window.folder, &window.pack.name);
                 let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let size = size_text(window.pack.bytes());
+                let prints = if window.prints_any() { window.prints.bytes() } else { 0 };
+                let size = size_text(window.pack.bytes() + prints);
                 (format!("{name} · about {size} · in {}", crate::home::short(&window.folder)), t.dim)
             }
-            (Step::Making { .. }, None) => ("Your own project stays as it is".into(), t.dim),
+            (Step::Making { .. } | Step::Printing(_), None) => ("Your own project stays as it is".into(), t.dim),
             (Step::Ready { .. }, None) => return draw(ShareButton::CopyList, "Copy the list", at(left, 110.0)),
         };
         // The chooser is the Mac's; elsewhere the file is moved once it is there.

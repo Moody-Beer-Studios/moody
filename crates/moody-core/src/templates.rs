@@ -70,6 +70,7 @@ pub fn drop_song(project: &mut Project) {
 pub fn drop_items(project: &mut Project) {
     each_mut(&mut project.tracks, &mut |track| {
         track.props.freeze = None;
+        track.props.print = None;
         let clicks: Vec<Item> = track.items().filter(|i| matches!(i.content, Content::Click(_))).cloned().collect();
         let mut lane = track.lanes.first().cloned().unwrap_or_else(|| Lane::new("Lane 1"));
         lane.items = clicks;

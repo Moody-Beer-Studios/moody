@@ -2,7 +2,7 @@
 //! away from the project, which is only read.
 
 use crate::scratch;
-use moody_core::share::{Needed, Pack, Progress, READ_ME, Stopped, free_place, read_me};
+use moody_core::share::{Needed, Pack, Printed, Progress, READ_ME, Stopped, free_place, read_me};
 use moody_core::{Store, zip};
 use moody_model::*;
 use std::collections::{BTreeMap, HashSet};
@@ -185,8 +185,49 @@ fn a_damaged_archive_is_not_unpacked_as_whole() {
 fn the_list_for_the_other_names_the_plugins_their_versions_and_what_is_missing() {
     let needed =
         [Needed { name: "Helix Native".into(), version: "3.80 · VST3".into(), on: vec!["Guitar L".into(), "Guitar R".into()] }];
-    let text = read_me("Night Bus", &needed, &[]);
+    let text = read_me("Night Bus", &needed, &[], false);
     assert!(text.contains("open Night Bus.moody in Moody"));
     assert!(text.contains("- Helix Native (3.80 · VST3), on Guitar L, Guitar R\n") && !text.contains("Missing"));
-    assert!(read_me("Night Bus", &[], &[]).contains("It needs no plug-ins but Moody's own"));
+    assert!(read_me("Night Bus", &[], &[], false).contains("It needs no plug-ins but Moody's own"));
+}
+
+#[test]
+fn printed_tracks_go_along_and_a_new_print_takes_the_place_of_the_one_before() {
+    let dir = scratch("share-prints");
+    let (store, mut project) = song(&dir);
+    let track = project.tracks[0].id;
+    let print = |id: SourceId, key: &str| Print { audio: Freeze::new(id, key), plays: Plays::Print };
+    // What a print goes by differs in the copy, where the reverb's file has another name.
+    let key = |project: &Project, track: &Track| format!("{}-{}", track.props.name, project.fx_files()[0].path);
+    let (old, new) = (SourceId::new(), SourceId::new());
+    let own = key(&project, &project.tracks[0]);
+    project.tracks[0].props.print = Some(print(old, &own));
+    let gone = Pack::of(&store, &project, &HashSet::new(), false);
+    assert_eq!(gone.prints.files, 0, "one whose file is gone is no print");
+    let there = file(&store.prints_dir().join(format!("{old}.wav")), b"old print");
+
+    let open = |pack: &Pack, name: &str| {
+        let zip = dir.join(format!("{name}.zip"));
+        assert_eq!(pack.make(&zip, "", &Progress::default()).unwrap(), []);
+        zip::unpack(&zip, &dir.join(name), &mut |_| true).unwrap();
+        Store::open(&dir.join(name).join("Night Bus")).unwrap()
+    };
+    let kept = Pack::of(&store, &project, &HashSet::new(), false).with_prints(&project, &[], &key);
+    assert_eq!((kept.prints.files, kept.prints.bytes), (1, 9));
+    let (at, theirs) = open(&kept, "kept");
+    let now = theirs.tracks[0].props.print.clone().unwrap();
+    assert_eq!((now.audio.id, now.plays), (old, Plays::Print));
+    assert_eq!(now.audio.key, key(&theirs, &theirs.tracks[0]), "up to date there as it was here");
+    assert_ne!(now.audio.key, own);
+    assert_eq!(fs::read(at.prints_dir().join(format!("{old}.wav"))).unwrap(), b"old print");
+
+    let made = file(&dir.join("made").join("a.wav"), b"new");
+    let made = [Printed { track, audio: Freeze::new(new, ""), files: vec![made] }];
+    let printed = Pack::of(&store, &project, &HashSet::new(), false).with_prints(&project, &made, &key);
+    assert_eq!((printed.prints.files, printed.prints.bytes), (1, 3));
+    let (at, theirs) = open(&printed, "printed");
+    let now = theirs.tracks[0].props.print.clone().unwrap();
+    assert_eq!((now.audio.id, now.plays), (new, Plays::Auto));
+    assert_eq!(fs::read_dir(at.prints_dir()).unwrap().count(), 1);
+    assert!(there.is_file() && project.tracks[0].props.print.as_ref().unwrap().audio.id == old, "the project is as it was");
 }

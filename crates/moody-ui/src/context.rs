@@ -57,6 +57,8 @@ pub(crate) enum Target {
     EmptyLane,
     /// A mixer strip of a track, which is selected first, as a header is.
     Strip,
+    /// The sign of a printed track in its header.
+    Printed(moody_model::TrackId),
     /// The master's strip, or its row under the tracks.
     Master,
     /// The monitor's row under the tracks.
@@ -527,7 +529,7 @@ impl Target {
             Target::Fx(_) => FX,
             Target::Plugin(_) => PLUGIN,
             Target::Board(_) => BOARD,
-            Target::Value(..) => &[],
+            Target::Value(..) | Target::Printed(_) => &[],
             Target::Pad(..) => DRUM_PAD,
             Target::Send(_) => SEND,
             Target::Automation(_) => AUTOMATION,
@@ -672,6 +674,7 @@ impl App {
             Target::SignatureLane => "Signature lane".into(),
             Target::KeyLane => "Key lane".into(),
             Target::TempoLane => "Tempo lane".into(),
+            Target::Printed(id) => format!("{} plays", track(id)?),
             Target::Master => "Master".into(),
             Target::Monitor => "Monitor".into(),
             Target::Fx(id) | Target::Plugin(id) | Target::Board(id) => {
@@ -757,6 +760,7 @@ impl App {
             Target::Loading => lines = self.loading_lines(),
             Target::Costs => lines = self.cost_lines(),
             Target::Value(fx, key) => lines = self.value_lines(fx, key),
+            Target::Printed(track) => lines = self.print_lines(track),
             _ => {}
         }
         let board = |fx| self.find_fx(fx).is_some_and(|(_, slot)| moody_core::board::is_board(&slot));

@@ -108,7 +108,9 @@ impl App {
             id if id.starts_with("audio.") || id.starts_with("monitor.") => self.audio_command(id, &args),
             id if id.starts_with("assistant.") => self.assistant_command(id, &args),
             id if id.starts_with("media.") => self.media_command(id, &args),
-            "track.freeze" | "track.toggle_freeze" | "freeze.cancel" => self.freeze_command(id, &args),
+            "track.freeze" | "track.toggle_freeze" | "freeze.cancel" | crate::freeze::PRINT_AGAIN => {
+                self.freeze_command(id, &args)
+            }
             "item.render_in_place" | "inplace.cancel" => self.in_place_command(id, &[]),
             "item.flatten" => self.start_flatten(),
             "tempo.tap" => self.tap_tempo(self.window_time),

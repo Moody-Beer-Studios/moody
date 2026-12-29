@@ -391,6 +391,8 @@ const ALSO: &[(&str, &str)] = &[
     ("track.toggle_open", "open, close, fold, unfold, collapse, expand, show takes, hide takes, take lanes, folder"),
     ("lanes.toggle_all", "show all takes, hide all takes, take lanes, playlists"),
     ("track.toggle_phase", "phase, polarity, invert, flip, ø"),
+    ("track.set_print", "printed audio, play live, bounce, stand-in, missing plug-in, shared song"),
+    ("track.remove_print", "delete printed audio, bounce, shared song"),
     ("track.unfreeze", "thaw, unfreeze, frozen, plug-ins back, live, freeze"),
     ("fx.add", "effect, plugin, insert, processor, utility, gain, width, mono"),
     ("fx.remove", "delete effect, delete plugin, remove insert"),
