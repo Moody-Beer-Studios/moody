@@ -17,9 +17,15 @@ fn help_and_h_list_every_command_and_open_no_window() {
         assert!(o.status.success(), "{flag}: {o:?}");
         let text = out(&o);
         assert!(text.starts_with("usage: moody"), "{flag}: {text}");
-        for command in
-            ["render PROJECT", "mcp PROJECT", "import-reaper SONG.rpp", "compare OLDER NEWER", "--version", "MOODY_DEVICE"]
-        {
+        for command in [
+            "render PROJECT",
+            "mcp PROJECT",
+            "import-reaper SONG.rpp",
+            "compare OLDER NEWER",
+            "setlist SHOW",
+            "--version",
+            "MOODY_DEVICE",
+        ] {
             assert!(text.contains(command), "{flag} lacks {command}: {text}");
         }
     }
@@ -32,6 +38,7 @@ fn each_command_prints_its_own_help_either_way_round() {
         ("mcp", "usage: moody mcp"),
         ("import-reaper", "usage: moody import-reaper"),
         ("compare", "usage: moody compare"),
+        ("setlist", "usage: moody setlist"),
     ] {
         for args in [vec![command, "--help"], vec![command, "-h"], vec!["help", command]] {
             let o = moody(&args);

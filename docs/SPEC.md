@@ -212,6 +212,7 @@ marked *(UI)*.
 | S-11 | An idea that was never given a place asks where to store it on its first *Save*, and moves there; until then it autosaves in the Ideas folder as now (R-9) | 6 |
 | S-12 | A list of recent projects with a filter as the palette has: type, Enter, open | 6 |
 | S-13 | Two versions of a song are compared by their sections and tracks, and what changed is said in a musician's words; neither is changed by it | 6 |
+| S-14 | A show is a list of songs, each a project of its own that the show never changes. Prepared, it plays without their plug-ins, and one that is gone is told before the show | 6 |
 
 ## 14. Platforms
 

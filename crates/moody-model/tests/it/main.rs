@@ -5,6 +5,7 @@ mod lanes;
 mod mix;
 mod model;
 mod played;
+mod setlist;
 mod smf;
 mod takes;
 mod tempo;

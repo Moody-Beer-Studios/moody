@@ -28,6 +28,7 @@ mod preset;
 mod project;
 pub mod ripple;
 mod section;
+pub mod setlist;
 pub mod smf;
 mod steps;
 pub mod stretching;
@@ -55,7 +56,7 @@ pub use gain::{GAIN_LINE_RANGE, GAIN_POINT_GAP, GainLine};
 pub use groups::{EditGroup, Grouped};
 pub use id::{
     ArrangementId, AuthorId, AutoId, ConversationId, CueId, EventId, FxId, GroupId, ItemId, LaneId, LinkId, SectionId, SendId,
-    SetId, SourceId, TrackId,
+    SetId, SetSongId, SourceId, TrackId,
 };
 pub use key::{Key, KeyChange, Scale, key_at_bar, set_key};
 pub use lanes::{Crossfade, OVERLAP_MIN, PUNCH_FADE, Piece};
