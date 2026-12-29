@@ -2,7 +2,8 @@
 //! file system, and kept apart from each other and from what is in the folder already. A
 //! render never writes over a file: a name that is taken gets a number ("Bass 2.wav").
 
-use super::{Depth, FileKind, Format, MidiFiles, Planned, Range, Refused, Scope, Settings, Source};
+use super::{Depth, FileKind, Format, MidiFiles, Planned, Range, Refused, Scope, Settings, Source, midifile};
+use moody_model::TrackId;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -88,7 +89,9 @@ fn bits_text(depth: Depth) -> &'static str {
 /// each other and from the files in `folder`; or, for each cell that cannot be rendered,
 /// why. A cell is its audio file, then its `.mid` when its source has MIDI and the settings
 /// ask for one (N-6); a track with MIDI and no audio (`Scope::no_audio`) is its `.mid`
-/// alone, which says why. The `.mid` is named as the audio is, `{format}` reading "mid".
+/// alone, which says why. The `.mid` is named as the audio is, `{format}` reading "mid". With
+/// `one_mid` those tracks have none of their own: after the cells comes one `.mid` for each
+/// range, `{source}` reading "MIDI", with every track of the cells that plays to hardware.
 pub fn file_names(scope: &Scope, settings: &Settings, cells: &[(Source, Range)], folder: &Path) -> Vec<Result<Planned, Refused>> {
     let rate = scope.rate_of(settings);
     let bits = match settings.format {
@@ -98,6 +101,32 @@ pub fn file_names(scope: &Scope, settings: &Settings, cells: &[(Source, Range)],
     let width = cells.len().to_string().len().max(2);
     let mut taken: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
+    let mut name = |n: usize, source: &str, range: &str, ext: &str| {
+        let stem = safe(&expand(&settings.pattern, |token| {
+            Some(match token {
+                "project" => scope.name.to_string(),
+                "source" => source.to_string(),
+                "range" => range.to_string(),
+                "date" => scope.date.to_string(),
+                "rate" => rate_text(rate),
+                "bits" => bits.clone(),
+                "format" => ext.to_string(),
+                "n" => format!("{:0width$}", n + 1),
+                _ => return None,
+            })
+        }));
+        // Told apart without case, as the Mac's disks do.
+        let mut k = 1;
+        let name = loop {
+            let name = if k == 1 { format!("{stem}.{ext}") } else { format!("{stem} {k}.{ext}") };
+            if !taken.contains(&name.to_lowercase()) && !folder.join(&name).exists() {
+                break name;
+            }
+            k += 1;
+        };
+        taken.insert(name.to_lowercase());
+        (name, stem)
+    };
     for (n, &(source, range)) in cells.iter().enumerate() {
         let planned = (|| -> Result<Vec<Planned>, String> {
             let (from, to) = scope.span(range)?;
@@ -114,32 +143,12 @@ pub fn file_names(scope: &Scope, settings: &Settings, cells: &[(Source, Range)],
                     None => "no MIDI to write".into(),
                 });
             }
-            let exts = [(audio, settings.format.name()), (midi, "mid")];
+            // In the one for all devices instead.
+            let own = midi && !(settings.one_mid && silent.is_some());
+            let exts = [(audio, settings.format.name()), (own, "mid")];
             let mut files = Vec::new();
             for ext in exts.iter().filter(|e| e.0).map(|e| e.1) {
-                let stem = safe(&expand(&settings.pattern, |token| {
-                    Some(match token {
-                        "project" => scope.name.to_string(),
-                        "source" => source_name.clone(),
-                        "range" => range_name.clone(),
-                        "date" => scope.date.to_string(),
-                        "rate" => rate_text(rate),
-                        "bits" => bits.clone(),
-                        "format" => ext.to_string(),
-                        "n" => format!("{:0width$}", n + 1),
-                        _ => return None,
-                    })
-                }));
-                // Told apart without case, as the Mac's disks do.
-                let mut k = 1;
-                let name = loop {
-                    let name = if k == 1 { format!("{stem}.{ext}") } else { format!("{stem} {k}.{ext}") };
-                    if !taken.contains(&name.to_lowercase()) && !folder.join(&name).exists() {
-                        break name;
-                    }
-                    k += 1;
-                };
-                taken.insert(name.to_lowercase());
+                let (name, stem) = name(n, &source_name, &range_name, ext);
                 let mut file = Planned::audio(source, range, from, to, name.clone(), stem, folder.join(&name));
                 file.route.clone_from(&route);
                 file.count_in = settings.count_in;
@@ -154,6 +163,35 @@ pub fn file_names(scope: &Scope, settings: &Settings, cells: &[(Source, Range)],
         match planned {
             Ok(files) => out.extend(files.into_iter().map(Ok)),
             Err(why) => out.push(Err(((source, range), why))),
+        }
+    }
+    if settings.one_mid {
+        let mut ranges: Vec<Range> = Vec::new();
+        for (_, range) in cells {
+            if !ranges.contains(range) {
+                ranges.push(*range);
+            }
+        }
+        let mut n = cells.len();
+        for range in ranges {
+            let of = cells.iter().filter(|c| c.1 == range).flat_map(|c| midifile::devices_of(scope.project, c.0));
+            let tracks: HashSet<TrackId> = of.collect();
+            // A range that is gone or empty was refused with its cells.
+            let (Ok((from, to)), Some(range_name)) = (scope.span(range), scope.range_name(range)) else { continue };
+            if tracks.is_empty() {
+                continue;
+            }
+            // In the order of the tree, whatever that of the cells.
+            let tracks = scope.midi_tracks(Source::Master).into_iter().filter(|t| tracks.contains(t)).collect();
+            let (name, stem) = name(n, "MIDI", &range_name, "mid");
+            let path = folder.join(&name);
+            out.push(Ok(Planned {
+                route: scope.route(range),
+                count_in: settings.count_in,
+                kind: FileKind::Devices { title: scope.name.to_string(), tracks },
+                ..Planned::audio(Source::Master, range, from, to, name, stem, path)
+            }));
+            n += 1;
         }
     }
     out

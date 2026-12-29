@@ -130,7 +130,10 @@ impl Job {
             let Some(audio) = audio else { continue };
             let peak = audio.channels.iter().flat_map(|c| c.iter()).fold(0.0f32, |m, x| m.max(x.abs()));
             if peak < SILENT {
-                fault("is silent".into());
+                // A stem that has nothing to play in a part of the song is silent there, and right.
+                if self.has_to_sound(file) {
+                    fault("is silent".into());
+                }
             } else if self.settings.format != Format::Mp3 {
                 for at in self.click_marks(file, lead) {
                     match onset(&audio, at) {
@@ -145,6 +148,23 @@ impl Job {
             }
         }
         out
+    }
+
+    /// Whether something in `file` plays in its range: audio, a click or a note, muted tracks too.
+    fn has_to_sound(&self, file: &Planned) -> bool {
+        let whole = [(file.from, file.to)];
+        let route = if file.route.is_empty() { &whole[..] } else { &file.route };
+        let under = match file.source {
+            Source::Track(id) => Some(self.dry_under(id)),
+            Source::Master => None,
+        };
+        let tracks = self.project.tracks_flat().into_iter().map(|(t, _)| t);
+        let mut tracks = tracks.filter(|t| under.as_ref().is_none_or(|under| under.contains(&t.id)));
+        tracks.any(|t| {
+            let played = t.items().filter(|i| !i.mute && i.midi().is_none_or(|m| !m.clip.notes.is_empty()));
+            let mut played = played.filter(|i| route.iter().any(|(from, to)| i.start < to - NEAR && i.end() > from + NEAR));
+            !super::midifile::no_audio(&self.project, t) && played.next().is_some()
+        })
     }
 
     /// Where in `file` a click must be heard: at its start, where the music begins and at the

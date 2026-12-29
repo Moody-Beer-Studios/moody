@@ -719,6 +719,7 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
             pattern: "{source} \"{range}\"".into(),
             folder: "/tmp/out".into(),
             midi: MidiFiles::Also,
+            one_mid: true,
             plugins: Instances::Own,
             bitrate: 192,
             stem_fx: false,

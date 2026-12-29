@@ -30,9 +30,9 @@ use crate::{HelperConfig, LoadStep, PluginHandle, PluginInfo, PluginLoad, Plugin
 use moody_core::{Journal, Store};
 use moody_dsp::fx::Fx;
 use moody_engine::render::{
-    Channels, Depth, FileResult, Format, Instances, Job, Lacking, MidiFiles, Missing, Outcome, Place, Preset, RangeSpec, Running,
-    Scope, SourceSpec, Watch, Wave, WhenMissing, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir,
-    project_rate, today,
+    Channels, Depth, FileKind, FileResult, Format, Instances, Job, Lacking, MidiFiles, Missing, Outcome, Place, Preset,
+    RangeSpec, Running, Scope, SourceSpec, Watch, Wave, WhenMissing, global_presets_dir, output_dir, prepare, presets_in,
+    project_presets_dir, project_rate, today,
 };
 use moody_engine::{FxFactory, Layout, Media, Rack, make_builtin_slot, print};
 use moody_model::{ControlKind, FxId, FxKind, Project, TrackId};
@@ -706,6 +706,8 @@ pub struct Headless {
     pub pattern: Option<String>,
     /// Where the files go, in place of the settings' folder.
     pub out: Option<PathBuf>,
+    /// The tracks that play to hardware in one `.mid`, on top of the preset's.
+    pub one_mid: bool,
     /// Bars counted in before every file, over the preset's.
     pub count_in: Option<u32>,
     /// Tells what is wrong with the routing before the render (`Job::notes`), and reads the
@@ -749,7 +751,12 @@ pub fn cues(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<String>, St
     let project = &ready.job.project;
     let tempo = &project.props.tempo;
     let mut out = Vec::new();
+    // All that the devices get is in their one file, where there is one.
+    let one = ready.job.files.iter().any(|f| matches!(f.kind, FileKind::Devices { .. }));
     for (n, file) in ready.job.files.iter().enumerate() {
+        if one && !matches!(file.kind, FileKind::Devices { .. }) {
+            continue;
+        }
         let cues = ready.job.cues(n);
         if cues.is_empty() {
             continue;
@@ -970,6 +977,7 @@ pub(crate) fn ready(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Ready, 
     if let Some(midi) = ask.midi {
         settings.midi = midi;
     }
+    settings.one_mid |= ask.one_mid;
     if let Some(bars) = ask.count_in {
         settings.count_in = bars;
     }

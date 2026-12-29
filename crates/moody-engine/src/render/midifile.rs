@@ -25,7 +25,7 @@
 //!   markers that begin in it, by name.
 
 use moody_model::smf::{Part, Song};
-use moody_model::{Clip, Control, ControlKind, Note, PPQ, Project, TempoMap, Track};
+use moody_model::{Clip, Control, ControlKind, Note, PPQ, Project, TempoMap, Track, TrackId};
 
 /// The ticks of a ramp's steps: a 32nd note.
 const RAMP_STEP: f64 = PPQ as f64 / 8.0;
@@ -170,10 +170,10 @@ pub fn song(project: &Project, tracks: &[&Track], title: &str, from: f64, to: f6
 /// begins, so that a pedal has its preset by the first note.
 pub fn song_of(project: &Project, file: &super::Planned) -> Song {
     let title = match &file.kind {
-        super::FileKind::Midi { title } => title.as_str(),
+        super::FileKind::Midi { title } | super::FileKind::Devices { title, .. } => title.as_str(),
         super::FileKind::Audio => "",
     };
-    let tracks = tracks_of(project, file.source);
+    let tracks = tracks_in(project, file);
     let whole = [(file.from, file.to)];
     let route = if file.route.is_empty() { &whole[..] } else { &file.route };
     let lead = file.lead_ticks(&project.props.tempo);
@@ -279,8 +279,14 @@ pub fn tracks_under(root: &[Track]) -> Vec<&Track> {
 /// it (it plays to a hardware port, `midi_out`, whatever is in its chain: its instrument
 /// gets none of its MIDI then; or nothing in its chain that is not bypassed takes notes), and no audio, click, children or sends into
 /// it that could sound instead. Its cell writes a `.mid` and no audio, rather than a file
-/// of silence.
+/// of silence. So does a folder of nothing but such tracks: a band's pedals.
 pub fn no_audio(project: &Project, track: &Track) -> bool {
+    let fed: Vec<TrackId> = project.tracks_flat().iter().flat_map(|(t, _)| t.props.sends.iter().map(|s| s.to)).collect();
+    !tracks_under(std::slice::from_ref(track)).is_empty() && mute(track, &fed)
+}
+
+/// Whether nothing on `track` or under it can sound, `fed` being the tracks others send to.
+fn mute(track: &Track, fed: &[TrackId]) -> bool {
     let plays = |s: &moody_model::FxSlot| match &s.kind {
         moody_model::FxKind::Plugin { .. } => true,
         // By name: this is asked for every file named, far too often to make an instrument.
@@ -289,8 +295,25 @@ pub fn no_audio(project: &Project, track: &Track) -> bool {
     };
     let instrument = track.props.midi_out.is_none() && track.props.fx.iter().any(|s| !track.props.fx_out(s) && plays(s));
     let sound = track.items().any(|i| !i.is_midi());
-    let fed = project.tracks_flat().iter().any(|(t, _)| t.props.sends.iter().any(|s| s.to == track.id));
-    has_midi(track) && !instrument && !sound && track.children.is_empty() && !fed && track.props.freeze.is_none()
+    let own = instrument || sound || fed.contains(&track.id) || track.props.freeze.is_some();
+    !own && track.children.iter().all(|t| mute(t, fed))
+}
+
+/// The tracks at `source` and under it that play to hardware: with a port of their own, or with
+/// MIDI and nothing here to play it.
+pub fn devices_of(project: &Project, source: super::Source) -> Vec<TrackId> {
+    let plays = |t: &&Track| t.props.midi_out.is_some() || no_audio(project, t);
+    tracks_of(project, source).into_iter().filter(plays).map(|t| t.id).collect()
+}
+
+/// The tracks the `.mid` of `file` holds, in the order of the tree.
+pub fn tracks_in<'a>(project: &'a Project, file: &super::Planned) -> Vec<&'a Track> {
+    match &file.kind {
+        super::FileKind::Devices { tracks, .. } => {
+            tracks_under(&project.tracks).into_iter().filter(|t| tracks.contains(&t.id)).collect()
+        }
+        _ => tracks_of(project, file.source),
+    }
 }
 
 /// The tracks the `.mid` of `source` holds (`tracks_under`): every track with MIDI for the
