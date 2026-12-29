@@ -1,6 +1,6 @@
 # The mix against a finished recording
 
-Builder details for the design page's `#reference` (proposed 2026-12-28, for issue 429). Mock part
+Builder details for the design page's `#reference` (decided 2026-12-29 as drawn, for issue 429). Mock part
 `window-layout/mock/49-reference.js`, demos `refon`, `refwin` and `refmix`; `⇧B` works in the mock.
 
 ## The design
@@ -31,7 +31,13 @@ Builder details for the design page's `#reference` (proposed 2026-12-28, for iss
 - Only the master's outputs change places with it: a track with a device output of its own rings out there as at any stop.
 - Tests: `moody-engine/tests/it/reference.rs`; to listen, `target/tmp/listen/listen-reference/`.
 
-## To build
-
-- The window: *Ref* and `⇧B`, the Reference window, the tinted display, the bar, the project's list. The rig should assert: the
-  playhead is where it was after coming back; the display and the bar say which one plays; a render made meanwhile is the song's.
+- The window's part: `moody-ui/src/referencewindow.rs`. `References` (a field of the app) has the list, which one is chosen and
+  whether it is heard; the kit draws it (`moody-draw/src/kit/reference.rs`: the two words, the waveform, the bar), in the theme's
+  `reference` colour. Actions: `monitor.toggle_reference` (`⇧B`), `view.reference`, `monitor.add_reference` (`file`).
+- The list, the chosen one and each passage are in the project's `.moody/view.json` (`KeptReference`): no undo step. A file
+  in the project's folder is kept by its path in it.
+- A file is read on a thread of its own when it is first shown or heard, one at a time, and only its chosen passage stays in
+  memory. A new one begins with its loudest 30 s. One that is no recording leaves the list; one that is gone says *not there*.
+- The song's place moved while the reference is heard: the song goes on from there.
+- *Ref* is just before *Phones*: `PinnedRow.reference` in the monitor's row, `REF` among the strip's buttons.
+- Tests: `moody-ui/tests/it/window/reference.rs`.

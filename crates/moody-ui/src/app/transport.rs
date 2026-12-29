@@ -30,6 +30,7 @@ impl App {
         } else if self.output_missing() {
             self.message = WAITING.into();
         } else if self.sound_for(Wants::Play, Some("transport.toggle_play")) {
+            self.hear_mix(false);
             self.play_origin = Some(self.cursor());
             // An arrangement plays from the playhead when it is in one of its sections,
             // else from its first. Round a loop the timeline plays as it lies.
@@ -51,6 +52,36 @@ impl App {
             self.engine_played = false;
             self.follow = true;
         }
+    }
+
+    /// Why nothing can play now, if so.
+    pub(crate) fn cannot_play(&self) -> Option<&'static str> {
+        if self.render_borrows() { Some(LENT) } else { self.output_missing().then_some(WAITING) }
+    }
+
+    pub(crate) fn measuring(&self) -> bool {
+        self.measuring.is_some()
+    }
+
+    /// The engine holds the song still at `pos` while a reference is heard: the playhead with
+    /// it, and what Space returns to stays.
+    pub(crate) fn song_waits(&mut self, pos: f64) {
+        self.session.view_mut().cursor = pos;
+        self.playing = false;
+        self.hold_until = None;
+        self.heard = (pos, Instant::now());
+    }
+
+    /// It goes on from there.
+    pub(crate) fn song_goes_on(&mut self) {
+        self.playing = true;
+        self.engine_played = false;
+        self.heard = (self.cursor(), Instant::now());
+    }
+
+    /// Space returns to the playhead from now on.
+    pub(crate) fn play_from_here(&mut self) {
+        self.play_origin = Some(self.cursor());
     }
 
     /// Gives the engine the stretches of the arrangement chosen, or none: while a take is

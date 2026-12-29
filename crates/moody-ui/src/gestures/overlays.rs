@@ -19,6 +19,7 @@ pub(crate) const LOOP: Place = Place(Zone::TopBar, "Loop button");
 pub(crate) const VOICE: Place = Place(Zone::TopBar, "Voice commands button");
 pub(crate) const PRE_ROLL: Place = Place(Zone::TopBar, "Pre-roll button");
 pub(crate) const POSITION: Place = Place(Zone::TopBar, "Position: the bar or the time");
+pub(crate) const POSITION_REFERENCE: Place = Place(Zone::TopBar, "Position while the reference is heard");
 pub(crate) const POSITION_FIELD: Place = Place(Zone::TopBar, "The position's value being typed");
 pub(crate) const TEMPO: Place = Place(Zone::TopBar, "Tempo");
 pub(crate) const SIGNATURE: Place = Place(Zone::TopBar, "Signature");
@@ -247,6 +248,7 @@ const ACTED: &[Place] = &[
     PRE_ROLL,
     POSITION,
     POSITION_FIELD,
+    POSITION_REFERENCE,
     SIGNATURE_FIELD,
     TEMPO,
     SIGNATURE,
@@ -363,6 +365,7 @@ const LEFT_ONLY: &[Place] = &[
     PRE_ROLL,
     POSITION,
     POSITION_FIELD,
+    POSITION_REFERENCE,
     SIGNATURE_FIELD,
     ARRANGEMENT,
     SOUND,
@@ -496,6 +499,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[POSITION], Click, Keys::ANY, "Puts the other of the bar and the time in front: large on the left. On the press."),
     on(&[POSITION], Double, Keys::ANY, "Takes the first click's change back and turns the value pressed into a field holding it, selected: typed bars (19, 19 2, 19.2.480) or a time (34.5, 1:02, 1:02:34.016); Return moves the playhead there, Escape leaves it as it was.")
         .when("A press elsewhere ends it as Return does"),
+    nothing(&[POSITION_REFERENCE], Click, Keys::ANY, "it shows the reference's name and its time; the song stands still, and its place is back with the mix"),
     nothing(&[POSITION_FIELD], Click, Keys::ANY, "a press in the value being typed leaves the caret where it is"),
     on(&[TEMPO], Click, Keys::ANY, "A tap, on the press: from the second tap of a run on, the tempo point picked in the Tempo lane, or else the one that holds at the playhead, is set to the taps' pace in whole beats a minute. A run is one undo step.")
         .when("A run ends after 2 s without a tap; the last 8 taps count")

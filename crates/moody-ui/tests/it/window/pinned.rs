@@ -56,7 +56,7 @@ fn the_master_and_the_monitor_stay_under_the_headers_while_the_tracks_scroll_ben
     let (pins, layout) = (pinned(&rig), rig.app.layout());
     // The master, then the monitor, at the timeline's end; the lanes end at their line.
     assert_eq!(rig.texts_in(pins.master.rect), ["Master"]);
-    assert_eq!(rig.texts_in(pins.monitor.rect), ["Monitor", "M", "Dim", "Mono", "Swap", "Phones"]);
+    assert_eq!(rig.texts_in(pins.monitor.rect), ["Monitor", "M", "Dim", "Mono", "Swap", "Ref", "Phones"]);
     assert_eq!(pins.monitor.rect.top(), pins.master.rect.bottom() + 1.0);
     assert_eq!(layout.lanes.bottom(), pins.rect.top());
     assert_eq!((pins.master.rect.height(), pins.master.rect.left()), (47.0, 0.0));

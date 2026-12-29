@@ -176,6 +176,7 @@ impl App {
         self.draw_header_drop(painter, lanes, &f.rows);
         self.draw_playhead(&d);
         self.draw_borders(&d);
+        self.draw_reference_heard(painter, Rect::from_min_max(pos2(rect.left(), lanes.top()), lanes.max));
         self.draw_pinned(painter, f);
         self.draw_header_edge(painter, f);
         self.draw_input_menu(&d);

@@ -374,13 +374,14 @@ impl App {
         // The transport. Play is lit in the accent while playing; record is red while it
         // records and outlined red while a range is selected, which R would punch into.
         let recording = self.recording() && !self.pre_rolling();
+        let plays = self.playing || self.reference_runs();
         for (r, icon, name, action) in [
             (l.previous, Icon::Prev, "Previous section", "cursor.previous_section"),
             (l.next, Icon::Next, "Next section", "cursor.next_section"),
             (l.stop, Icon::Stop, "Stop — again to go to the start", "transport.stop_and_return"),
-            (l.play, Icon::Play, if self.playing { "Stop" } else { "Play" }, "transport.toggle_play"),
+            (l.play, Icon::Play, if plays { "Stop" } else { "Play" }, "transport.toggle_play"),
         ] {
-            let lit = (icon == Icon::Play && self.playing).then_some(t.accent);
+            let lit = (icon == Icon::Play && plays).then_some(t.accent);
             kit::button::icon(&painter, r, icon, t.icon_button(state(r), lit));
             tip(self, r, name, action);
         }
@@ -439,7 +440,7 @@ impl App {
         }
         if hit(l.stop) {
             self.did(places::STOP, Kind::Click);
-            if self.playing || self.recording() {
+            if plays || self.recording() {
                 self.run_command("transport.stop_and_return", Value::Null);
             } else {
                 self.act("cursor.set", json!({ "seconds": 0.0 }));
@@ -447,6 +448,9 @@ impl App {
         }
 
         self.position(&painter, &l, &pointer);
+        if self.reference_heard() {
+            tip(self, l.position, "The reference is heard, not the mix", crate::referencewindow::TOGGLE);
+        }
         tip(self, l.bars, "Bar, beat and tick (960 a beat) — click to put the other first, double click to type", "");
         tip(self, l.time, "Time — click to put the other first, double click to type", "");
 
@@ -598,8 +602,16 @@ impl App {
     /// The position: bar, beat and tick, and the time, the one in front large on the left.
     /// A click puts the other in front; a double click takes that back and types the value.
     fn position(&mut self, painter: &egui::Painter, l: &BarLayout, pointer: &crate::pointer::Pointer) {
-        let t = &self.theme;
         let r = l.position;
+        if self.reference_heard() {
+            self.finish_position(false);
+            self.draw_reference_position(painter, r);
+            if pointer.press().is_some_and(|p| r.contains(p)) {
+                self.did(places::POSITION_REFERENCE, Kind::Click);
+            }
+            return;
+        }
+        let t = &self.theme;
         painter.rect_filled(r, 6.0, t.groove);
         let (bars, time) = position_texts(&self.tempo(), self.cursor());
         // During pre-roll it counts in the record colour.

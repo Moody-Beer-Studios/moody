@@ -410,6 +410,8 @@ const MONITOR: &[&str] = &[
     "monitor.add_fx",
     "monitor.toggle_fx_bypass",
     "-",
+    crate::referencewindow::TOGGLE,
+    crate::referencewindow::WINDOW,
     crate::cuewindow::TOGGLE,
     "-",
     TOGGLE_HIDDEN,

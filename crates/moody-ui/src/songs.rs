@@ -315,6 +315,7 @@ impl App {
 
     /// Closes the devices and the ports, and lets the window that asked have them.
     fn lose_sound(&mut self) {
+        self.hear_mix(false);
         if self.playing || self.recording() {
             self.stop(self.settings.text("stop_returns") != "off");
         }
@@ -332,7 +333,7 @@ impl App {
     fn doing(&self) -> Doing {
         if self.recording() || self.mixer.pad_recording.is_some() || self.measuring.is_some() {
             Doing::Recording
-        } else if self.playing {
+        } else if self.playing || self.reference_runs() {
             Doing::Playing
         } else {
             Doing::Idle
@@ -388,7 +389,7 @@ impl App {
             // A freeze or a render with this engine's plug-ins, a measurement and a take end first.
             let busy = self.doing() == Doing::Recording || self.render_borrows();
             if let Some(song) = asked.filter(|_| has && !busy) {
-                let played = self.playing;
+                let played = self.playing || self.reference_runs();
                 self.lose_sound();
                 if played {
                     self.message = format!("Stopped: {} plays now", called(&song));

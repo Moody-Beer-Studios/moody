@@ -79,6 +79,7 @@ mod presets;
 mod projects;
 mod properties;
 mod reaper;
+mod referencewindow;
 mod relink;
 mod render;
 mod replacelist;
@@ -154,6 +155,7 @@ pub use mixer::{
     BoardLayout, BoardView, FxWindowLayout, MixerLayout, NodeBox, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos,
     value_rect,
 };
+pub use referencewindow::{ReferenceLayout, ReferenceRow};
 pub use relink::How;
 pub use render::{Control, Field, MissingLayout, Named, RenderLayout};
 pub use replacelist::ReplaceListLayout;

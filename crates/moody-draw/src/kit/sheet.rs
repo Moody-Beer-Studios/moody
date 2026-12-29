@@ -10,7 +10,8 @@ use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
 use super::{
-    Icon, comment, control, icon, level, menu, meter, pad, param, pick, span, spoken, swatch, tag, trackpad, value, voice,
+    Icon, comment, control, icon, level, menu, meter, pad, param, pick, reference, span, spoken, swatch, tag, trackpad, value,
+    voice,
 };
 use crate::field::TextField;
 use crate::meter::MeterReading;
@@ -19,7 +20,7 @@ use egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points: two columns, since a texture is no taller than 8192 pixels. No
 /// taller than its rows need, or a slow software renderer (Windows on CI) times out on it.
-pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2480.0);
+pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2500.0);
 const COLUMN: f32 = 1060.0;
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
@@ -1137,6 +1138,15 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         let laid = spoken::lay(p, &t, what, pos2(at.x + x, at.y + bottom), 560.0);
         spoken::paint(p, &t, what, &laid, (n == 2).then(|| laid.words[0].center()));
     }
+    // The reference: which is heard, its waveform and passage, the bar over the lanes.
+    let at = rows.row("reference::words, wave, notice", "kit/reference.rs", 120.0);
+    reference::words(p, &t, at, false, [State::Rest, State::Hover]);
+    reference::words(p, &t, at + vec2(190.0, 0.0), true, [State::Rest; 2]);
+    let bins: Vec<[f32; 2]> = (0..400).map(|n| (n as f32 * 0.05).sin().abs() * 0.7 + 0.1).map(|h| [-h, h]).collect();
+    let wave = reference::Wave { bins: &bins, passage: (0.25, 0.5), says: "1:02 – 1:26", at: Some(0.3) };
+    reference::wave(p, &t, Rect::from_min_size(at + vec2(0.0, 40.0), vec2(376.0, 70.0)), &wave);
+    let notice = reference::notice(p, at + vec2(580.0, 74.0), 390.0, "Opening track, last album", "−5.1 dB");
+    notice.paint(p, &t, State::Rest);
     // The trackpad's pads: still; one lit by a hit, one empty; chosen in Set pads.
     let at = rows.row("trackpad::pads", "kit/trackpad.rs", 164.0);
     let accent = Color32::from_rgb(214, 96, 77);
