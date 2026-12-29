@@ -103,6 +103,7 @@ marked *(UI)*.
 | D-16 | Fade curves bend continuously: dragging the dot on a fade's curve up or down sets how strongly its shape curves, and the one where a crossfade's curves meet does so for both sides. A fourth shape, the S-curve (ease in and out), whose amount of ease is set the same way | 2 |
 | D-17 | A split near where a note begins in an audio item cuts just before its attack (within half a sixteenth, either side), so no note is cut in two; the later piece keeps the point asked for as its anchor, so a snapped move keeps it on the grid. An unsnapped split (`⌘`) and `⌥S` cut exactly | 5 |
 | D-18 | Remove silence: the selected items, or every audio item of the selected tracks, are cut where they are quiet (40 dB under the item's loudness) for 0.3 s or more, and the quiet pieces are taken out; each piece keeps 20 ms before its sound and 100 ms after, faded. An edit group's tracks are cut alike, kept where any is heard. One undo step | 5 |
+| D-19 | Linked copies: items that hold the same music, made by *Duplicate linked* or by pasting or duplicating time linked. A change to the notes, or to an audio item's gain line, pitch, stretch or reverse, is a change to all, as one undo step; place, length, fades, gain, mute and name stay each item's own. *Make independent* lets one go | 4 |
 
 ## 7. Time
 
@@ -191,6 +192,7 @@ marked *(UI)*.
 | O-7 | `item.align_to_track` works with no model present | 5 |
 | O-8 | Applying an arrangement rebuilds the timeline in its order, as one undo step; what cannot be kept whole (an automation curve or an item across a section's edge) is done as well as can be and said | 6 |
 | O-9 | The render and the `.mid` export take an arrangement as what to render, beside the whole project, the sections and the selection | 6 |
+| O-10 | An entry of an arrangement can play a variation of its section: a section of its own after the end of the song, made of linked copies (D-19), which playing, applying and rendering the arrangement put in its place | 6 |
 
 ## 13. Storage
 
@@ -304,7 +306,7 @@ count_in_bars = 2
 | Comments on items and ranges | O-1, O-2 |
 | Phase invert; mono switch not rendered | T-4, X-8 |
 | Render item with FX; reversed reverb | D-12, D-13 |
-| Arrangements of sections, for song structures and setlists | O-3, O-4, O-8, O-9 |
+| Arrangements of sections, for song structures and setlists | O-3, O-4, O-8, O-9, O-10 |
 | Level matching of split items | D-11 |
 | Themable, hackable | A-7, ARCHITECTURE §12 |
 | Trackpad friendly, clean, quick to start | B-1…B-3, §14 |

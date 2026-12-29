@@ -98,6 +98,20 @@ pub fn edge(painter: &Painter, rect: Rect, corner: f32, colour: Color32) {
     painter.rect_stroke(rect, corner, Stroke::new(1.0, colour), StrokeKind::Inside);
 }
 
+/// An outline of dashes `on` long and `off` apart, along `rect`'s rounded corners and inside
+/// it: the items linked with a selected one, a section that is a variation.
+pub fn dashed(painter: &Painter, rect: Rect, corner: f32, stroke: Stroke, (on, off): (f32, f32)) {
+    let rect = rect.shrink(stroke.width * 0.5);
+    if !rect.is_positive() {
+        return;
+    }
+    let mut path = Vec::new();
+    let round = egui::epaint::RoundedRect::new(rect, egui::CornerRadius::from(corner));
+    egui::epaint::tessellator::path::rounded_rectangle(&mut path, round);
+    path.extend(path.first().copied());
+    painter.extend(egui::Shape::dashed_line(&path, stroke, on, off));
+}
+
 /// A word on a panel's line: on its own faint ground, the accent over a tint of itself
 /// when it is what is set, its text cut to fit.
 pub fn text(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: State, on: bool) {
@@ -108,6 +122,28 @@ pub fn text(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: State, 
 /// Mute.
 pub fn text_in(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: State, on: Option<Color32>) {
     word(painter, rect, text, TEXT_BUTTON_FONT, t.text_button(state, on));
+}
+
+/// The icon before a word on a panel's line, the gap after it and the room at the ends.
+const TEXT_ICON: f32 = 12.0;
+const TEXT_ICON_GAP: f32 = 3.0;
+const TEXT_ICON_PAD: f32 = 7.0;
+
+/// How wide `icon_text` wants to be for `text`: the font's average letter is a little over
+/// half its size.
+pub fn icon_text_width(text: &str) -> f32 {
+    let letters = text.chars().count() as f32 * TEXT_BUTTON_FONT * 0.55;
+    (TEXT_ICON_PAD * 2.0 + TEXT_ICON + TEXT_ICON_GAP + letters).ceil()
+}
+
+/// A word on a panel's line with an icon before it, as `text`: the Editor's *Changes 3 items*.
+pub fn icon_text(painter: &Painter, t: &Theme, rect: Rect, icon: Icon, text: &str, state: State, on: bool) {
+    let look = t.text_button(state, on.then_some(t.accent));
+    painter.rect_filled(rect, TEXT_BUTTON_R, look.fill);
+    let galley = painter.layout_no_wrap(text.to_string(), FontId::proportional(TEXT_BUTTON_FONT), look.ink);
+    let left = rect.center().x - (TEXT_ICON + TEXT_ICON_GAP + galley.size().x) * 0.5;
+    icon.draw(painter, pos2(left + TEXT_ICON * 0.5, rect.center().y), TEXT_ICON, look.ink);
+    painter.galley(pos2(left + TEXT_ICON + TEXT_ICON_GAP, rect.center().y - galley.size().y * 0.5), galley, look.ink);
 }
 
 /// A word in a group (`group`), one of a few that choose one thing: Shown and Path, Piano

@@ -686,6 +686,9 @@ impl App {
         if self.press_lane_rename(p, layout) || self.press_row_rename(p, layout) || self.press_value_typing(p, layout) {
             return;
         }
+        if self.linked_press(p, layout) {
+            return;
+        }
         if layout.audio.is_some() && self.wave_head_press(p, layout, &item) {
             return;
         }

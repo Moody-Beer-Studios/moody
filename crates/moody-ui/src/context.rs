@@ -127,6 +127,8 @@ pub(crate) enum Target {
     Costs,
     /// The Editor's Gain line ▾ on an audio item.
     GainLine,
+    /// The Editor's Changes 3 items ▾ on a linked item.
+    Linked,
     /// A message in the open conversation: its menu is made for it (`App::message_lines`).
     Message(moody_model::ConversationId, moody_model::EventId),
 }
@@ -139,6 +141,9 @@ const ITEM: &[&str] = &[
     "item.split_at_cursor",
     "item.glue",
     "item.duplicate",
+    "item.duplicate_linked",
+    "item.select_linked",
+    "item.make_independent",
     "item.remove_silence",
     "-",
     "item.toggle_mute",
@@ -281,9 +286,11 @@ const RULER: &[&str] = &[
     "range.cut",
     "range.copy",
     "range.paste",
+    "range.paste_linked",
     "range.delete_time",
     "range.insert_silence",
     "range.duplicate",
+    "range.duplicate_linked",
     "-",
     "transport.toggle_loop",
     "cursor.to_range_start",
@@ -334,9 +341,11 @@ const EMPTY_LANE: &[&str] = &[
     "range.cut",
     "range.copy",
     "range.paste",
+    "range.paste_linked",
     "range.delete_time",
     "range.insert_silence",
     "range.duplicate",
+    "range.duplicate_linked",
     "-",
     "marker.add",
     "section.add",
@@ -381,6 +390,7 @@ const STRIP: &[&str] = &[
 /// After a line per lane, which `context_lines` puts first.
 const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
 const GAIN_LINE: &[&str] = &["item.clear_gain_line", "item.even_out_words"];
+const LINKED: &[&str] = &["item.select_linked", "item.make_independent"];
 const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output", "-", TOGGLE_HIDDEN];
 const MONITOR: &[&str] = &[
     "monitor.set_level",
@@ -538,6 +548,7 @@ impl Target {
             Target::ControlEvents => CONTROL_EVENTS,
             Target::GlobalLanes => GLOBAL_LANES,
             Target::GainLine => GAIN_LINE,
+            Target::Linked => LINKED,
             Target::Message(..)
             | Target::AutoParam(_)
             | Target::AutoAdd(_)
@@ -710,11 +721,18 @@ impl App {
             Target::Loading => "Plug-ins".into(),
             Target::Costs => "What each track costs".into(),
             Target::GainLine => "Gain line".into(),
+            Target::Linked => format!("{} linked items", self.linked_count()),
             Target::Ruler | Target::EmptyLane | Target::NotesEmpty => return None,
             // They head their own lines.
             Target::AutoParam(_) | Target::AutoAdd(_) => return None,
             Target::Value(..) | Target::Message(..) => return None,
         })
+    }
+
+    /// How many items hold the music of the selected ones, themselves among them; 0 when
+    /// none is linked.
+    fn linked_count(&self) -> usize {
+        moody_core::link::with_copies(self.session.project(), &self.session.view().selection.items).len()
     }
 
     /// The lines of the menu, its heading aside.
@@ -773,6 +791,10 @@ impl App {
             if id == crate::mediapanel::FIND_FILE && self.selected_offline().is_none() {
                 return Vec::new();
             }
+            // The linked items' lines only on one of them.
+            if LINKED.contains(&id) && self.linked_count() == 0 {
+                return Vec::new();
+            }
             // The stretching's versions, a line each, where there is more than one.
             if id == STRETCH_VERSION {
                 return self.stretch_version_lines();
@@ -796,6 +818,12 @@ impl App {
         }));
         while lines.last().is_some_and(|(item, _)| *item == MenuItem::Separator) {
             lines.pop();
+        }
+        // How many items the selected ones are linked with, themselves among them.
+        for (item, _) in &mut lines {
+            if let MenuItem::Action { id: "item.select_linked", title, .. } = item {
+                *title = format!("Select the {} linked items", self.linked_count());
+            }
         }
         // A header's line says what freezing would do to its tracks, and why it cannot.
         if menu.target == Target::TrackHeader {

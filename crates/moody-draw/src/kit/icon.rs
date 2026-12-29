@@ -74,9 +74,14 @@ pub enum Icon {
     Update,
     /// A note of the tempo, against a time of its own.
     Note,
+    /// An item that holds the same music as others.
+    Link,
+    /// An entry of an arrangement made different, and back to what the others play.
+    Vary,
+    Back,
 }
 
-pub const ALL: [Icon; 63] = [
+pub const ALL: [Icon; 66] = [
     Icon::Select,
     Icon::Comment,
     Icon::Range,
@@ -140,6 +145,9 @@ pub const ALL: [Icon; 63] = [
     Icon::Layout,
     Icon::Update,
     Icon::Note,
+    Icon::Link,
+    Icon::Vary,
+    Icon::Back,
 ];
 
 impl Icon {
@@ -238,6 +246,13 @@ impl Icon {
             Icon::Plus => r#"<path d="M8 3v10M3 8h10"/>"#,
             Icon::Close => r#"<path d="M4 4l8 8M12 4l-8 8"/>"#,
             Icon::Note => r#"<circle class="f" cx="6" cy="12" r="2.2"/><path d="M7.6 12V3l3.6 3"/>"#,
+            Icon::Link => {
+                r#"<path d="M6.8 9.2l2.4-2.4M7.4 5l1.5-1.5a2.55 2.55 0 013.6 3.6L11 8.6M8.6 11l-1.5 1.5a2.55 2.55 0 01-3.6-3.6L5 7.4"/>"#
+            }
+            Icon::Vary => {
+                r#"<path d="M2 8h4"/><path d="M6 8c2.5 0 2.5-4 5-4h3M6 8c2.5 0 2.5 4 5 4h3"/><circle class="f" cx="13.5" cy="12" r="1.6"/>"#
+            }
+            Icon::Back => r#"<path d="M5.5 3.5L3 6l2.5 2.5"/><path d="M3 6h6.5a3.5 3.5 0 010 7H6"/>"#,
             Icon::Down => r#"<path d="M4 6l4 4 4-4"/>"#,
             Icon::RightFilled => r#"<path class="f" d="M5.5 3.5L11 8l-5.5 4.5z"/>"#,
             Icon::DownFilled => r#"<path class="f" d="M3.5 5.5L8 11l4.5-5.5z"/>"#,
@@ -360,7 +375,7 @@ fn arc(points: &mut Vec<Pos2>, from: Pos2, radii: egui::Vec2, large: bool, sweep
 }
 
 /// The subpaths of a path's `d` as points, each with whether it is closed. The commands
-/// the icons use: M, L, H, V, S, A and Z, absolute and relative.
+/// the icons use: M, L, H, V, C, S, A and Z, absolute and relative.
 fn flatten(d: &str) -> Vec<(Vec<Pos2>, bool)> {
     let mut cur = Cursor { s: d.as_bytes(), i: 0 };
     let mut paths: Vec<(Vec<Pos2>, bool)> = Vec::new();
@@ -394,9 +409,10 @@ fn flatten(d: &str) -> Vec<(Vec<Pos2>, bool)> {
                     path.1 = true;
                 }
             }
-            b'S' => {
+            curve @ (b'C' | b'S') => {
+                let mirrored = control.map_or(at, |c| at + (at - c));
+                let c1 = if curve == b'C' { (base + cur.pair()).to_pos2() } else { mirrored };
                 let (c2, to) = ((base + cur.pair()).to_pos2(), (base + cur.pair()).to_pos2());
-                let c1 = control.map_or(at, |c| at + (at - c));
                 let Some(path) = paths.last_mut() else { break };
                 for n in 1..=8 {
                     let (t, u) = (n as f32 / 8.0, 1.0 - n as f32 / 8.0);

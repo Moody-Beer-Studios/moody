@@ -77,6 +77,8 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.move_by", Sel),
     ("item.duplicate", Sel),
     ("item.duplicate_to", Sel),
+    ("item.duplicate_linked", Sel),
+    ("item.make_independent", Sel),
     ("item.glue", Sel),
     ("item.trim_start_to_cursor", Sel),
     ("item.trim_end_to_cursor", Sel),
@@ -164,6 +166,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 /// complete: every action that is not here is free, and must say so in `FREE`.
 #[cfg(test)]
 const FREE: &[&str] = &[
+    "item.select_linked",
     // Slices of one item to a new track of their own: the group's other items are not sliced.
     "item.slice_to_pads",
     // An empty item for the Draw tool, on the one track it is drawn on.

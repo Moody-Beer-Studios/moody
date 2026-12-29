@@ -38,7 +38,7 @@ pub fn song(session: &Session) -> String {
     let project = session.project();
     let tempo = &project.props.tempo;
     let mut out = String::new();
-    let end = project.end();
+    let end = project.song_end();
     let _ = writeln!(out, "The song is {:.1} s long, {} bars.", end, tempo.bar_at_secs(end).ceil() as u32);
     let points = tempo.points();
     match points {
@@ -59,7 +59,8 @@ pub fn song(session: &Session) -> String {
     if !project.props.sections.is_empty() {
         let _ = writeln!(out, "Sections:");
         for s in &project.props.sections {
-            let _ = writeln!(out, "- {} ({})", s.name, bars(tempo, s.start, s.end()));
+            let of = if s.varies.is_some() { ", a variation of it for an arrangement, after the end of the song" } else { "" };
+            let _ = writeln!(out, "- {} ({}{of})", s.name, bars(tempo, s.start, s.end()));
         }
     }
     let _ = writeln!(out, "Tracks:");

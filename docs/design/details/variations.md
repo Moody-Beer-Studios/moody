@@ -1,6 +1,6 @@
 # Let the last chorus be different
 
-A proposal on the design page, `#variations` (2026-12-28, issue #423). Mock part `window-layout/mock/51-variations.js`,
+Decided as drawn on the design page, `#variations` (2026-12-28, issue #423). Mock part `window-layout/mock/51-variations.js`,
 demos `vary`, `varybefore` and `varyplay`. It needs [linked copies](linked.md) first.
 
 ## The model
@@ -35,8 +35,23 @@ later, and automation, are each stretch's own.
   length, and has the arrow back in the fork's place.
 - The Sections lane draws a variation dashed, its name, *variation* in the accent, then its place in the arrangement. A line down the lanes marks the end of the song.
 
-## To build
+## As built, where it differs
 
-- Tests: the variation of the last of two entries differs from the first in the engine's offline render, in the `.mid`
-  and after *Apply*, and the three agree; a note changed in the section is changed in both; going back gives the
-  arrangement and the timeline as they were; a longer variation makes the arrangement longer and the song not.
+- Sections inside the one that is varied are not copied with it, nor are its comments.
+- The render's *sections* leaves variations out, as *whole project* does; a new arrangement takes none in either.
+- The timeline stops at the end of the song only when it was started before it: started in a variation it plays on.
+- A variation keeps the colour of its section, also where that is the palette's.
+- Copied or moved into the song a variation is an ordinary section; moved back after its end it is one again.
+- In the menus the entry's actions have a submenu of their own, Song › Arrangement entry.
+
+## In the code
+
+- `moody-model/src/section.rs`: `Section::varies`; `project.rs`: `song_end` (the last item before the first variation),
+  `song_line` (the last item or section, where the line is drawn).
+- `moody-core/src/arrangements.rs`: `make_variation`, `revert_variation`, `forget_gone`; `ripple.rs`: `link_clip`,
+  `move_section`. Tests: `moody-core/tests/it/variations.rs`.
+- `moody-engine/src/render/mod.rs`: `Range::Song`, `ranges`. The tests that the render, the `.mid` and the applied
+  timeline agree are in `tests/it/render.rs` and `midifile.rs`.
+- `moody-ui/src/arrpanel.rs`: `EntryRow::vary`; `lanes.rs`: the Sections lane and its end line; `timeline/draw.rs`:
+  `draw_song_end`; `app/transport.rs`: `in_song`; `moody-draw/src/kit/`: `Icon::Vary`, `Icon::Back`, `button::dashed`.
+  Tests: `moody-ui/tests/it/arrangement_panel.rs` and `window/arrangements.rs`.

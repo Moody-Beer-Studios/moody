@@ -26,6 +26,9 @@ pub(crate) struct Stepped {
 /// The id of the palette line that plays an arrangement: this, then the arrangement's id.
 pub(crate) const ARRANGEMENT_LINE: &str = "arrangement:";
 
+/// What a variation of a section says after its name.
+pub(crate) const VARIATION: &str = "variation";
+
 /// Minutes and seconds, as a length is said beside a name.
 fn length(secs: f64) -> String {
     let secs = secs.round().max(0.0) as u64;
@@ -60,7 +63,12 @@ impl App {
 
     /// The stretches the arrangement chosen plays; none without one, or with nothing in it.
     pub(crate) fn legs(&self) -> Vec<Leg> {
-        let Some(a) = self.arrangement() else { return self.queued.clone().unwrap_or_default() };
+        let Some(a) = self.arrangement() else {
+            // The timeline as it lies stops where the song does, before the variations.
+            let song = || self.session.project().song_line().filter(|_| self.in_song);
+            let song = || song().map(|end| Leg { start: 0.0, end, entry: 0 });
+            return self.queued.clone().unwrap_or_else(|| song().into_iter().collect());
+        };
         match &self.stepped {
             Some(stepped) if stepped.arrangement == a.id => stepped.legs.clone(),
             _ => a.legs(&self.session.project().props.sections),
@@ -155,9 +163,10 @@ impl App {
         };
         // From there it plays on as the timeline lies, to past the end of the song.
         let song = order.iter().map(|s| s.end()).fold(self.session.project().end(), f64::max);
+        let stops = self.session.project().song_line().filter(|end| to.start < *end);
         let legs = vec![
             Leg { start: cursor.min(at), end: at, entry: 0 },
-            Leg { start: to.start, end: song.max(to.start) + 3600.0, entry: 1 },
+            Leg { start: to.start, end: stops.unwrap_or(song.max(to.start) + 3600.0), entry: 1 },
         ];
         self.queued = Some(legs);
         self.sync_route();
@@ -225,7 +234,11 @@ impl App {
             }
             (true, "section") => {
                 let regions = sections.iter().filter(|s| !s.is_marker());
-                Some(regions.map(|s| Choice::new(s.name.clone(), s.id.to_string()).noted(&length(s.len))).collect())
+                let note = |s: &moody_model::Section| match s.varies {
+                    Some(_) => format!("{VARIATION} · {}", length(s.len)),
+                    None => length(s.len),
+                };
+                Some(regions.map(|s| Choice::new(s.name.clone(), s.id.to_string()).noted(&note(s))).collect())
             }
             _ => None,
         }

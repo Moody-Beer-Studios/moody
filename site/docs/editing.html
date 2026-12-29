@@ -59,15 +59,28 @@
 <tr><td>Mute or unmute</td><td><kbd>M</kbd></td></tr>
 <tr><td>Delete</td><td><kbd>⌫</kbd></td></tr>
 <tr><td>Duplicate after itself</td><td><kbd>⌘D</kbd></td></tr>
+<tr><td>Duplicate as a <a href="#linked">linked copy</a></td><td><kbd>⌃D</kbd></td></tr>
 <tr><td>Reverse</td><td><kbd>⌥R</kbd></td></tr>
 </tbody>
 </table>
 <figure class="live" data-demo="cut" data-h="190" hidden><figcaption>Cutting, muting, crossfading and joining.</figcaption></figure>
 <p>A cut at the playhead lands just before the attack of a note when one is near, rather than through it. <kbd>⌥S</kbd> cuts exactly at the playhead.</p>
 
+<h2 id="linked">Copies that stay the same</h2>
+<p>An ordinary copy goes its own way. A linked one doesn't: change a note in one verse and every verse has it. <kbd>⌃D</kbd> (<kbd>Alt+Shift+D</kbd> on Windows and Linux) duplicates the selected items as linked copies, and <em>Paste time linked</em> and <em>Duplicate time linked</em> do it for a whole range. All of it is in Item › Linked copies.</p>
+<p>What linked items share is the music inside: the notes and controllers of a MIDI item; the gain line, pitch, stretch and reverse of an audio item. Each keeps its own place, length, fades, level, mute and name, so you can still shorten one or turn it down.</p>
+<p>A linked item has a small chain at the right of its name. Select it and the others get a dashed outline. The Editor's line says how far a change goes, as in <em>Changes 3 items</em>. To let one go its own way, for the fill in the last chorus, right-click it and choose <em>Make independent</em>. <em>Select the 3 linked items</em> is in the same menu. Undo links it again.</p>
+<p>A cut leaves both pieces linked. Joining pieces with <kbd>G</kbd> makes an independent item, and so does <em>Render items in place</em>.</p>
+
 <h2>The time range</h2>
 <p>A drag in the lower half of the ruler draws a range across all tracks (<kbd>⇧⌥</kbd>-drag does the same anywhere in the tracks). Then <kbd>⌘X</kbd>, <kbd>⌘C</kbd> and <kbd>⌘V</kbd> cut, copy and paste time: everything after moves, tempo, sections and automation included. <kbd>⇧⌫</kbd> deletes the time, <kbd>⇧⌘E</kbd> inserts silence as long as the range, <kbd>⌥⌘D</kbd> repeats it. Useful for an extra chorus, or taking out a bar everyone fluffed.</p>
 <figure class="live" data-demo="range" data-h="320" hidden><figcaption>Repeating a stretch of time, and taking one out.</figcaption></figure>
+
+<h2 id="arrangements">Sections and arrangements</h2>
+<p>Sections name the parts of a song. An arrangement is another order to play them in: a chorus twice, no bridge, a short version. Open the Arrangement window with <kbd>⌘4</kbd>, choose <em>New</em>, and double-click or drag sections into the list. The − and + set how many times an entry plays. The timeline stays as it is until you choose <em>Apply</em>.</p>
+<p><strong>Let one chorus be different.</strong> Press the fork before an entry's count. The entry gets a variation: the section's items again, after the end of the song, as <a href="#linked">linked copies</a>. If the entry plays more than once, only the last time becomes one. So a note you fix in the chorus is fixed in the variation too. For the fill, choose <em>Make independent</em> on that one item in the variation and change it there. For a longer ending, insert time in the variation.</p>
+<p>A variation has a dashed outline, in the list and in the Sections lane. A line down the tracks shows where the song ends: the timeline stops playing there, and <em>Song</em> in Render leaves the variations out. Playing, applying or rendering the arrangement puts each variation in its place. The arrow in the fork's place goes back to the plain section, and removes the variation if nothing else plays it.</p>
+<p>An item you add to the section later, or take out of it, doesn't change in the variation. Neither does automation.</p>
 
 <h2>Transients and timing</h2>
 <p><kbd>⌥T</kbd> shows each item's transients, the starts of notes and hits. <kbd>Tab</kbd> and <kbd>⇧Tab</kbd> jump the playhead between them. In Item › Transients:</p>

@@ -346,6 +346,26 @@ pub struct Item {
     /// the core when it or its source changes. MIDI items only; written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow: Option<crate::Follow>,
+    /// The copies it stays the same as (`#linked`). Written only when set; an older Moody
+    /// reads an independent item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Link>,
+}
+
+/// An item's part in a link: items with the same `id` hold the same music, each showing its
+/// own stretch of it. What is shared is `Item::same_music`; the core keeps it in step.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Link {
+    pub id: crate::LinkId,
+    /// For MIDI, the tick of the shared clip that this item's clip counts from: an item's
+    /// notes are counted from its own start (`Midi::rebased`), and copies may start at
+    /// different places in the music.
+    #[serde(default, skip_serializing_if = "at_origin")]
+    pub at: i64,
+}
+
+fn at_origin(at: &i64) -> bool {
+    *at == 0
 }
 
 fn is_false(b: &bool) -> bool {
@@ -723,6 +743,27 @@ impl Project {
         self.all_tracks().into_iter().flat_map(|t| t.items()).map(Item::end).fold(0.0, f64::max)
     }
 
+    /// Where the first variation of a section starts, if there is one: the song is before it.
+    fn variations_from(&self) -> Option<f64> {
+        self.props.sections.iter().filter(|s| s.varies.is_some()).map(|s| s.start).min_by(f64::total_cmp)
+    }
+
+    /// The end of the last item of the song as it lies, seconds: of those before the first
+    /// variation of a section (`Section::varies`), which lie after the song.
+    pub fn song_end(&self) -> f64 {
+        let Some(from) = self.variations_from() else { return self.end() };
+        let items = self.all_tracks().into_iter().flat_map(|t| t.items()).filter(|i| i.start < from);
+        items.map(Item::end).fold(0.0, f64::max).min(from)
+    }
+
+    /// Where the song stops with variations after it: the end of its last item or section.
+    /// None without variations, where nothing lies past the song.
+    pub fn song_line(&self) -> Option<f64> {
+        let from = self.variations_from()?;
+        let sections = self.props.sections.iter().filter(|s| s.start < from).map(|s| s.end());
+        Some(sections.fold(self.song_end(), f64::max).min(from))
+    }
+
     pub fn track(&self, id: TrackId) -> Option<&Track> {
         self.all_tracks().into_iter().find(|t| t.id == id)
     }
@@ -935,6 +976,46 @@ impl Item {
             pitch: PitchEdits::default(),
             anchor: None,
             follow: None,
+            link: None,
+        }
+    }
+
+    /// Whether it can be a linked copy: audio, and MIDI whose notes are its own. Clicks and
+    /// a drum part that follows a track are made for their place.
+    pub fn can_link(&self) -> bool {
+        self.source().is_some() || (self.is_midi() && self.follow.is_none())
+    }
+
+    /// Its notes and controllers as every copy of its link counts them.
+    pub fn shared_clip(&self) -> Option<std::sync::Arc<crate::Clip>> {
+        let clip = &self.midi()?.clip;
+        Some(match self.link.map_or(0, |l| l.at) {
+            0 => clip.clone(),
+            at => std::sync::Arc::new(clip.shifted(at)),
+        })
+    }
+
+    /// Whether `other` holds the same music, whatever stretch of it each shows and however
+    /// it fades: what linked copies share.
+    pub fn same_music(&self, other: &Item) -> bool {
+        match (&self.content, &other.content) {
+            (Content::Midi(a), Content::Midi(b)) => {
+                let at = |i: &Item| i.link.map_or(0, |l| l.at);
+                (at(self) == at(other) && std::sync::Arc::ptr_eq(&a.clip, &b.clip)) || self.shared_clip() == other.shared_clip()
+            }
+            (Content::Audio { source: a, .. }, Content::Audio { source: b, .. }) => {
+                a == b
+                    && self.warp == other.warp
+                    && self.gain_line == other.gain_line
+                    && self.pitch == other.pitch
+                    && self.reversed == other.reversed
+                    && self.varispeed == other.varispeed
+                    && self.transpose == other.transpose
+                    && self.stretch_mode == other.stretch_mode
+                    && self.stretch_version == other.stretch_version
+                    && self.sensitivity == other.sensitivity
+            }
+            _ => false,
         }
     }
 

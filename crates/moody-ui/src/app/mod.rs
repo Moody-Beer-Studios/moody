@@ -431,6 +431,9 @@ pub struct App {
     /// With no arrangement chosen, the stretches a queued jump to a section plays
     /// (`section.queue`), until playback stops.
     pub(crate) queued: Option<Vec<moody_model::Leg>>,
+    /// It plays (or was put) in the song and not in a variation after it: then the song's end
+    /// is where it stops.
+    pub(crate) in_song: bool,
     /// The zoom before `view.zoom_to` items and the one it gave, (pps, scroll_t) each: the
     /// same again while the view is still as it gave it goes back.
     pub(crate) zoom_back: Option<((f64, f64), (f64, f64))>,
@@ -840,6 +843,7 @@ impl App {
             entry_now: None,
             stepped: None,
             queued: None,
+            in_song: false,
             zoom_back: None,
             heights_back: None,
             input_menu: None,
@@ -1127,7 +1131,7 @@ impl App {
             args["crossfade_max"] = json!(self.settings.num("crossfade_max"));
         }
         // Automation follows items unless the setting says not (DESIGN §8).
-        const FOLLOWING: [&str; 3] = ["item.move_by", "item.duplicate", "item.duplicate_to"];
+        const FOLLOWING: [&str; 4] = ["item.move_by", "item.duplicate", "item.duplicate_linked", "item.duplicate_to"];
         if FOLLOWING.contains(&id) && args.get("automation").is_none() {
             if args.is_null() {
                 args = json!({});

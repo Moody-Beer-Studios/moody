@@ -16,11 +16,15 @@ pub struct Section {
     pub colour: Option<Colour>,
     pub start: f64,
     pub len: f64,
+    /// The section this is a variation of (#423, `#variations`): it lies after the end of
+    /// the song, and an arrangement's entry plays it in the other's place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub varies: Option<SectionId>,
 }
 
 impl Section {
     pub fn new(name: impl Into<String>, start: f64, len: f64) -> Self {
-        Self { id: SectionId::new(), name: name.into(), colour: None, start, len }
+        Self { id: SectionId::new(), name: name.into(), colour: None, start, len, varies: None }
     }
 
     pub fn end(&self) -> f64 {

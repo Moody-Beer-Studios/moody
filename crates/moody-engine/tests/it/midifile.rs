@@ -562,6 +562,46 @@ fn the_mid_of_an_arrangement_is_its_sections_one_after_another() {
     assert_eq!(bpms, [(0, 120.0), (two, 90.0), (len, 120.0), (len + two, 90.0), (2 * len, 120.0)]);
 }
 
+#[test]
+fn the_mid_of_an_arrangement_with_a_variation_is_that_of_the_applied_timeline() {
+    let mut project = Project::new();
+    let mut keys = Track::new("Keys");
+    for (n, pitch) in [(0, 60), (1, 64)] {
+        let notes = (0..4).map(|b| note(b * PPQ, PPQ / 2, pitch, 100)).collect();
+        keys.lanes[0].items.push(Item::new_midi(Clip::new(notes, vec![]), 2.0 * n as f64, 2.0));
+    }
+    let track = add(&mut project, keys);
+    project.props.sections = vec![Section::new("Verse", 0.0, 2.0), Section::new("Chorus", 2.0, 2.0)];
+    let ids: Vec<SectionId> = project.props.sections.iter().map(|s| s.id).collect();
+    project.props.arrangements = vec![Arrangement::new("Live", vec![ids[0], ids[1], ids[1]])];
+    let mut session = moody_core::Session::new(project);
+    session.view_mut().arrangement = session.project().props.arrangements.first().map(|a| a.id);
+    session.run("arrangement.make_variation", serde_json::json!({ "entry": 3 })).unwrap();
+
+    // The varied chorus is on its own from here on, and a third up.
+    let mut varied = session.project().track(track).unwrap().lanes[0].items.last().unwrap().clone();
+    varied.link = None;
+    let clip = Clip::new((0..4).map(|b| note(b * PPQ, PPQ / 2, 67, 100)).collect(), vec![]);
+    varied.content = Item::new_midi(clip, 0.0, 2.0).content;
+    session.edit("Change the last chorus", |t| t.apply(Op::SetItem(varied))).unwrap();
+
+    let written = |project: &Project, legs: &[(f64, f64)]| {
+        let tracks: Vec<&Track> = project.tracks.iter().collect();
+        Song::from_bytes(&song_of_route(project, &tracks, "Night Bus", legs).to_bytes()).unwrap()
+    };
+    let project = session.project();
+    let legs: Vec<(f64, f64)> =
+        project.props.arrangements[0].legs(&project.props.sections).iter().map(|l| (l.start, l.end)).collect();
+    let played = written(project, &legs);
+    session.run("arrangement.apply", serde_json::json!({})).unwrap();
+    let applied = written(session.project(), &[(0.0, session.project().song_end())]);
+    let notes = |s: &Song| s.tracks[0].clip.notes.iter().map(|n| (n.at, n.len, n.pitch)).collect::<Vec<_>>();
+    let expected: Vec<_> =
+        [60, 64, 67].iter().enumerate().flat_map(|(n, p)| (0..4).map(move |b| ((4 * n as i64 + b) * PPQ, PPQ / 2, *p))).collect();
+    assert_eq!(notes(&played), expected);
+    assert_eq!(notes(&applied), expected);
+}
+
 // Where the export meets hardware output and controller lanes (I-4, I-5, I-6).
 
 /// The channel messages of the second chunk of a file written here (no running status, as

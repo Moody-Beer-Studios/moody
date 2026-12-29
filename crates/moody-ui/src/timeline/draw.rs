@@ -9,7 +9,8 @@ use crate::kit::font;
 use crate::takes::{Canvas, Row};
 use crate::theme::{ITEM_R, ITEM_STRIP, ITEM_STRIP_FROM, tint};
 use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
-use moody_model::{Content, Cut, Fade, Item, TempoMap, Track};
+use moody_model::{Content, Cut, Fade, Item, ItemId, LinkId, TempoMap, Track};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The middle of the bar numbers in the ruler, from its top: clear of the range's band.
@@ -48,7 +49,16 @@ pub(super) struct Paint<'a> {
     t_right: f64,
     /// What is selected, with what the edit groups reach (D-7).
     selected: moody_core::Selection,
+    /// The linked items by their link (`#linked`).
+    links: BTreeMap<LinkId, Vec<ItemId>>,
 }
+
+/// The chain on a linked item, and the width an item has it from.
+const LINK_ICON: f32 = 12.0;
+const LINK_FROM: f32 = 26.0;
+/// The dashed outline of the items linked with a selected one.
+const LINK_LINE: f32 = 1.5;
+const LINK_DASH: (f32, f32) = (4.0, 3.0);
 
 impl Paint<'_> {
     /// The times at the left and right edges of the lanes.
@@ -103,6 +113,8 @@ pub(super) struct Later {
     /// The selected items and takes, outlined over the waveforms: the rect and
     /// the rounding of its corners.
     pub(super) outlines: Vec<(Rect, f32)>,
+    /// The items linked with a selected one, outlined with dashes.
+    linked: Vec<Rect>,
     /// The cut under the pointer or held, lit over the waveforms: its x, the top and
     /// bottom of the track's own row, and how far down its lane rows reach.
     cut: Option<(f32, f32, f32, f32)>,
@@ -129,6 +141,7 @@ impl App {
             t_left: self.scroll_t,
             t_right: self.scroll_t + lanes.width() as f64 / self.pps,
             selected: self.session.group_selection(),
+            links: moody_core::link::groups(self.session.project()),
         };
         self.draw_backdrop(&d);
         self.draw_row_backs(&d);
@@ -139,6 +152,9 @@ impl App {
         for (r, round) in later.outlines {
             d.lane_clip.rect_stroke(r, round, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
         }
+        for r in later.linked {
+            crate::kit::button::dashed(&d.lane_clip, r, ITEM_R, Stroke::new(LINK_LINE, self.theme.accent), LINK_DASH);
+        }
         self.draw_names(&d, later.names);
         self.draw_item_fades(&d, later.fades);
         self.draw_cross_dots(&d, later.bends);
@@ -147,6 +163,7 @@ impl App {
         // The range: a quiet band over the lanes, and in the ruler a band between two
         // markers that point inward, each with its position when there is room.
         self.draw_range(painter, &d.lane_clip, rect, lanes);
+        self.draw_song_end(&d);
         self.draw_drop_hint(&d);
         self.draw_import_ghosts(painter, f);
         self.draw_proposal_ghost(&d);
@@ -688,6 +705,13 @@ impl App {
             self.draw_gain_line(&mut later.mesh, item, held, span);
         }
 
+        // Linked with others: the chain at the strip's end.
+        let copies = item.link.and_then(|l| d.links.get(&l.id)).filter(|c| c.len() > 1);
+        let chain = strip.filter(|s| copies.is_some() && s.width() > LINK_FROM).map(|s| {
+            let at = pos2(s.right() - LINK_ICON * 0.5 - 3.0, s.center().y);
+            crate::kit::Icon::Link.draw(&lane_clip.with_clip_rect(s.intersect(lanes)), at, LINK_ICON, look.name);
+            at.x - LINK_ICON * 0.5
+        });
         // In the strip at any width; without one as it was: in an item wide enough, in a row over 30.
         if strip.is_some() || (r.width() > 48.0 && t.place.h > 30.0) {
             let stem = || {
@@ -731,7 +755,7 @@ impl App {
                 // Cut with "…" at the item's width; it stays in sight while the item's start is not.
                 Some(strip) => {
                     let at = x0.max(lanes.left()) + STRIP_PAD;
-                    let room = strip.right() - STRIP_PAD - at;
+                    let room = chain.unwrap_or(strip.right()) - STRIP_PAD - at;
                     if !label.is_empty() && room >= 10.0 {
                         let mut job = egui::text::LayoutJob::simple_singleline(label, font::bold(10.0), look.name);
                         job.wrap = egui::text::TextWrapping::truncate_at_width(room);
@@ -751,6 +775,8 @@ impl App {
         if selected {
             // Outlined all round, along its rounded corners, over its waveform.
             later.outlines.push((r, ITEM_R));
+        } else if copies.is_some_and(|c| c.iter().any(|id| d.selected.items.contains(id))) {
+            later.linked.push(r);
         }
     }
 
@@ -784,6 +810,14 @@ impl App {
             let ink = self.theme.item(t.colour, false, false).wave;
             self.draw_live_wave(mesh, wave, r, (x0.max(lanes.left()).floor(), r.right().min(lanes.right())), ink, from);
         }
+    }
+
+    /// Where the song stops, with variations of its sections after it (`#variations`).
+    fn draw_song_end(&self, d: &Paint) {
+        let Some(end) = self.session.project().song_line() else { return };
+        let (x, lanes) = (d.to_x(end).round(), d.f.lanes);
+        let line = Rect::from_min_max(pos2(x, lanes.top()), pos2(x + 2.0, lanes.bottom()));
+        d.lane_clip.rect_filled(line, 0.0, self.theme.text.gamma_multiply(0.55));
     }
 
     /// The names of items, over the waveforms.

@@ -1008,6 +1008,18 @@ All editing is non-destructive: items are windows onto immutable source files.
   parts of a split are stretched alike. The item's name says what was found, as if it had
   been told, and *Properties* adds "(automatic)". One of the other three chosen in the
   menu always wins. Items stretched before this keep what they had.
+- **Linked copies (D-19).** *Duplicate linked* (`item.duplicate_linked`, `⌃D`), *Paste time
+  linked* and *Duplicate time linked* (`range.paste_linked`, `range.duplicate_linked`) make
+  copies that hold the same music: a change to one's notes, or to its gain line, pitch, warp,
+  reverse and the rest of how its sound is read, is a change to all, in the same undo step.
+  Place, length, trims, fades, gain, mute, name and colour are each item's own. Every other
+  copy is independent. A move keeps the link and so do both pieces of a split; a glue, a
+  render in place and a drum part that follows a track leave it. *Make independent*
+  (`item.make_independent`) lets the selected ones go, *Select linked items*
+  (`item.select_linked`) selects them all. A linked item has a chain at the end of its name
+  strip, the others are outlined with dashes while one is selected, and the Editor's line
+  says *Changes 3 items*. No action knows of links: every transaction ends by giving what one
+  copy was changed to to the others (`moody_core::link::fit`).
 - **Range operations.** A range across all tracks can be cut, copied, deleted, duplicated or
   have silence inserted; tempo, signatures, sections, automation and notes ripple with it.
 
@@ -2647,6 +2659,17 @@ An entry plays as many times as its count says, 1 to 99 (`arrangement.set_repeat
 start. It is written with the entry (`{ "section": …, "times": 3 }`; an entry that plays
 once is its section's id alone). A section's block in the Sections lane says a repeated
 entry as "3×2". Applying makes each time round a section of its own.
+
+**A variation** (O-10) is a section that says which it `varies`. It lies after the end of
+the song, a bar's gap before it, its items linked with the section's (D-19), with
+the section's tempo, signatures, key and automation copied. The entry names it in the
+section's place, so playing, *Apply*, the render and the `.mid` go by it with no rule of
+their own. `arrangement.make_variation` takes the last time round of an entry off as an entry
+that plays one; `arrangement.revert_variation` gives the entry its section back, and the
+variation goes with its time when nothing else plays it. The song ends before the first
+variation (`Project::song_end`): the timeline as it lies stops there when it was started
+before it, *Cursor to end* goes there, and the whole project is rendered to there. From
+inside a variation the timeline plays on.
 
 ## 16. Assistant
 

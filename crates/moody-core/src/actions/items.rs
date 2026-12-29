@@ -20,6 +20,12 @@ pub(super) fn actions() -> Vec<ActionDef> {
         edit("item.move_by", "Move items", TIMELINE, MOVE, has_selection, move_by),
         edit("item.duplicate", "Duplicate items", TIMELINE, DUPLICATE, has_selection, duplicate),
         edit("item.duplicate_to", "Duplicate items", TIMELINE, COPY, has_selection, duplicate_to),
+        edit("item.duplicate_linked", "Duplicate linked", TIMELINE, DUPLICATE, crate::link::can_link, |t, a| {
+            let gap = duplicated(t, a)?;
+            crate::link::link_selected(t)?;
+            let items = t.selected_items();
+            copy_selection(t, items, gap, true, |_, p, _| Ok(p.lane))
+        }),
         edit("item.glue", "Glue items", TIMELINE, &[], has_selection, glue),
         edit("item.trim_start_to_cursor", "Trim item start to cursor", TIMELINE, CROSSFADE, has_items, |t, a| {
             let at = t.view.cursor;
@@ -387,7 +393,7 @@ pub(super) fn duplicate_to(t: &mut Txn, args: &Args) -> Result<(), Error> {
     if rows == 0 && args.flag("automation") {
         follow_items(t, &items, seconds, true)?;
     }
-    copy_selection(t, items, seconds, |t, p, copy| match rows {
+    copy_selection(t, items, seconds, false, |t, p, copy| match rows {
         0 => Ok(p.lane),
         _ => lane_below(t, &shown, p.track, rows, copy),
     })
@@ -395,11 +401,12 @@ pub(super) fn duplicate_to(t: &mut Txn, args: &Args) -> Result<(), Error> {
 
 /// Copies `items` (the selection) `seconds` later, each onto the lane `lane` gives, and
 /// selects the copies. A copy that plays lands as a recording does where it comes to lie
-/// over something that plays.
+/// over something that plays. The copies of linked items are independent unless `linked`.
 pub(super) fn copy_selection(
     t: &mut Txn,
     items: Vec<Placed>,
     seconds: f64,
+    linked: bool,
     lane: impl Fn(&mut Txn, &Placed, &Item) -> Result<LaneId, Error>,
 ) -> Result<(), Error> {
     t.view.selection.items.clear();
@@ -410,6 +417,7 @@ pub(super) fn copy_selection(
     for p in items {
         let mut copy = p.item.clone();
         copy.id = ItemId::new();
+        copy.link = copy.link.filter(|_| linked);
         copy.start += seconds;
         copies.push((copy.id, None));
         t.view.selection.items.insert(copy.id);
@@ -482,6 +490,7 @@ pub(super) fn glue(t: &mut Txn, _: &Args) -> Result<(), Error> {
                 join_bars(&t.project().props.tempo, whole, &item);
                 crate::midi::join(&t.project().props.tempo, whole, &item);
                 whole.len += item.len;
+                whole.link = None;
                 // Reversed, the later piece plays the earlier part of the source.
                 if let (true, Content::Audio { offset, .. }, Some(from)) = (whole.reversed, &mut whole.content, item.offset()) {
                     *offset = from;
@@ -524,13 +533,20 @@ pub(super) fn join_bars(tempo: &TempoMap, whole: &mut Item, next: &Item) {
 
 /// Copies the selection to directly after itself and selects the copies.
 pub(super) fn duplicate(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let by = duplicated(t, args)?;
+    let items = t.selected_items();
+    copy_selection(t, items, by, false, |_, p, _| Ok(p.lane))
+}
+
+/// How far a duplicate of the selection goes, its own length, the automation gone along.
+fn duplicated(t: &mut Txn, args: &Args) -> Result<f64, Error> {
     let items = t.selected_items();
     let start = items.iter().map(|p| p.item.start).fold(f64::INFINITY, f64::min);
     let end = items.iter().map(|p| p.item.end()).fold(0.0, f64::max);
     if args.flag("automation") {
         follow_items(t, &items, end - start, true)?;
     }
-    copy_selection(t, items, end - start, |_, p, _| Ok(p.lane))
+    Ok(end - start)
 }
 
 /// The length of an audio item's source, seconds; 0 for other items.
