@@ -25,10 +25,22 @@ dropped out at bar 14 · playback dropped out at bar 15 · peak 0.0 dB · round 
 
 ## To build
 
-- The flags, the red waveform and the hatched hole on the take; the status line's count; the list (`#takemarks`, mock
-  `takemarks`, `takemarkslist`, `takemarksrec`).
-- Kept with the source, not the item, so that a trimmed or split take keeps the flags that are in it.
-- The rig should assert: a flag per place in every row that shows the take, a click plays from a bar before, clearing is one undo step.
+The page's `#takemarks`, mock `takemarks`, `takemarksclose`, `takemarkslist`, `takemarksrec`, `takemarksclean`.
+
+- **Each clipped peak is a mark of its own**, never wider than it was: a red line 1.5 wide from the middle of the waveform to the side it hit,
+  a pale edge on both sides of it, and a head (a triangle 8 wide, 6 high) over the waveform. Peaks closer than a head share its room, a line each.
+  Where a sample is wider than a pixel, the flat stretch is red instead of the line.
+- An input's hole is a dashed line, or its true width where that is more; a gap in the playback a head in outline, with no line.
+- **While recording** a mark comes at the moment it happens, on the take as it grows; the status line's count with it.
+- `Take::clips` joins what clips within a quarter of a second: right for the count, too coarse for the marks. The recorder has to keep each
+  stretch of clipped samples with its side, and hand them over while it records. A long distortion gives very many: join those less than a few
+  milliseconds apart once there are thousands.
+- Kept with the source, not the item, so that a trimmed or split take keeps the marks that are in it.
+- The marks take no click. A line of the list brings its place into view.
+- The rig should assert: a mark per peak in every row that shows the take, a mark in a recording that still runs, clearing is one undo step.
+
+**Later, a proposal of its own** (Beer, 2026-12-29): touching up such a place, as a photo editor fills in what is taken out: a clipped peak drawn
+round again from the wave on both sides of it, a hole filled from what is around it.
 
 ## Still to find out
 
