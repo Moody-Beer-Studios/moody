@@ -1,7 +1,7 @@
 # What tools/check.sh runs before every commit (rustfmt, the tests, clippy), on Linux, Windows
 # and macOS. Every push to master runs on all three. A pull request runs on Linux, and on Windows
 # and macOS only where its change can well behave differently there; one that changes only the
-# design, the site or the notes is not built at all. tools/ci-systems.sh says which. By hand (`gh workflow run ci.yml --ref <branch>`) it runs on all three.
+# design, the site or the notes is not built at all. tools/ci-systems.sh says which. By hand (`gh workflow run ci.yml --ref <branch>`) it runs on all three, or on Linux alone with `linux_only=true`.
 #
 # A failed run keeps its logs and what the rig drew and wrote (target/tmp/look, target/tmp/listen)
 # as an artifact: how Windows draws a test's window, without a Windows machine.
@@ -14,6 +14,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      linux_only:
+        description: Run on Linux alone, not on Windows and macOS too
+        type: boolean
+        default: false
       debug:
         description: Run the tests unoptimised, with full debug info (tools/debug.toml)
         type: boolean
@@ -49,7 +53,11 @@ jobs:
           fetch-depth: 2
       - id: pick
         run: |
-          systems=$(tools/ci-systems.sh ${{ github.event_name == 'pull_request' && 'HEAD^1' || '--all' }})
+          if [ "${{ inputs.linux_only }}" = true ]; then
+            systems='[{"name":"Linux","os":"ubuntu-24.04"}]'
+          else
+            systems=$(tools/ci-systems.sh ${{ github.event_name == 'pull_request' && 'HEAD^1' || '--all' }})
+          fi
           echo "$systems"
           echo "systems=$systems" >>"$GITHUB_OUTPUT"
 
