@@ -155,6 +155,41 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         number 0.0 to 5.0, 0.5
     ),
     setting!(
+        "Playback",
+        "practice_count_in",
+        "Practice: count in",
+        "Bars counted in before each pass while practising the range (⇧L); 0 is none",
+        number 0.0 to 4.0, 1.0
+    ),
+    setting!(
+        "Playback",
+        "practice_start",
+        "Practice: start at",
+        "The speed practising begins at, in percent of the song's own",
+        number 25.0 to 150.0, 60.0
+    ),
+    setting!(
+        "Playback",
+        "practice_target",
+        "Practice: go to",
+        "The speed practising works towards and then stays at, in percent of the song's own",
+        number 25.0 to 150.0, 100.0
+    ),
+    setting!(
+        "Playback",
+        "practice_step",
+        "Practice: faster by",
+        "How much is added to the speed each time while practising, in percent of the song's own",
+        number 1.0 to 25.0, 5.0
+    ),
+    setting!(
+        "Playback",
+        "practice_every",
+        "Practice: every",
+        "How many passes a speed is practised before the next",
+        number 1.0 to 16.0, 2.0
+    ),
+    setting!(
         "Appearance",
         "track_height",
         "Track height",

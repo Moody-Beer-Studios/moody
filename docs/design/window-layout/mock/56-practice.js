@@ -1,4 +1,4 @@
-// The mock of the window, 56: practise a section (proposal, #practice). The loop, with a bar counted in before each
+// The mock of the window, 56: practise a section (#practice). The loop, with a bar counted in before each
 // pass, slower at first and faster every few passes. A right click on the loop's button (a long press by touch) opens
 // its card; ⇧L starts and stops it. Nothing in the song changes: the tempo shown is the one that plays.
 'use strict';
@@ -19,8 +19,8 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .lcd.count .big { color: var(--accent); }
 </style>`);
 
-const PR0 = () => ({ shown: false, open: false, on: false, count: 1, from: 60, to: 100, by: 5, every: 2, speed: 60, pass: 0, left: 0, hold: false, was: null });
-const PR = PR0(); // shown: only on its own card while it is a proposal
+const PR0 = () => ({ shown: true, open: false, on: false, count: 1, from: 60, to: 100, by: 5, every: 2, speed: 60, pass: 0, left: 0, hold: false, was: null });
+const PR = PR0();
 const prRange = () => S.range && S.range.on ? S.range : null;
 const prBars = r => { const a = Math.floor(r.a) + 1, b = Math.ceil(r.b); return a === b ? `bar ${a}` : `bars ${a}–${b}`; };
 const prBpm = p => `${Math.round(S.bpm * p / 100)} bpm`;

@@ -17,6 +17,7 @@ impl App {
             "transport.stop_and_return" => self.stop_and_return(),
             "transport.toggle_loop" => self.toggle_loop(),
             crate::topbar::PRE_ROLL => self.toggle_pre_roll(),
+            id if id.starts_with("practice.") => self.practice_command(id),
             "project.save" => self.save_command(&args),
             "project.save_as" => self.save_as(&args),
             "project.save_version" => self.save_version(),
@@ -246,6 +247,7 @@ impl App {
         }
         if self.controller_escape()
             || self.io_list_escape()
+            || self.close_practice_card()
             || self.close_fx_list()
             || self.close_colour_picker()
             || self.inspector.held.take().is_some()
@@ -517,7 +519,9 @@ impl App {
             self.gliding = false;
             if self.playing {
                 self.seek(self.cursor());
-                self.play_origin = Some(self.cursor());
+                if !self.practising() {
+                    self.play_origin = Some(self.cursor());
+                }
             }
         }
     }

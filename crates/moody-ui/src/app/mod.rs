@@ -5,6 +5,7 @@ mod config;
 mod keys;
 mod measure;
 mod nav;
+mod practice;
 mod project;
 mod query;
 mod record;
@@ -13,6 +14,7 @@ mod status;
 mod transport;
 mod trouble;
 
+pub(crate) use practice::{FASTER as PRACTISE_FASTER, HOLD as PRACTISE_HOLD, SLOWER as PRACTISE_SLOWER, TOGGLE as PRACTISE};
 pub(crate) use retry::{BRING_BACK, RETRY};
 
 use crate::audio::rate_text;
@@ -427,6 +429,9 @@ pub struct App {
     loop_sent: Option<(f64, f64)>,
     /// The stretches of the arrangement chosen that the engine was last given (O-4).
     route_sent: Option<Vec<(f64, f64)>>,
+    /// The section being practised, and what is drawn for it (`practice.rs`).
+    practice: Option<practice::Running>,
+    practice_ui: practice::PracticeUi,
     /// Whether the engine has been heard playing since playback was asked for: once it
     /// has, its stopping by itself is the end of the arrangement.
     engine_played: bool,
@@ -842,6 +847,8 @@ impl App {
             looping: false,
             loop_sent: None,
             route_sent: None,
+            practice: None,
+            practice_ui: Default::default(),
             engine_played: false,
             entry_now: None,
             stepped: None,
@@ -1181,7 +1188,10 @@ impl App {
             // while playing is where playback now starts: Space returns there.
             if self.playing && !self.gliding && self.recording.is_none() {
                 self.seek(cursor);
-                self.play_origin = Some(cursor);
+                // Practice goes back to where it was started from.
+                if !self.practising() {
+                    self.play_origin = Some(cursor);
+                }
             }
         }
     }
@@ -1371,7 +1381,7 @@ impl App {
             return None;
         }
         if self.playing {
-            let pos = self.engine.pos();
+            let pos = self.song_pos();
             self.session.view_mut().cursor = pos;
             self.heard = (pos, Instant::now());
             self.hold_until = None;
@@ -1474,8 +1484,10 @@ impl App {
         self.engine.set_record_mute(record_mutes(self.recording.as_ref()));
         let monitors = monitors(self.settings.text("monitoring"), &self.armed(), self.recording.as_ref());
         self.engine.set_monitors(monitors);
-        let capture =
-            self.armed().into_iter().map(|t| CaptureSpec { track: t.id, input: t.props.input.unwrap_or(DEFAULT_INPUT) });
+        // Practising, what is played has no place in the song to be captured to.
+        let captures = !self.practising();
+        let armed = self.armed().into_iter().filter(|_| captures);
+        let capture = armed.map(|t| CaptureSpec { track: t.id, input: t.props.input.unwrap_or(DEFAULT_INPUT) });
         self.engine.set_capture(self.settings.num("capture_minutes") * 60.0, capture.collect());
         self.sync_midi();
         // What is played while stopped is captured at the playhead, which the stopped
@@ -1483,8 +1495,10 @@ impl App {
         self.engine.set_playhead(self.cursor());
         // The loop is the range, else the whole song; a recording keeps the one it began
         // with, or none.
+        self.follow_practice_changes();
         let wanted = match &self.recording {
             Some(recording) => recording.looped,
+            None if self.practising() => self.practice_loop(),
             None => self.loop_span(),
         };
         if wanted != self.loop_sent {
@@ -1498,7 +1512,7 @@ impl App {
             self.takes.audition_sent = audition;
         }
         if self.synced != Some(self.session.revision()) || self.prints_changed() {
-            let other = self.heard_instead().cloned();
+            let other = self.practised().or(self.heard_instead()).cloned();
             match self.heard_project(other.as_ref()) {
                 Some(heard) => self.engine.set_project(&heard, &self.media),
                 None => self.engine.set_project(other.as_ref().unwrap_or(self.session.project()), &self.media),
@@ -1506,6 +1520,7 @@ impl App {
             self.synced = Some(self.session.revision());
             self.follow_heard_cue();
         }
+        self.start_practice(ctx);
         // The input is open while a track is armed, so that `R` records at once, and while
         // the settings window shows its levels.
         self.check_levels &= self.settings_window.is_some();
@@ -1549,7 +1564,11 @@ impl App {
             // moves only when stepped, and the clock (a slow test machine's) is not its time.
             let glide = if self.engine.stepped() { 0.0 } else { now.duration_since(self.heard.1).as_secs_f64().min(0.05) };
             let shown = self.heard.0 + glide;
-            self.session.view_mut().cursor = shown;
+            let shown = self.follow_practice(shown);
+            // It may have ended just now, and the playhead gone back.
+            if self.playing {
+                self.session.view_mut().cursor = shown;
+            }
             self.follow_route();
             self.repaint_moving(ctx);
         } else if self.playing {
@@ -1780,6 +1799,7 @@ impl App {
         self.panel_windows_after_keys(ctx);
         self.fx_list_pointer();
         self.io_list_pointer();
+        self.practice_card_pointer();
         self.colour_picker_pointer();
         self.updates_pointer();
         self.conversation_pointer();
@@ -1839,6 +1859,7 @@ impl App {
                 });
         }
         self.voice_ui(ui);
+        self.practice_bar_ui(ui);
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| {
             self.timeline(ui);
             self.show_tip(ui);
@@ -1855,6 +1876,7 @@ impl App {
         self.tie_panel_ui(ctx, None);
         self.name_line_ui(ctx);
         self.io_list_ui(ctx);
+        self.practice_card_ui(ctx);
         self.colour_picker_ui(ctx);
         self.comment_list_ui(ctx);
         self.agent_ui(ctx);

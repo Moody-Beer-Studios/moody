@@ -52,6 +52,9 @@ impl App {
         if self.measuring.is_some() {
             return;
         }
+        if self.practising() {
+            return self.message = "Not while practising: stop that first".into();
+        }
         let (at, tried) = if self.recording.is_some() {
             let Some(mut ended) = self.end_recording() else { return };
             let from = (ended.at, ended.tried);
