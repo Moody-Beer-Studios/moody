@@ -41,14 +41,16 @@ pub(crate) const PIN_MASTER_FX: Place = Place(Z, "Fx button of the master's pinn
 pub(crate) const PIN_MONITOR: Place = Place(Z, "Name and background of the monitor's pinned row");
 pub(crate) const PIN_MONITOR_LEVEL: Place = Place(Z, "Level block of the monitor's pinned row");
 pub(crate) const PIN_MONITOR_BUTTON: Place = Place(Z, "Mute, Dim, Mono, Swap and Phones of the monitor's pinned row");
-pub(crate) const PIN_GRIP: Place = Place(Z, "Upper edge of a pinned row");
-pub(crate) const PIN_LANES: Place = Place(Z, "Beside the pinned rows, under the lanes");
+pub(crate) const PIN_MONITOR_REF: Place = Place(Z, "Ref of the monitor's pinned row");
+pub(crate) const PIN_MONITOR_MORE: Place = Place(Z, "+n of the monitor's pinned row");
+pub(crate) const PIN_EMPTY: Place = Place(Z, "Side of the pinned line whose row is hidden");
 
 /// The pinned rows where nothing is held or pressed.
-const PIN_DEAD: &[Place] = &[PIN_MASTER, PIN_MONITOR, PIN_LANES];
-/// Where the right button opens the monitor's menu, the master's, or that of the row an edge is of.
+const PIN_DEAD: &[Place] = &[PIN_MASTER, PIN_MONITOR, PIN_EMPTY];
+/// Where the right button opens the monitor's menu, or the master's.
 const PIN_MENUS: &[Place] =
-    &[PIN_MASTER, PIN_MASTER_LEVEL, PIN_MASTER_FX, PIN_MONITOR, PIN_MONITOR_LEVEL, PIN_MONITOR_BUTTON, PIN_GRIP];
+    &[PIN_MASTER, PIN_MASTER_LEVEL, PIN_MASTER_FX, PIN_MONITOR, PIN_MONITOR_LEVEL, PIN_MONITOR_BUTTON, PIN_MONITOR_MORE];
+const PIN_BUTTONS: &[Place] = &[PIN_MASTER_FX, PIN_MONITOR_BUTTON, PIN_MONITOR_REF, PIN_MONITOR_MORE];
 const PIN_LEVELS: &[Place] = &[PIN_MASTER_LEVEL, PIN_MONITOR_LEVEL];
 
 /// What a drag moves the track by.
@@ -177,10 +179,10 @@ pub(crate) const LINES: &[Gesture] = &[
     // The master and the monitor, pinned under the headers (`timeline/pinned.rs`): every
     // press there is theirs, and none reaches a track scrolled beneath them.
     on(&[PIN_MASTER_LEVEL], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Sets the master's volume as one undo step, to a tenth of a dB, as its fader in the mixer: right is louder on the block, up on the thin meter; written to its lane while its automation writes.")
-        .when("The master's row, pinned under the tracks' headers with the monitor's under it: the tracks scroll beneath them. Its level block stands in the tracks' column and shows the master's meter")
+        .when("The master's row, on a line of 24 points pinned under the tracks with the monitor's beside it: the tracks scroll beneath it. Its level block stands in the tracks' column and shows the master's meter")
         .cursor("ResizeHorizontal; ResizeVertical on the thin meter"),
     on(&[PIN_MONITOR_LEVEL], Drag, Keys::PLAIN.free(CMD | ALT | CTRL), "Sets the monitor level: this machine's, kept when let go, and not an undo step.")
-        .when("The monitor's row, the last: its block has the level and no meter, as its strip in the mixer")
+        .when("The monitor's row, beside the master's, under the lanes: its block has the level and no meter, as its strip in the mixer")
         .cursor("ResizeHorizontal; ResizeVertical on the thin meter"),
     on(PIN_LEVELS, Drag, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Ten times finer. ⇧ is read every frame: what was dragged before it went down or up stays."),
     on(&[PIN_MASTER_LEVEL], Double, Keys::ANY, "Puts the master's volume back to 0 dB, at the second press.")
@@ -189,27 +191,24 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(PIN_LEVELS, Click, Keys::ANY, "a press let go where it was leaves the value, and selects nothing"),
     on(&[PIN_MASTER_LEVEL], Escape, Keys::ANY, "Puts the master's volume back where it was and ends the drag."),
     on(&[PIN_MONITOR_LEVEL], Escape, Keys::ANY, "Takes the drag back: the monitor level is what it was at the press."),
-    on(PIN_LEVELS, Hover, Keys::ANY, "The level is written under the block, in a row of two lines and a block of 40 points or more; also while it is dragged.")
+    on(PIN_LEVELS, Hover, Keys::ANY, "The level is written beside the master's fx, or in the place of the monitor's name; also while it is dragged.")
         .cursor("ResizeHorizontal; ResizeVertical on the thin meter"),
-    on(&[PIN_MASTER_FX], Click, Keys::ANY, "Opens the list of the master's fx under the button, or closes it when it is open: the list a track's fx button opens, without the chain's switch. On the press.")
-        .when("Line 2 of the master's row, in a row of 48 points: until it has a height of its own a row is 48 high while the tracks' common height is 48 or more, else 24"),
-    on(&[PIN_MONITOR_BUTTON], Click, Keys::ANY, "Toggles mute, dim, mono or swap of the monitor, or shows or hides the headphone mixes (Phones), on the press.")
-        .when("Mute is the M in the tracks' M column; Dim, Mono and Swap are words on line 2, in a row of 48 points"),
-    nothing(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON], Drag, Keys::ANY, "a button acts at the press and is not dragged"),
-    on(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name."),
-    on(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON], Escape, Keys::ANY, "On a button held: what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
+    on(&[PIN_MASTER_FX], Click, Keys::ANY, "Opens the list of the master's fx under the button, or closes it when it is open: the list a track's fx button opens, without the chain's switch. On the press."),
+    on(&[PIN_MONITOR_BUTTON], Click, Keys::ANY, "Toggles mute, dim, mono or swap of the monitor, or shows or hides the headphone mixes (Phones), on the press."),
+    on(&[PIN_MONITOR_REF], Click, Keys::ANY, "Hears the reference in the mix's place, or the mix again, as ⇧B does; with no recording on the project's list it opens the Reference window. On the press.")
+        .when("Filled while the reference is heard"),
+    on(&[PIN_MONITOR_REF], Right, Keys::ANY, "Opens the Reference window, or closes it."),
+    on(&[PIN_MONITOR_MORE], Click, Keys::ANY, "Opens the monitor's menu, which has the switches there was no room for. On the press.")
+        .when("In a narrow window Swap, Mono and Dim give way in that order, one that is on last"),
+    nothing(PIN_BUTTONS, Drag, Keys::ANY, "a button acts at the press and is not dragged"),
+    on(PIN_BUTTONS, Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name."),
+    on(PIN_BUTTONS, Escape, Keys::ANY, "On a button held: what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
     nothing(PIN_DEAD, Click, Keys::ANY, "the master and the monitor are not tracks: a press selects nothing, as on their strips, and reaches no track scrolled beneath them"),
     nothing(PIN_DEAD, Double, Keys::ANY, "their names are not edited, and no track is added from there"),
-    nothing(PIN_DEAD, Drag, Keys::ANY, "nothing is there to take hold of: the rows do not move, and no band is drawn from beside them"),
+    nothing(PIN_DEAD, Drag, Keys::ANY, "nothing is there to take hold of: the rows do not move and have one height, and no band is drawn from them"),
     on(PIN_DEAD, Escape, Keys::ANY, "What Escape does with no button down: deselects all, or clears the range when nothing is selected."),
-    on(&[PIN_GRIP], Drag, Keys::ANY, "Sets the height of that row alone, the master's or the monitor's, 24 to 520 points and never more than leaves the tracks 72: up is higher. Within 2 points of the height it has without one of its own it goes back to that, and within 6 of 24, 48 and 68 it lands on it. No undo step: it is the view's.")
-        .when("The line over the row and its highest 4 points, across the header: the rows stand on the timeline's end, so it is their upper edge that moves. It holds from the press")
-        .cursor("ResizeVertical"),
-    on(&[PIN_GRIP], Double, Keys::ANY, "Puts the row's height back to the one that follows the tracks', at the second press.")
-        .when("Second press on the same row's edge within 0.5 s"),
-    on(&[PIN_GRIP], Escape, Keys::ANY, "Puts the row's height back to what it was at the press."),
     on(PIN_MENUS, Right, Keys::ANY, "Opens the menu of that row, which hides it among other things: the Master menu, as a right click on the master's strip does, or the Monitor's."),
-    nothing(&[PIN_LANES], Right, Keys::ANY, "the right button is not read there: no menu opens from under the pinned rows"),
+    nothing(&[PIN_EMPTY], Right, Keys::ANY, "nothing is there: a hidden row comes back from the track list"),
     // A comment's pin on the track, after its name (`comments.rs`).
     on(&[COMMENT_PIN], Click, Keys::PLAIN.free(CMD | SHIFT | ALT), "Opens its conversation under the pin: it selects nothing and moves nothing. On the press. A press on another pin opens that one instead.")
         .cursor("Stays an arrow"),

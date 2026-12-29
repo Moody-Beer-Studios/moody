@@ -8,15 +8,25 @@ impl App {
     /// palette asks for.
     pub(crate) fn run_command(&mut self, id: &str, mut args: Value) {
         match id {
-            "transport.toggle_play" => self.toggle_play(),
+            // Space is whichever is heard: the song waits while that is the reference.
+            "transport.toggle_play" => {
+                if !self.run_reference() {
+                    self.toggle_play();
+                }
+            }
             "transport.toggle_record" => self.toggle_record(),
             "transport.capture" => self.capture(),
             RETRY => self.retry(),
             crate::voice::TOGGLE => self.toggle_voice(),
             BRING_BACK => self.bring_back(),
-            "transport.stop_and_return" => self.stop_and_return(),
+            "transport.stop_and_return" => {
+                if !(self.reference_runs() && self.run_reference()) {
+                    self.stop_and_return();
+                }
+            }
             "transport.toggle_loop" => self.toggle_loop(),
             crate::topbar::PRE_ROLL => self.toggle_pre_roll(),
+            id if id.starts_with("practice.") => self.practice_command(id),
             "project.save" => self.save_command(&args),
             "project.save_as" => self.save_as(&args),
             "project.save_version" => self.save_version(),
@@ -108,6 +118,9 @@ impl App {
             id if id.starts_with("trackpad.") => self.trackpad_command(id, &args),
             id if id.starts_with("render.") => self.render_command(id, &args),
             "monitor.add_fx" | "monitor.remove_fx" | "monitor.toggle_fx_bypass" => self.monitor_fx_command(id, &args),
+            crate::referencewindow::TOGGLE => self.toggle_reference(),
+            crate::referencewindow::WINDOW => self.toggle_lower(Lower::Reference),
+            crate::referencewindow::ADD => self.add_reference_command(args["file"].as_str().unwrap_or_default()),
             crate::cuewindow::TOGGLE => self.toggle_lower(Lower::Cues),
             crate::cuewindow::HEAR => self.hear_cue(args["mix"].as_str().unwrap_or_default()),
             crate::cuewindow::NAME => self.name_cue(args["mix"].as_str().unwrap_or_default()),
@@ -246,6 +259,7 @@ impl App {
         }
         if self.controller_escape()
             || self.io_list_escape()
+            || self.close_practice_card()
             || self.close_fx_list()
             || self.close_colour_picker()
             || self.inspector.held.take().is_some()
@@ -254,6 +268,7 @@ impl App {
             || self.cancel_section_drag()
             || self.pinned_escape()
             || self.cue_escape()
+            || self.reference_escape()
             || (!self.hand.holding() && self.drop_spoken())
             || (!self.hand.holding() && self.to_midi.take().is_some())
         {
@@ -517,7 +532,9 @@ impl App {
             self.gliding = false;
             if self.playing {
                 self.seek(self.cursor());
-                self.play_origin = Some(self.cursor());
+                if !self.practising() {
+                    self.play_origin = Some(self.cursor());
+                }
             }
         }
     }

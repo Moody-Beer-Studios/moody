@@ -580,7 +580,7 @@ impl App {
                 self.session.view_mut().cursor = from;
                 self.assistant.audition = Some(Audition { steps: self.session.undo_len(), cursor, message });
                 if !self.playing() {
-                    self.run_command("transport.toggle_play", serde_json::Value::Null);
+                    self.toggle_play();
                 }
                 self.message = "Auditioning the proposal: it is taken back when playback stops".into();
             }

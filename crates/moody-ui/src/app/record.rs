@@ -224,6 +224,9 @@ impl App {
         if self.recording.is_some() {
             return self.stop_recording();
         }
+        if self.practising() {
+            return self.message = "Not while practising: stop that first".into();
+        }
         if self.other.is_some() {
             return self.message = "cannot record: the project is read-only".into();
         }
@@ -266,6 +269,7 @@ impl App {
         if !self.sound_for(moody_core::sound::Wants::Record, Some("transport.toggle_record")) {
             return;
         }
+        self.hear_mix(true);
         // Tracks that take MIDI record it, and need no audio input.
         let audio = !self.armed().is_empty();
         if audio && let Err(e) = self.engine.open_input() {
@@ -516,6 +520,9 @@ impl App {
     /// where it was heard, one played while it stood still at the playhead, oldest first,
     /// as one undo step. What was handed out once is not handed out again.
     pub(super) fn capture(&mut self) {
+        if self.practising() {
+            return self.message = "Not while practising: stop that first".into();
+        }
         if self.measuring.is_some() || self.recording.is_some() {
             return self.message = "cannot capture while recording".into();
         }

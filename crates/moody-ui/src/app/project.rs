@@ -59,6 +59,7 @@ impl App {
     /// scrolled goes back to the start; the zoom and the lower zone stay.
     pub(crate) fn forget_project(&mut self, project: Project) {
         self.forget_agent();
+        self.forget_references();
         self.lock = None;
         self.other = None;
         self.journal = None;
@@ -101,6 +102,7 @@ impl App {
         self.session.set_installed(installed);
         (self.scroll_t, self.scroll_y) = (0.0, 0.0);
         self.looping = false;
+        self.practice = None;
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
         self.synced = None;
@@ -195,7 +197,6 @@ impl App {
             let lanes: std::collections::BTreeSet<moody_model::LaneId> =
                 project.tracks_flat().iter().flat_map(|(t, _)| t.lanes.iter().map(|l| l.id)).collect();
             self.take_h = view.take_heights.iter().filter(|(id, _)| lanes.contains(id)).map(|(id, h)| (*id, *h as f32)).collect();
-            self.pin_h = view.pin_heights.map(|h| h.map(|h| h as f32));
             let known = |ids: &std::collections::BTreeSet<TrackId>| {
                 ids.iter().copied().filter(|id| project.track(*id).is_some()).collect()
             };
@@ -223,6 +224,7 @@ impl App {
             let list = &mut self.comment_list;
             list.filter = crate::commentlist::Filter::named(&view.comment_filter).unwrap_or_default();
             (list.hidden, list.read) = (view.comments_hidden, view.comments_read);
+            self.restore_references(crate::referencewindow::entries(view.references, store.dir()), view.reference);
             self.restore_fx_windows(&view.fx_windows, &view.editors);
         }
         self.view_seen = Some(self.view());
@@ -261,7 +263,6 @@ impl App {
                 .map(|(id, h)| (*id, *h as f64))
                 .collect(),
             take_heights: self.take_h.iter().map(|(id, h)| (*id, *h as f64)).collect(),
-            pin_heights: self.pin_h.map(|h| h.map(f64::from)),
             pins_hidden: [self.session.view().master_hidden, self.session.view().monitor_hidden],
             cursor: self.cursor(),
             hidden: self.session.view().hidden.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
@@ -290,6 +291,8 @@ impl App {
             comment_filter: self.comment_list.filter.name().to_string(),
             comments_hidden: self.comment_list.hidden,
             comments_read: self.comment_list.read.clone(),
+            references: self.kept_references(),
+            reference: self.chosen_reference(),
             fx_windows: self.kept_fx_windows(),
             editors: self
                 .plugins

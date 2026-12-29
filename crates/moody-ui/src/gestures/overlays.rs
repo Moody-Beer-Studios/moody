@@ -19,6 +19,7 @@ pub(crate) const LOOP: Place = Place(Zone::TopBar, "Loop button");
 pub(crate) const VOICE: Place = Place(Zone::TopBar, "Voice commands button");
 pub(crate) const PRE_ROLL: Place = Place(Zone::TopBar, "Pre-roll button");
 pub(crate) const POSITION: Place = Place(Zone::TopBar, "Position: the bar or the time");
+pub(crate) const POSITION_REFERENCE: Place = Place(Zone::TopBar, "Position while the reference is heard");
 pub(crate) const POSITION_FIELD: Place = Place(Zone::TopBar, "The position's value being typed");
 pub(crate) const TEMPO: Place = Place(Zone::TopBar, "Tempo");
 pub(crate) const SIGNATURE: Place = Place(Zone::TopBar, "Signature");
@@ -50,6 +51,11 @@ pub(crate) const STATUS_UPDATE: Place = Place(Zone::StatusLine, "New version's i
 // Voice commands: the strip over the foot of the lanes.
 pub(crate) const VOICE_STRIP: Place = Place(Zone::Lanes, "Strip of voice commands");
 pub(crate) const VOICE_ALL: Place = Place(Zone::Lanes, "All words, in the strip of voice commands");
+pub(crate) const PRACTICE_BUTTON: Place = Place(Zone::Lanes, "Buttons of the bar while practising");
+pub(crate) const PRACTICE_BAR: Place = Place(Zone::Lanes, "Bar while practising, elsewhere");
+pub(crate) const PRACTICE_CHOICE: Place = Place(Zone::TopBar, "Practice card: a value");
+pub(crate) const PRACTICE_GO: Place = Place(Zone::TopBar, "Practice card: its button");
+pub(crate) const PRACTICE_REST: Place = Place(Zone::TopBar, "Practice card elsewhere");
 pub(crate) const SPOKEN: Place = Place(Zone::Lanes, "What is said to Moody, at the foot of the lanes");
 pub(crate) const SPOKEN_WORD: Place = Place(Zone::Lanes, "A word to say to Moody");
 pub(crate) const SPOKEN_CLOSE: Place = Place(Zone::Lanes, "Cross of what is said to Moody");
@@ -240,6 +246,11 @@ const ACTED: &[Place] = &[
     VOICE,
     VOICE_STRIP,
     VOICE_ALL,
+    PRACTICE_BUTTON,
+    PRACTICE_BAR,
+    PRACTICE_CHOICE,
+    PRACTICE_GO,
+    PRACTICE_REST,
     SPOKEN,
     SPOKEN_WORD,
     SPOKEN_CLOSE,
@@ -247,6 +258,7 @@ const ACTED: &[Place] = &[
     PRE_ROLL,
     POSITION,
     POSITION_FIELD,
+    POSITION_REFERENCE,
     SIGNATURE_FIELD,
     TEMPO,
     SIGNATURE,
@@ -356,13 +368,18 @@ const LEFT_ONLY: &[Place] = &[
     VOICE,
     VOICE_STRIP,
     VOICE_ALL,
+    PRACTICE_BUTTON,
+    PRACTICE_BAR,
+    PRACTICE_CHOICE,
+    PRACTICE_GO,
+    PRACTICE_REST,
     SPOKEN,
     SPOKEN_WORD,
     SPOKEN_CLOSE,
-    LOOP,
     PRE_ROLL,
     POSITION,
     POSITION_FIELD,
+    POSITION_REFERENCE,
     SIGNATURE_FIELD,
     ARRANGEMENT,
     SOUND,
@@ -491,11 +508,21 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[VOICE_STRIP], Click, Keys::ANY, "the words are there to be said, and the lanes under them take no press"),
     on(&[LOOP], Click, Keys::ANY, "Loops the range, else the whole song, or stops looping, as L does. On the press.")
         .when("Lit while looping; with no range the song loops from its start to where its last item ends, and a recording is not looped"),
+    on(&[LOOP], Right, Keys::ANY, "Opens the card of how the range is practised, or closes it: bars counted in, the speed it starts at and goes to, by how much and every how many passes, and the button that starts it, as ⇧L does.")
+        .when("The button is outlined while a section is practised"),
+    on(&[PRACTICE_CHOICE], Click, Keys::ANY, "Sets how many bars are counted in, or puts a value a step down or up: the speeds by 5% from 25% to 150%, by how much from 1% to 25%, every 1 to 16 passes. Written to the settings file; a practice that runs goes on that way from its count-in. On the press; the card stays open."),
+    on(&[PRACTICE_GO], Click, Keys::ANY, "Practises the range, or stops, as ⇧L does. On the press."),
+    nothing(&[PRACTICE_REST], Click, Keys::ANY, "the words only say; the press stays the card's. A press beside the card closes it and goes to what it lands on"),
+    on(&[PRACTICE_BUTTON], Click, Keys::ANY, "− and + go to the next speed down or up, from its count-in; Hold stays at this speed, or goes on; Stop ends the practice and puts the playhead back, as ⇧L does. On the press.")
+        .when("On the bar over the foot of the lanes, while a section is practised"),
+    on(&[PRACTICE_BUTTON], Hover, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
+    nothing(&[PRACTICE_BAR], Click, Keys::ANY, "it only says which bars, how fast, which pass and what comes next, and the lanes under it take no press"),
     on(&[PRE_ROLL], Click, Keys::ANY, "Sets the pre-roll to 0 bars, or back to the bars it had before (2 when it had none), written to the settings file. On the press.")
         .when("Lit while the pre-roll is more than 0 bars; red while it runs before a take"),
     on(&[POSITION], Click, Keys::ANY, "Puts the other of the bar and the time in front: large on the left. On the press."),
     on(&[POSITION], Double, Keys::ANY, "Takes the first click's change back and turns the value pressed into a field holding it, selected: typed bars (19, 19 2, 19.2.480) or a time (34.5, 1:02, 1:02:34.016); Return moves the playhead there, Escape leaves it as it was.")
         .when("A press elsewhere ends it as Return does"),
+    nothing(&[POSITION_REFERENCE], Click, Keys::ANY, "it shows the reference's name and its time; the song stands still, and its place is back with the mix"),
     nothing(&[POSITION_FIELD], Click, Keys::ANY, "a press in the value being typed leaves the caret where it is"),
     on(&[TEMPO], Click, Keys::ANY, "A tap, on the press: from the second tap of a run on, the tempo point picked in the Tempo lane, or else the one that holds at the playhead, is set to the taps' pace in whole beats a minute. A run is one undo step.")
         .when("A run ends after 2 s without a tap; the last 8 taps count")

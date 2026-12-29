@@ -1,10 +1,10 @@
-//! The master's and the monitor's rows, pinned under the tracks' headers
-//! (`timeline/pinned.rs`): the tracks scroll beneath them, and every press there is theirs.
+//! The master and the monitor on one line pinned under the tracks (`timeline/pinned.rs`):
+//! the tracks scroll beneath it, and every press there is theirs.
 
 use super::*;
 use moody_ui::PinnedRow;
 
-/// The pinned rows while both are shown.
+/// The pinned line while both are shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pinned {
     rect: egui::Rect,
@@ -13,15 +13,14 @@ struct Pinned {
 }
 
 fn pinned(rig: &Rig) -> Pinned {
-    let pins = rig.app.layout().pinned.expect("the pinned rows are there");
+    let pins = rig.app.layout().pinned.expect("the pinned line is there");
     Pinned { rect: pins.rect, master: pins.master.expect("the master's"), monitor: pins.monitor.expect("the monitor's") }
 }
 
-/// How high the master's and the monitor's rows are; none for a hidden one.
-fn heights(rig: &Rig) -> [Option<f32>; 2] {
+/// Whether the master and the monitor are shown.
+fn shown(rig: &Rig) -> [bool; 2] {
     let pins = rig.app.layout().pinned;
-    let h = |row: Option<PinnedRow>| row.map(|row| row.rect.height() + 1.0);
-    [h(pins.and_then(|p| p.master)), h(pins.and_then(|p| p.monitor))]
+    [pins.is_some_and(|p| p.master.is_some()), pins.is_some_and(|p| p.monitor.is_some())]
 }
 
 /// More tracks than the window has room for.
@@ -51,19 +50,18 @@ fn master_gain(rig: &Rig) -> f64 {
 }
 
 #[test]
-fn the_master_and_the_monitor_stay_under_the_headers_while_the_tracks_scroll_beneath_them() {
+fn the_master_and_the_monitor_stay_on_one_line_while_the_tracks_scroll_beneath_it() {
     let mut rig = many("pinned-scroll");
     let (pins, layout) = (pinned(&rig), rig.app.layout());
-    // The master, then the monitor, at the timeline's end; the lanes end at their line.
+    // The master, and beside it the monitor, at the timeline's end; the lanes end at their line.
     assert_eq!(rig.texts_in(pins.master.rect), ["Master"]);
-    assert_eq!(rig.texts_in(pins.monitor.rect), ["Monitor", "M", "Dim", "Mono", "Swap", "Phones"]);
-    assert_eq!(pins.monitor.rect.top(), pins.master.rect.bottom() + 1.0);
+    assert_eq!(rig.texts_in(pins.monitor.rect), ["Monitor", "M", "Dim", "Mono", "Swap", "Ref", "Phones"]);
+    assert_eq!((pins.monitor.rect.top(), pins.monitor.rect.left()), (pins.master.rect.top(), layout.lanes.left()));
+    assert_eq!(pins.rect.height(), 25.0, "as low as a row goes");
     assert_eq!(layout.lanes.bottom(), pins.rect.top());
-    assert_eq!((pins.master.rect.height(), pins.master.rect.left()), (47.0, 0.0));
     // In the tracks' columns, and as wide as the headers.
     let head = rig.head(0);
     assert_eq!((pins.master.level.left(), pins.master.level.right()), (head.level.left(), head.level.right()));
-    assert_eq!(pins.monitor.mute.map(|m| (m.left(), m.right())), Some((head.buttons[0].left(), head.buttons[0].right())));
     assert_eq!(pins.master.name.left(), head.name.left());
     assert_eq!(pins.master.rect.right(), head.rect.right());
     // The wheel scrolls the tracks, on the lanes and on the pinned rows; the rows stay.
@@ -71,7 +69,8 @@ fn the_master_and_the_monitor_stay_under_the_headers_while_the_tracks_scroll_ben
     wheel_down(&mut rig, pins.master.name.center(), 30.0);
     assert_eq!(rig.app.layout().scroll_y, 130.0);
     assert_eq!(pinned(&rig), pins);
-    // A track whose header reaches under the master's row: it is cut off there, and a
+    wheel_down(&mut rig, layout.lanes.center(), 36.0);
+    // A track whose header reaches under the line: it is cut off there, and a
     // press where its M would be is the master's, not its own.
     let under = (0..30).find(|row| rig.head(*row).buttons[0].center().y > pins.rect.top() + 4.0).expect("a row under them");
     let m = rig.head(under).buttons[0].center();
@@ -80,7 +79,7 @@ fn the_master_and_the_monitor_stay_under_the_headers_while_the_tracks_scroll_ben
     rig.click(rig.head(under).name.center(), NONE);
     assert!(!rig.tracks()[under].props.mute && rig.selected_track_ids().is_empty());
     assert!(!rig.texts_in(pins.rect).iter().any(|t| t.starts_with("pinned-scroll-t")), "{:?}", rig.texts_in(pins.rect));
-    // What is pointed at there is the row's own: the monitor's Mute shares the tracks' M column.
+    // What is pointed at there is the line's own.
     let tip = rig.tip_at(m);
     assert!(tip.iter().all(|t| t != "track.toggle_mute"), "no tip of a button under the rows: {tip:?}");
     // Scrolled to the end, the last track is clear of them.
@@ -91,7 +90,7 @@ fn the_master_and_the_monitor_stay_under_the_headers_while_the_tracks_scroll_ben
     let selected = rig.selected_track_ids();
     rig.double_click(pins.master.name.center());
     rig.click(pins.monitor.name.center(), NONE);
-    rig.click(pos2(layout.lanes.center().x, pins.master.lane.center().y), NONE);
+    rig.click(pins.monitor.rect.right_center() - vec2(20.0, 0.0), NONE);
     assert_eq!(rig.selected_track_ids(), selected);
     assert!(rig.app.renaming().is_none() && rig.tracks().len() == 30);
     // A dragged track let go on them goes to the end of the list, above them.
@@ -149,7 +148,7 @@ fn the_master_s_level_block_sets_its_gain_as_one_undo_step_and_shows_its_meter()
 fn the_master_s_fx_button_opens_the_list_of_its_chain() {
     let mut rig = Rig::with_tracks("pinned-fx", &["a"]);
     let pins = pinned(&rig);
-    let fx = pins.master.fx.expect("line 2 has the master's fx");
+    let fx = pins.master.fx.expect("the master's fx");
     rig.click(fx.center(), NONE);
     let list = rig.app.fx_list_layout().expect("the list is open");
     assert_eq!((list.track, list.rows.len(), list.chain), (None, 0, None));
@@ -177,8 +176,8 @@ fn the_monitor_s_row_switches_and_sets_the_level_of_this_machine_with_no_undo_st
     let pins = pinned(&rig);
     let undo = rig.undo_title();
     assert_eq!(rig.app.monitor_state(), (0.0, [false; 4]));
-    // Dim, Mono and Swap on line 2, Mute in the M column: in the order the strip has them.
-    let [dim, mono, swap] = pins.monitor.words.map(|r| r.expect("a row of 48 has the words"));
+    // Mute, Dim, Mono and Swap: in the order the strip has them.
+    let [dim, mono, swap] = pins.monitor.words.map(|r| r.expect("there is room for the words"));
     rig.click(pins.monitor.mute.unwrap().center(), NONE);
     assert_eq!(rig.app.monitor_state().1, [false, false, false, true]);
     rig.click(pins.monitor.mute.unwrap().center(), NONE);
@@ -220,57 +219,51 @@ fn a_hidden_track_leaves_the_pinned_rows_alone_and_they_follow_the_headers_width
     assert_eq!(rig.app.header_width(), width + 40.0);
     assert_eq!(pinned(&rig).master.rect.right(), before.master.rect.right() + 40.0);
     assert_eq!(pinned(&rig).master.level.right(), rig.head(0).level.right());
-    // Lower tracks, lower rows: line 1 alone, the monitor's Mute still there.
-    let mut low = Rig::open_with_files("pinned-low", vec![wav("pinned-low.wav")], None, Some("track_height = 24\n"));
-    let pins = pinned(&low);
-    assert_eq!(pins.master.rect.height(), 23.0);
-    assert!(pins.master.fx.is_none() && pins.monitor.words == [None; 3] && pins.monitor.mute.is_some());
-    low.click(pins.monitor.mute.unwrap().center(), NONE);
-    assert!(low.app.monitor_state().1[3]);
 }
 
 #[test]
-fn each_pinned_row_is_resized_alone_by_its_upper_edge() {
-    let mut rig = many("pinned-resize");
-    let before = pinned(&rig);
-    let bottom = before.rect.bottom();
-    let undo = rig.undo_title();
-    // The monitor's edge up: it is higher, the master keeps its height and moves up with it.
-    let edge = |row: PinnedRow| pos2(row.name.center().x, row.rect.top() + 1.0);
-    rig.drag(edge(before.monitor), edge(before.monitor) - vec2(0.0, 40.0), NONE);
-    assert_eq!(heights(&rig), [Some(48.0), Some(88.0)]);
-    let pins = pinned(&rig);
-    assert_eq!((pins.rect.bottom(), rig.app.layout().lanes.bottom()), (bottom, pins.rect.top()));
-    rig.look_at("monitor-88", pins.rect);
-    // The master's down: one line, and it lands on it from near by. The monitor stays.
-    rig.drag(edge(pins.master), edge(pins.master) + vec2(0.0, 21.0), NONE);
-    assert_eq!(heights(&rig), [Some(24.0), Some(88.0)]);
-    rig.look_at("master-24", pinned(&rig).rect);
-    // Never so high that the tracks go.
-    let pins = pinned(&rig);
-    rig.wait(1.0);
-    rig.drag(edge(pins.master), pos2(edge(pins.master).x, 0.0), NONE);
-    assert_eq!(heights(&rig), [Some(520.0), Some(88.0)], "as high as a track gets");
-    let from = edge(pinned(&rig).monitor);
-    rig.drag(from, pos2(from.x, 0.0), NONE);
-    assert_eq!(rig.app.layout().lanes.height(), 72.0);
-    // Escape takes a drag back.
-    let tall = heights(&rig);
-    let from = edge(pinned(&rig).monitor);
-    rig.wait(1.0);
-    rig.press(from, NONE);
-    rig.move_to(from + vec2(0.0, 40.0), NONE);
+fn the_pinned_line_is_as_low_at_every_height_of_the_tracks() {
+    for (test, h) in [("pinned-24", "24"), ("pinned-48", "48"), ("pinned-200", "200")] {
+        let config = format!("track_height = {h}\n");
+        let mut rig = Rig::open_with_files(test, vec![wav(&format!("{test}.wav"))], None, Some(&config));
+        let pins = pinned(&rig);
+        assert_eq!(pins.rect.height(), 25.0, "{h}");
+        assert!(pins.master.fx.is_some() && pins.monitor.words.iter().all(Option::is_some) && pins.monitor.more.is_none());
+        rig.look_at("line", pins.rect);
+        // Its upper edge is not dragged: nothing there makes it higher.
+        let edge = pins.master.name.center_top() - vec2(0.0, 1.0);
+        rig.drag(edge, edge - vec2(0.0, 40.0), NONE);
+        rig.frame(vec![], NONE);
+        assert_eq!(pinned(&rig).rect, pins.rect);
+    }
+}
+
+#[test]
+fn in_a_narrow_window_the_monitor_s_switches_give_way_to_a_button_that_opens_its_menu() {
+    let mut rig = Rig::with_tracks("pinned-narrow", &["a"]);
+    rig.size = vec2(960.0, 600.0);
     rig.frame(vec![], NONE);
-    assert_eq!(heights(&rig)[1], Some(tall[1].unwrap() - 40.0));
-    rig.key(Key::Escape, NONE);
-    rig.release(from + vec2(0.0, 40.0), NONE);
-    assert_eq!(heights(&rig), tall);
-    // A second press puts the height back; none of it is an undo step.
-    rig.wait(1.0);
-    rig.double_click(edge(pinned(&rig).master));
+    // Wide headers, and the inspector beside them.
+    let edge = pos2(rig.app.layout().lanes.left() - 2.0, pinned(&rig).rect.center().y);
+    rig.drag(edge, edge + vec2(200.0, 0.0), NONE);
+    rig.key(Key::I, NONE);
     rig.frame(vec![], NONE);
-    assert_eq!(heights(&rig), [Some(48.0), tall[1]]);
-    assert_eq!((rig.undo_title(), rig.selected_track_ids().len()), (undo, 0), "the view's: no undo step");
+    let pins = pinned(&rig);
+    let (more, n) = pins.monitor.more.unwrap_or_else(|| panic!("no room for all: {:?}", pins.monitor));
+    let there = pins.monitor.words.iter().filter(|r| r.is_some()).count();
+    assert_eq!(there + n, 3);
+    assert!(pins.monitor.words[2].is_none(), "Swap goes first");
+    assert!(pins.monitor.phones.is_some_and(|r| r.right() <= pins.rect.right()));
+    rig.look_at("narrow", pins.rect);
+    rig.click(more.center(), NONE);
+    assert!(rig.menu_ids().contains(&"monitor.toggle_swap"), "{:?}", rig.menu_ids());
+    rig.choose("Swap left and right in the monitors");
+    rig.frame(vec![], NONE);
+    assert!(rig.app.monitor_state().1[2]);
+    // On, it stays in sight and one that is off goes.
+    if there > 0 {
+        assert!(pinned(&rig).monitor.words[2].is_some(), "{:?}", pinned(&rig).monitor);
+    }
 }
 
 #[test]
@@ -282,9 +275,10 @@ fn the_master_and_the_monitor_are_hidden_from_their_menus_and_shown_again_from_t
     rig.look("monitor-menu");
     rig.choose("Hide monitor track");
     rig.frame(vec![], NONE);
-    assert_eq!(heights(&rig), [Some(48.0), None]);
+    assert_eq!(shown(&rig), [true, false]);
     let layout = rig.app.layout();
-    assert_eq!(layout.pinned.unwrap().rect.bottom(), bottom, "the master takes its place");
+    assert_eq!(layout.pinned.unwrap().rect.bottom(), bottom, "the master stays where it was");
+    rig.look_at("master-alone", layout.pinned.unwrap().rect);
     // Muted out of sight, the status line says why nothing is heard.
     assert!(!rig.shows("monitor muted"));
     rig.palette("Mute the monitors or unmute them", &[]);
@@ -301,12 +295,12 @@ fn the_master_and_the_monitor_are_hidden_from_their_menus_and_shown_again_from_t
     rig.wait(1.5);
     let dir = rig.app.store().unwrap().dir().to_path_buf();
     let reopened = Rig::open("pinned-hide-reopened", vec![dir]);
-    assert_eq!(heights(&reopened), [None; 2]);
+    assert_eq!(shown(&reopened), [false; 2]);
     rig.key(Key::T, CTRL);
     for (_, _, eye) in rig.app.track_list_layout().unwrap().ends {
         rig.click(eye.center(), NONE);
     }
     rig.frame(vec![], NONE);
-    assert_eq!(heights(&rig), [Some(48.0); 2]);
+    assert_eq!(shown(&rig), [true; 2]);
     assert!(!rig.shows("monitor muted"), "its M is in sight again");
 }

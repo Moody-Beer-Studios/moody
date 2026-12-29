@@ -25,9 +25,7 @@ pub(crate) struct ViewState {
     /// The automation rows and the take rows of a height of their own, in points.
     pub auto_heights: BTreeMap<moody_model::AutoId, f64>,
     pub take_heights: BTreeMap<moody_model::LaneId, f64>,
-    /// The heights of their own of the master's and the monitor's rows under the tracks, and
-    /// whether each is hidden.
-    pub pin_heights: [Option<f64>; 2],
+    /// Whether the master and the monitor on the line under the tracks are hidden.
     pub pins_hidden: [bool; 2],
     /// What the lower zone shows, by name ("mixer"); empty while it is closed.
     pub lower: String,
@@ -73,6 +71,9 @@ pub(crate) struct ViewState {
     pub comment_filter: String,
     pub comments_hidden: bool,
     pub comments_read: BTreeMap<ConversationId, EventId>,
+    /// The recordings the mix is held against, and which of them is chosen.
+    pub references: Vec<KeptReference>,
+    pub reference: usize,
     /// The built-ins' windows open inside the main window, bottom first, and where; and the
     /// plug-ins' editors open, and where on the screen.
     pub fx_windows: Vec<FxPlace>,
@@ -90,6 +91,27 @@ pub(crate) struct FxPlace {
     /// A pedal board's window of its own: where it is on the screen, if that is known, and
     /// how big. `pos` is where a built-in's is inside the main window.
     pub own: Option<OwnPlace>,
+}
+
+/// A recording of the list the mix is held against: its file, by its place in the project's
+/// folder when it lies there, the passage that repeats, seconds, and how loud that is, LUFS.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct KeptReference {
+    pub file: String,
+    pub passage: Option<(f64, f64)>,
+    pub lufs: Option<f64>,
+}
+
+impl KeptReference {
+    fn read(value: &Value) -> Option<Self> {
+        let file = value.get("file")?.as_str().filter(|f| !f.is_empty())?.to_string();
+        let passage = pair(value, "passage").filter(|(from, to)| *from >= 0.0 && from < to);
+        Some(Self { file, passage, lufs: passage.and(value.get("lufs")).and_then(Value::as_f64) })
+    }
+
+    fn json(&self) -> Value {
+        json!({ "file": self.file, "passage": self.passage.map(|(a, b)| [a, b]), "lufs": self.lufs })
+    }
 }
 
 /// The two numbers under `key`.
@@ -218,12 +240,8 @@ impl ViewState {
             // Missing in files from before these rows had heights of their own.
             auto_heights: heights(&value, "auto_heights"),
             take_heights: heights(&value, "take_heights"),
-            // Missing in files from before the pinned rows could be dragged or hidden: the
-            // tracks' height, both shown.
-            pin_heights: PINS.map(|pin| {
-                let h = value.get("pin_heights")?.get(pin)?.as_f64()?;
-                (crate::app::MIN_TRACK_H as f64..=crate::app::MAX_TRACK_H as f64).contains(&h).then_some(h)
-            }),
+            // Missing in files from before the pinned rows could be hidden: both shown. The
+            // heights of their own that files up to alpha.5 may have are passed over.
             pins_hidden: PINS.map(|pin| {
                 let hidden = value.get("pins_hidden").and_then(Value::as_array);
                 hidden.is_some_and(|names| names.iter().any(|name| name.as_str() == Some(pin)))
@@ -301,6 +319,12 @@ impl ViewState {
                 .unwrap_or_default(),
             // Missing in files from before fx windows were kept: none open.
             fx_windows: places(&value, "fx_windows"),
+            references: value
+                .get("references")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(KeptReference::read).collect())
+                .unwrap_or_default(),
+            reference: value.get("reference").and_then(Value::as_u64).unwrap_or(0) as usize,
             editors: places(&value, "editors"),
         };
         view.in_range().then_some(view)
@@ -317,15 +341,13 @@ impl ViewState {
         let heights = |of: Vec<(String, f64)>| of.into_iter().collect::<BTreeMap<String, f64>>();
         let auto_heights = heights(self.auto_heights.iter().map(|(id, h)| (id.to_string(), *h)).collect());
         let take_heights = heights(self.take_heights.iter().map(|(id, h)| (id.to_string(), *h)).collect());
-        let pin_heights: BTreeMap<&str, f64> =
-            PINS.into_iter().zip(self.pin_heights).filter_map(|(pin, h)| Some((pin, h?))).collect();
         let pins_hidden: Vec<&str> =
             PINS.into_iter().zip(self.pins_hidden).filter_map(|(pin, hidden)| hidden.then_some(pin)).collect();
         let text = json!({
             "pps": self.pps, "scroll_t": self.scroll_t, "scroll_y": self.scroll_y,
             "track_h": self.track_h, "tempo_h": self.tempo_h, "header_w": self.header_w, "lanes": self.lanes.names(), "track_scales": scales,
             "auto_heights": auto_heights, "take_heights": take_heights,
-            "pin_heights": pin_heights, "pins_hidden": pins_hidden,
+            "pins_hidden": pins_hidden,
             "lower": self.lower, "lower_h": self.lower_h, "cursor": self.cursor,
             "hidden": self.hidden.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "folded": self.folded.iter().map(TrackId::to_string).collect::<Vec<_>>(),
@@ -343,6 +365,7 @@ impl ViewState {
             "no_channel_ghosts": self.no_channel_ghosts,
             "comment_filter": self.comment_filter, "comments_hidden": self.comments_hidden,
             "comments_read": self.comments_read.iter().map(|(c, e)| (c.to_string(), e.to_string())).collect::<BTreeMap<_, _>>(),
+            "references": self.references.iter().map(KeptReference::json).collect::<Vec<_>>(), "reference": self.reference,
             "fx_windows": self.fx_windows.iter().map(FxPlace::json).collect::<Vec<_>>(),
             "editors": self.editors.iter().map(FxPlace::json).collect::<Vec<_>>(),
         });
@@ -387,7 +410,6 @@ mod tests {
             scales,
             auto_heights: BTreeMap::from([(moody_model::AutoId::new(), 96.0)]),
             take_heights: BTreeMap::from([(moody_model::LaneId::new(), 18.0)]),
-            pin_heights: [None, Some(68.0)],
             pins_hidden: [true, false],
             lower,
             lower_h,
@@ -416,6 +438,11 @@ mod tests {
             comment_filter: "all".into(),
             comments_hidden: true,
             comments_read: [(ConversationId::new(), EventId::new())].into(),
+            references: vec![
+                KeptReference { file: "/records/One.wav".into(), passage: Some((61.5, 90.0)), lufs: Some(-9.1) },
+                KeptReference { file: "Two.wav".into(), passage: None, lufs: None },
+            ],
+            reference: 1,
             fx_windows: vec![FxPlace {
                 fx: FxId::new(),
                 pos: Some((40.0, 60.0)),
@@ -438,8 +465,8 @@ mod tests {
         assert_eq!(ViewState::read(&file).map(|v| v.left), Some(String::new()), "a file from before the left zone has it closed");
         let lanes = ViewState::read(&file).map(|v| v.lanes);
         assert_eq!(lanes, Some(Default::default()), "a file from before hiding the global lanes shows all but Key");
-        let pins = ViewState::read(&file).map(|v| (v.pin_heights, v.pins_hidden));
-        assert_eq!(pins, Some(([None; 2], [false; 2])), "a file from before the pinned rows could be hidden shows both");
+        let pins = ViewState::read(&file).map(|v| v.pins_hidden);
+        assert_eq!(pins, Some([false; 2]), "a file from before the pinned rows could be hidden shows both");
         let shown = ViewState::read(&file).map(|v| (v.hidden.is_empty(), v.folded.is_empty(), v.selected.is_empty(), v.set));
         assert_eq!(shown, Some((true, true, true, None)), "a file from before hiding shows everything");
         let mixed = format!(

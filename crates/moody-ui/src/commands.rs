@@ -233,6 +233,8 @@ const EDITOR_REMOVE_LANE_PARAMS: &[Param] =
 const MONITOR_LEVEL_PARAMS: &[Param] = &[Param::num("db", "The monitor level in decibels, apart from the master's fader", None)];
 
 const HEAR_CUE_PARAMS: &[Param] = &[Param::text("mix", "A headphone mix's id or name; empty is the main mix again", None)];
+const REFERENCE_PARAMS: &[Param] =
+    &[Param::text("file", "The recording's file; empty opens the window and the system's chooser", Some(""))];
 const NAME_CUE_PARAMS: &[Param] = &[Param::text("mix", "A headphone mix's id", None)];
 
 const fn with(id: &'static str, title: &'static str, also: &'static str, params: &'static [Param]) -> Command {
@@ -351,6 +353,14 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("transport.stop_and_return", "Stop the other way from Space", "return, go back, stop, stay"),
     command("transport.toggle_loop", "Loop the range or the song", "repeat, cycle, loop playback"),
     command(crate::topbar::PRE_ROLL, "Pre-roll on or off", "count in, lead in, bars before recording, preroll"),
+    command(
+        crate::app::PRACTISE,
+        "Practise the range, or stop",
+        "practice, exercise, rehearse, slow down, half speed, tempo trainer, speed up, count in, loop",
+    ),
+    command(crate::app::PRACTISE_SLOWER, "Practise slower", "practice, slow down, speed, tempo"),
+    command(crate::app::PRACTISE_FASTER, "Practise faster", "practice, speed up, tempo"),
+    command(crate::app::PRACTISE_HOLD, "Practise at this speed, or go on", "practice, hold, stay, keep the speed"),
     Command {
         id: crate::templates::NEW,
         title: "New project",
@@ -1006,6 +1016,22 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("monitor.toggle_swap", "Swap left and right in the monitors", "monitor section, reverse stereo, flip channels"),
     command("monitor.toggle_mute", "Mute the monitors or unmute them", "monitor section, cut, silence speakers"),
     with("monitor.set_level", "Set the monitor level", "monitor section, volume, speakers, headphones", MONITOR_LEVEL_PARAMS),
+    command(
+        crate::referencewindow::TOGGLE,
+        "Hear the reference or the mix",
+        "reference track, a/b, ab, compare with a record, commercial track, mastering, match loudness, metric ab",
+    ),
+    command(
+        crate::referencewindow::WINDOW,
+        "Reference window",
+        "reference tracks, records to compare with, passage, mastering, match loudness",
+    ),
+    with(
+        crate::referencewindow::ADD,
+        "Add a reference recording",
+        "reference track, compare with a record, commercial track, mastering",
+        REFERENCE_PARAMS,
+    ),
     command(
         crate::cuewindow::TOGGLE,
         "Headphone mixes",

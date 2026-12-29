@@ -50,6 +50,8 @@ pub(crate) enum Part {
     FxList,
     /// The list its io button opens (`iolist.rs`), which lies over the window the same way.
     IoList,
+    /// The card of how a section is practised, under the loop's button (`app/practice.rs`).
+    Practice,
     /// A track's colour picker, opened from the inspector's swatch or a header's menu.
     ColourPicker,
     /// The Properties window while it is drawn inside the main one: it covers a part of it.
@@ -76,8 +78,12 @@ pub(crate) enum Part {
     Task(usize),
     /// What is said to Moody and its answer, over the foot of the lanes (`spoken.rs`).
     Spoken,
+    /// The bar of the section being practised, over the foot of the lanes (`app/practice.rs`).
+    PracticeBar,
     /// The strip of voice commands over the foot of the lanes (`voice.rs`).
     Voice,
+    /// The bar that says the reference is heard, over the foot of the lanes (`referencewindow.rs`).
+    Reference,
     Bar,
     /// The title bar the window draws under the system's lights (macOS).
     Title,

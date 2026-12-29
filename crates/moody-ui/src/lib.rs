@@ -79,6 +79,7 @@ mod presets;
 mod projects;
 mod properties;
 mod reaper;
+mod referencewindow;
 mod relink;
 mod render;
 mod replacelist;
@@ -142,6 +143,7 @@ pub use iolist::{IoListLayout, IoSendRow};
 pub use keymap::{WrittenKey, written as written_keys};
 pub use kit::pencil::Does as Pencil;
 pub use kit::pick::sides as choice_sides;
+pub use kit::practice::{BarLayout as PracticeBar, CardLayout as PracticeCard};
 /// The kit's sheet of components, for `tests/it/kit.rs` to render.
 pub use kit::sheet::{SIZE as KIT_SHEET_SIZE, sheet as kit_sheet};
 pub use kit::span::time_parts;
@@ -154,6 +156,7 @@ pub use mixer::{
     BoardLayout, BoardView, FxWindowLayout, MixerLayout, NodeBox, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos,
     value_rect,
 };
+pub use referencewindow::{ReferenceLayout, ReferenceRow};
 pub use relink::How;
 pub use render::{Control, Field, MissingLayout, Named, RenderLayout};
 pub use replacelist::ReplaceListLayout;

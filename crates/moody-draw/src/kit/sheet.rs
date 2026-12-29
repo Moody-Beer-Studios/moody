@@ -10,7 +10,8 @@ use super::pencil::{self, Does};
 use super::state::{Look, State};
 use super::status::{self, Part};
 use super::{
-    Icon, comment, control, icon, level, menu, meter, pad, param, pick, span, spoken, swatch, tag, trackpad, value, voice,
+    Icon, comment, control, icon, level, menu, meter, pad, param, pick, practice, reference, span, spoken, swatch, tag, trackpad,
+    value, voice,
 };
 use crate::field::TextField;
 use crate::meter::MeterReading;
@@ -19,7 +20,7 @@ use egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points: two columns, since a texture is no taller than 8192 pixels. No
 /// taller than its rows need, or a slow software renderer (Windows on CI) times out on it.
-pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2480.0);
+pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2690.0);
 const COLUMN: f32 = 1060.0;
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
@@ -711,7 +712,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let at = rows.row("value::labelled, typing", "kit/value.rs", 40.0);
     for (n, state) in [State::Rest, State::Hover].into_iter().enumerate() {
         let r = small(at.x + n as f32 * 80.0, at.y, 64.0, 36.0);
-        value::labelled(p, &t, r, "BPM", "120.00", state);
+        value::labelled(p, &t, r, "BPM", ("120.00", t.text), state);
         rows.caption(r, if n == 0 { "rest" } else { "hover" });
     }
     let ground = Rect::from_min_size(pos2(at.x + 174.0, at.y - 4.0), vec2(320.0, 32.0));
@@ -1136,6 +1137,46 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     for (n, (what, x, bottom)) in [(&heard, 0.0, 48.0), (&held, 330.0, 74.0), (&ready, 0.0, 240.0)].into_iter().enumerate() {
         let laid = spoken::lay(p, &t, what, pos2(at.x + x, at.y + bottom), 560.0);
         spoken::paint(p, &t, what, &laid, (n == 2).then(|| laid.words[0].center()));
+    }
+    // The reference: which is heard, its waveform and passage, the bar over the lanes.
+    let at = rows.row("reference::words, wave, notice", "kit/reference.rs", 120.0);
+    reference::words(p, &t, at, false, [State::Rest, State::Hover]);
+    reference::words(p, &t, at + vec2(190.0, 0.0), true, [State::Rest; 2]);
+    let bins: Vec<[f32; 2]> = (0..400).map(|n| (n as f32 * 0.05).sin().abs() * 0.7 + 0.1).map(|h| [-h, h]).collect();
+    let wave = reference::Wave { bins: &bins, passage: (0.25, 0.5), says: "1:02 – 1:26", at: Some(0.3) };
+    reference::wave(p, &t, Rect::from_min_size(at + vec2(0.0, 40.0), vec2(376.0, 70.0)), &wave);
+    let notice = reference::notice(p, at + vec2(580.0, 74.0), 390.0, "Opening track, last album", "−5.1 dB");
+    notice.paint(p, &t, State::Rest);
+    // Practising a section: its card, off to the side with a line that does nothing; the bar on its way, held.
+    let at = rows.row("practice::card, loop_edge", "kit/practice.rs", practice::CARD_H + 6.0);
+    let step = |title, value, note, works| practice::StepRow { title, value, note, works };
+    for (n, by) in [true, false].into_iter().enumerate() {
+        let steps = [
+            step("Start at", if by { "60%" } else { "80%" }, "72 bpm", true),
+            step("Go to", if by { "100%" } else { "80%" }, "120 bpm", true),
+            step("Faster by", "5%", "", by),
+            step("Every", "2", "passes", by),
+        ];
+        let sum = if by {
+            "At 100% after 16 passes, about 3 minutes. Then it goes on until you stop."
+        } else {
+            "Select a range first."
+        };
+        let card =
+            practice::Card { title: "Practise", what: "bars 11–14", count_in: Some(1), steps, sum, go: "Practise", can: by };
+        let laid = practice::lay_card(pos2(at.x + n as f32 * 320.0, at.y));
+        practice::card(p, &t, &laid, &card, by.then(|| laid.steps[0][1].center()));
+    }
+    let edge = Rect::from_min_size(pos2(at.x + 660.0, at.y), vec2(24.0, 24.0));
+    button::icon(p, edge, Icon::Loop, t.icon_button(State::Rest, Some(t.accent)));
+    practice::loop_edge(p, &t, edge);
+    let at = rows.row("practice::bar", "kit/practice.rs", 98.0);
+    for (n, held) in [false, true].into_iter().enumerate() {
+        let passes = (!held).then_some((0, 2));
+        let next = if held { "pass 3" } else { "then 75%" };
+        let bar = practice::Bar { what: "bars 11–14", speed: "70%", bpm: "84 bpm", passes, next, held };
+        let laid = practice::lay_bar(p, &bar, at.x + 260.0, at.y + practice::BAR_H + n as f32 * 50.0);
+        practice::bar(p, &t, &laid, &bar, None);
     }
     // The trackpad's pads: still; one lit by a hit, one empty; chosen in Set pads.
     let at = rows.row("trackpad::pads", "kit/trackpad.rs", 164.0);
