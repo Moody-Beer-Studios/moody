@@ -125,8 +125,8 @@ pub(crate) struct Referring {
     pub running: bool,
     /// The song played when the reference took over.
     pub resume: bool,
-    /// The song was started again and is not yet told of as playing.
-    pub resumed: bool,
+    /// The song was started and is not yet told of as playing.
+    pub started: bool,
 }
 
 /// What the audio thread tells.

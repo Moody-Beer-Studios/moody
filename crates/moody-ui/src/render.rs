@@ -1052,8 +1052,11 @@ impl App {
             return;
         }
         // The playing plug-ins are lent to it: playback stops for it.
-        if task.borrows() && self.playing {
-            self.stop(false);
+        if task.borrows() {
+            self.hear_mix(false);
+            if self.playing {
+                self.stop(false);
+            }
         }
         self.render.jobs.push(JobView { label, task, early, told: false });
         // The oldest finished ones make room.

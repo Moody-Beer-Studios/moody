@@ -159,7 +159,7 @@ pub fn count(painter: &Painter, t: &Theme, rect: Rect, text: &str, on: bool) {
     word(painter, rect, text, COUNT_FONT, t.count_button(on));
 }
 
-fn word(painter: &Painter, rect: Rect, text: &str, font: f32, look: Look) {
+pub fn word(painter: &Painter, rect: Rect, text: &str, font: f32, look: Look) {
     painter.rect_filled(rect, TEXT_BUTTON_R, look.fill);
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), FontId::proportional(font), look.ink);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 4.0);

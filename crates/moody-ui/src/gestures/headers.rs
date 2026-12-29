@@ -41,6 +41,7 @@ pub(crate) const PIN_MASTER_FX: Place = Place(Z, "Fx button of the master's pinn
 pub(crate) const PIN_MONITOR: Place = Place(Z, "Name and background of the monitor's pinned row");
 pub(crate) const PIN_MONITOR_LEVEL: Place = Place(Z, "Level block of the monitor's pinned row");
 pub(crate) const PIN_MONITOR_BUTTON: Place = Place(Z, "Mute, Dim, Mono, Swap and Phones of the monitor's pinned row");
+pub(crate) const PIN_MONITOR_REF: Place = Place(Z, "Ref in the monitor's pinned row");
 pub(crate) const PIN_GRIP: Place = Place(Z, "Upper edge of a pinned row");
 pub(crate) const PIN_LANES: Place = Place(Z, "Beside the pinned rows, under the lanes");
 
@@ -195,9 +196,12 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Line 2 of the master's row, in a row of 48 points: until it has a height of its own a row is 48 high while the tracks' common height is 48 or more, else 24"),
     on(&[PIN_MONITOR_BUTTON], Click, Keys::ANY, "Toggles mute, dim, mono or swap of the monitor, or shows or hides the headphone mixes (Phones), on the press.")
         .when("Mute is the M in the tracks' M column; Dim, Mono and Swap are words on line 2, in a row of 48 points"),
-    nothing(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON], Drag, Keys::ANY, "a button acts at the press and is not dragged"),
-    on(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name."),
-    on(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON], Escape, Keys::ANY, "On a button held: what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
+    on(&[PIN_MONITOR_REF], Click, Keys::ANY, "Hears the reference in the mix's place, or the mix again, as ⇧B does; with no recording on the project's list it opens the Reference window. On the press.")
+        .when("A word on line 2, in a row of 48 points; filled while the reference is heard"),
+    on(&[PIN_MONITOR_REF], Right, Keys::ANY, "Opens the Reference window, or closes it."),
+    nothing(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON, PIN_MONITOR_REF], Drag, Keys::ANY, "a button acts at the press and is not dragged"),
+    on(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON, PIN_MONITOR_REF], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name."),
+    on(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON, PIN_MONITOR_REF], Escape, Keys::ANY, "On a button held: what Escape does with no button down (deselects all, or clears the range when nothing is selected)."),
     nothing(PIN_DEAD, Click, Keys::ANY, "the master and the monitor are not tracks: a press selects nothing, as on their strips, and reaches no track scrolled beneath them"),
     nothing(PIN_DEAD, Double, Keys::ANY, "their names are not edited, and no track is added from there"),
     nothing(PIN_DEAD, Drag, Keys::ANY, "nothing is there to take hold of: the rows do not move, and no band is drawn from beside them"),

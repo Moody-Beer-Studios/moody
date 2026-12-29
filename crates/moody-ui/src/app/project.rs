@@ -59,6 +59,7 @@ impl App {
     /// scrolled goes back to the start; the zoom and the lower zone stay.
     pub(crate) fn forget_project(&mut self, project: Project) {
         self.forget_agent();
+        self.forget_references();
         self.lock = None;
         self.other = None;
         self.journal = None;
@@ -225,6 +226,7 @@ impl App {
             let list = &mut self.comment_list;
             list.filter = crate::commentlist::Filter::named(&view.comment_filter).unwrap_or_default();
             (list.hidden, list.read) = (view.comments_hidden, view.comments_read);
+            self.restore_references(crate::referencewindow::entries(view.references, store.dir()), view.reference);
             self.restore_fx_windows(&view.fx_windows, &view.editors);
         }
         self.view_seen = Some(self.view());
@@ -292,6 +294,8 @@ impl App {
             comment_filter: self.comment_list.filter.name().to_string(),
             comments_hidden: self.comment_list.hidden,
             comments_read: self.comment_list.read.clone(),
+            references: self.kept_references(),
+            reference: self.chosen_reference(),
             fx_windows: self.kept_fx_windows(),
             editors: self
                 .plugins

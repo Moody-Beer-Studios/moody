@@ -78,6 +78,9 @@ piano_root = "#141414"
 control = "#1f8a9c"
 midi = "#8a4fbf"
 
+# A finished recording heard in the mix's place; white is written on it.
+reference = "#3f8f8a"
+
 wave_ink = 0.24
 
 tracks = ["#d8603f", "#3f82d6", "#ad7512", "#7556be", "#1f9d8c", "#cf5c92"]

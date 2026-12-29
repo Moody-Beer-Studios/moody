@@ -31,7 +31,7 @@ pub(crate) const DOCK: &str = "view.dock_panel";
 const MIN_W: f32 = 480.0;
 
 /// The windows that hold a panel: the mixer's, the Editor's, then the tasks'.
-pub(crate) const SLOTS: usize = 8;
+pub(crate) const SLOTS: usize = 9;
 /// Those, the Comments window, the sheet of *Notes to MIDI…* and the one to talk to Moody in.
 const WINDOWS: usize = SLOTS + 4;
 /// The panels that can live in a window, in the order of their slots.
@@ -44,6 +44,7 @@ const PANELS: [Lower; SLOTS] = [
     Lower::History,
     Lower::Controller,
     Lower::Cues,
+    Lower::Reference,
 ];
 
 /// The size a panel's window has the first time it opens.
@@ -56,6 +57,7 @@ fn first_size(lower: Lower) -> Vec2 {
         Lower::History => vec2(360.0, 500.0),
         Lower::Controller => crate::controller::SIZE,
         Lower::Cues => crate::cuewindow::SIZE,
+        Lower::Reference => crate::referencewindow::SIZE,
         _ => vec2(1000.0, 520.0),
     }
 }
@@ -67,6 +69,7 @@ fn least_size(lower: Lower) -> Vec2 {
         Lower::History => vec2(300.0, 300.0),
         Lower::Controller => vec2(480.0, 340.0),
         Lower::Cues => crate::cuewindow::LEAST,
+        Lower::Reference => crate::referencewindow::LEAST,
         Lower::Media => vec2(560.0, 300.0),
         Lower::Render => vec2(900.0, MIN_LOWER_H),
         _ => vec2(MIN_W, MIN_LOWER_H),

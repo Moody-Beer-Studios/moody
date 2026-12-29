@@ -651,6 +651,8 @@ pub struct App {
     pub(crate) arrangement_panel: crate::arrpanel::ArrangementPanel,
     /// The History window's scroll (`historywindow.rs`).
     pub(crate) history: crate::historywindow::HistoryWindow,
+    /// The recordings the mix is held against (`referencewindow.rs`).
+    pub(crate) references: crate::referencewindow::References,
     /// The headphone mixes' window (`cuewindow.rs`).
     pub(crate) cue_window: crate::cuewindow::CueWindow,
     /// The MIDI controllers drawn, and the window that shows one (`controller/`).
@@ -904,6 +906,7 @@ impl App {
             click: Default::default(),
             arrangement_panel: Default::default(),
             history: Default::default(),
+            references: Default::default(),
             cue_window: Default::default(),
             controllers: Default::default(),
             editor: Default::default(),
@@ -1428,6 +1431,7 @@ impl App {
         for event in events.iter().filter(|e| !(output_gone && **e == Event::InputLost)) {
             self.note(event);
         }
+        self.tick_references(ctx);
         self.tick_plugins(ctx);
         for loaded in self.loader.take() {
             let Err(loaded) = self.take_frozen(loaded) else { continue };
@@ -1877,6 +1881,7 @@ impl App {
                 });
         }
         self.voice_ui(ui);
+        self.reference_notice_ui(ui);
         self.practice_bar_ui(ui);
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| {
             self.timeline(ui);

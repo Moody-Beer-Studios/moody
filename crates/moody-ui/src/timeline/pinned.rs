@@ -2,7 +2,7 @@
 //! stand at the end of the mixer: the tracks scroll beneath them. Each is a header in the
 //! tracks' columns: its name, the level block (the master's meter and gain; the monitor's
 //! level, which has no meter) and, on line 2, the master's fx and the monitor's Dim, Mono,
-//! Swap and Phones; the monitor's Mute stands in the tracks' M column. They are not tracks: not
+//! Swap, Ref and Phones; the monitor's Mute stands in the tracks' M column. They are not tracks: not
 //! selected, moved or dropped on, and their lane side is ground alone. Each is hidden and
 //! shown on its own (`track.toggle_hidden`), and has a height of its own once its upper
 //! edge was dragged: they stand on the timeline's end, so it is that edge that moves.
@@ -54,7 +54,9 @@ pub struct PinnedRow {
     pub mute: Option<Rect>,
     /// The monitor's Dim, Mono and Swap, on line 2.
     pub words: [Option<Rect>; 3],
-    /// After them *Phones*, which opens the headphone mixes.
+    /// After them *Ref*, which hears the reference in the mix's place.
+    pub reference: Option<Rect>,
+    /// Then *Phones*, which opens the headphone mixes.
     pub phones: Option<Rect>,
 }
 
@@ -171,6 +173,7 @@ impl App {
                 true => [0, 1, 2].map(|n| next(button::head_word_width(SWITCHES[n].0) + 4.0)),
                 false => [None; 3],
             };
+            let reference = if monitor { next(button::head_word_width("Ref") + 4.0) } else { None };
             let phones = if monitor { next(button::head_word_width("Phones") + 4.0) } else { None };
             let mute = monitor.then_some(head.buttons[0]);
             // The name has the room of the letters a pinned row lacks.
@@ -185,6 +188,7 @@ impl App {
                 fx,
                 mute,
                 words,
+                reference,
                 phones,
             }
         };
@@ -213,6 +217,7 @@ impl App {
             false if on(row.fx) => headers::PIN_MASTER_FX,
             false => headers::PIN_MASTER,
             true if row.level.contains(p) => headers::PIN_MONITOR_LEVEL,
+            true if on(row.reference) => headers::PIN_MONITOR_REF,
             true if on(row.mute) || on(row.phones) || row.words.iter().any(|r| on(*r)) => headers::PIN_MONITOR_BUTTON,
             true => headers::PIN_MONITOR,
         }
@@ -265,6 +270,9 @@ impl App {
         } else if place == headers::PIN_MASTER_FX {
             self.does(Kind::Click);
             self.toggle_fx_list(None, layout.master.and_then(|row| row.fx).unwrap_or(Rect::NOTHING));
+        } else if place == headers::PIN_MONITOR_REF {
+            self.does(Kind::Click);
+            self.toggle_reference();
         } else if place == headers::PIN_MONITOR_BUTTON {
             let rects = layout.monitor.map_or([None; 4], |row| [row.words[0], row.words[1], row.words[2], row.mute]);
             if let Some(n) = rects.iter().position(|r| r.is_some_and(|r| r.contains(p))) {
@@ -372,7 +380,11 @@ impl App {
     pub(super) fn right_on_pinned(&mut self, p: Pos2) {
         let Some(layout) = self.pinned_layout().filter(|_| p.x < self.lanes.left()) else { return };
         let Some((_, monitor)) = layout.rows().find(|(row, _)| p.y <= row.rect.bottom() + 1.0) else { return };
-        self.did(self.pinned_place(&layout, p), Kind::Right);
+        let place = self.pinned_place(&layout, p);
+        self.did(place, Kind::Right);
+        if place == headers::PIN_MONITOR_REF {
+            return self.toggle_lower(crate::panel::Lower::Reference);
+        }
         self.open_context_on(p, if monitor { Target::Monitor } else { Target::Master });
     }
 
@@ -456,6 +468,15 @@ impl App {
                 let font = egui::FontId::proportional(11.0);
                 clip.text(r.center(), egui::Align2::CENTER_CENTER, SWITCHES[n].0, font, look.ink);
             }
+            if let Some(r) = row.reference {
+                let look = match (self.reference_button().0, state(r)) {
+                    (true, _) => Look::new(t.reference, egui::Color32::WHITE),
+                    (false, State::Rest | State::NotNow) => t.head_group(false),
+                    (false, state) => t.head_button(state, false, true),
+                };
+                button::head_ground(&clip, r, look);
+                clip.text(r.center(), egui::Align2::CENTER_CENTER, "Ref", egui::FontId::proportional(11.0), look.ink);
+            }
             if let Some(r) = row.phones {
                 let (heard, gone, _) = self.phones_button();
                 let look = match (heard, state(r)) {
@@ -499,6 +520,9 @@ impl App {
             if let Some(r) = r {
                 self.tip_of(pointer, r, action);
             }
+        }
+        if let Some(r) = monitor.reference {
+            self.tip(pointer, r, self.reference_button().1, crate::referencewindow::TOGGLE);
         }
         if let Some(r) = monitor.phones {
             self.tip(pointer, r, self.phones_button().2, crate::cuewindow::TOGGLE);
