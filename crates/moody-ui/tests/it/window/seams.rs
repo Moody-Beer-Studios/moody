@@ -174,9 +174,7 @@ fn the_clipboard_events_of_the_real_window_run_cut_copy_and_paste_time() {
 #[test]
 fn copy_and_paste_time_with_nothing_to_work_on_say_why() {
     let mut rig = Rig::new("seam-no-range");
-    rig.click(rig.at(1.0, 0, 0.5), NONE);
-    assert_eq!(rig.selected(), 1);
-    assert!(rig.app.session().view().range.is_none());
+    assert!(rig.selected() == 0 && rig.app.session().view().range.is_none());
     rig.key(Key::C, CMD);
     assert_eq!(
         rig.app.message(),

@@ -1877,6 +1877,24 @@ impl Engine {
         }
     }
 
+    /// Lets go of the sound for another Moody: the output, the input, the microphone and the
+    /// MIDI ports. `take_up` has them back; the transport stays where it is.
+    pub fn give_up(&mut self) {
+        self.listen(None);
+        self.close_input();
+        self.close();
+        self.midi.give_up();
+        self.control.send(Cmd::MidiIn(None));
+    }
+
+    /// The sound is this Moody's again: opens the output and the MIDI ports.
+    pub fn take_up(&mut self) -> Result<Event, Error> {
+        if let Some(live) = self.midi.take_up() {
+            self.control.send(Cmd::MidiIn(Some(live)));
+        }
+        self.open()
+    }
+
     /// On the simulated devices: what reached the simulated MIDI output port since the
     /// last call, each message with the time it was to leave, nanoseconds on the device's
     /// clock (where frame `f` is `f × 10⁹ / sim::RATE`).

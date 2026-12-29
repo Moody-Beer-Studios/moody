@@ -1,6 +1,7 @@
 //! Playing and stopping, the loop and the route.
 
 use super::*;
+use moody_core::sound::Wants;
 
 impl App {
     pub(crate) fn seek(&mut self, secs: f64) {
@@ -28,7 +29,7 @@ impl App {
             self.message = LENT.into();
         } else if self.output_missing() {
             self.message = WAITING.into();
-        } else {
+        } else if self.sound_for(Wants::Play, Some("transport.toggle_play")) {
             self.play_origin = Some(self.cursor());
             // An arrangement plays from the playhead when it is in one of its sections,
             // else from its first. Round a loop the timeline plays as it lies.

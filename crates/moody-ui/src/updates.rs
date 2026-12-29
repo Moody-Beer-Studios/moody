@@ -578,6 +578,10 @@ impl App {
             self.message = "Moody restarts when the recording has stopped".into();
             return;
         }
+        if self.window_count() > 0 {
+            self.message = "Close Moody's other windows first: the update goes in once they have all closed".into();
+            return;
+        }
         if self.hand_over(true) {
             self.update.close = true;
         }
@@ -602,8 +606,9 @@ impl App {
     }
 
     /// Moody quits: a waiting update goes in now, unless the person said only when they say.
+    /// While other windows are open it waits for the last of them.
     pub fn quitting(&mut self) {
-        if self.update.handed.is_none() && self.settings.text("update_install") == "restart" {
+        if self.window_count() == 0 && self.update.handed.is_none() && self.settings.text("update_install") == "restart" {
             self.hand_over(false);
         }
     }

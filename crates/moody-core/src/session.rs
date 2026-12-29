@@ -810,6 +810,18 @@ impl Session {
         self.note_clip.as_deref()
     }
 
+    /// What was copied in another window takes the place of what was copied here: notes and
+    /// controllers to paste, or nothing of either where it was items (`ItemClip::paste`).
+    pub fn take_clip(&mut self, clip: &crate::clip::Clipboard) {
+        use crate::clip::Clipboard;
+        (self.clipboard, self.note_clip, self.control_clip) = (None, None, None);
+        match clip {
+            Clipboard::Items(_) => {}
+            Clipboard::Notes(notes) => self.note_clip = Some(notes.clone()),
+            Clipboard::Controls(controls) => self.control_clip = Some(controls.clone()),
+        }
+    }
+
     /// The controller events last copied or cut, which `control.paste` puts in; none when
     /// notes or time were copied since.
     pub fn control_clip(&self) -> Option<&[moody_model::Control]> {

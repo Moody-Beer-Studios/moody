@@ -50,6 +50,8 @@ fn open_beat(test: &str) -> Rig {
         keymap_path: home.join("keymap.toml"),
         plugin_dirs: vec![dir],
         finder: false,
+        new_window: None,
+        start_empty: false,
         title_bar: false,
         assistant: Some(crate::rig::stand_in()),
         reports: None,

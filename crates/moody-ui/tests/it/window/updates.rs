@@ -173,6 +173,18 @@ fn skip_this_version_forgets_it_and_the_icon_goes() {
 }
 
 #[test]
+fn the_waiting_version_goes_in_once_the_last_window_closes() {
+    let test = "updates-windows";
+    let mut rig = waiting(test, "updates = \"never\"\n");
+    let other = Rig::open(test, vec![]);
+    rig.app.quitting();
+    assert_eq!(rig.app.update_handed(), None, "the app is still in use");
+    drop(other);
+    rig.app.quitting();
+    assert_eq!(rig.app.update_handed(), Some(false));
+}
+
+#[test]
 fn quitting_installs_the_waiting_version_unless_the_person_said_only_when_i_say() {
     let mut rig = waiting("updates-quit", "updates = \"never\"\n");
     rig.app.quitting();

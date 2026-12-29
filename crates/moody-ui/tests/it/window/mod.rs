@@ -61,6 +61,7 @@ mod rows;
 mod scenarios;
 mod seams;
 mod settings;
+mod songs;
 mod status;
 mod stretch;
 mod takes;

@@ -187,6 +187,14 @@ impl App {
     #[cfg(not(target_family = "wasm"))]
     pub(crate) fn place_main_window(&mut self, cc: &eframe::CreationContext<'_>) {
         self.follow_main_window();
+        // Not right over the windows of the other songs.
+        let others = self.window_count() % 8;
+        let main = &mut self.main_window;
+        if others > 0 {
+            main.kept.pos = main.kept.pos.map(|pos| pos + vec2(1.0, 1.0) * GRAB_H * others as f32);
+            (main.kept.full_screen, main.due) = (false, main.kept.maximised);
+            main.seen = main.kept;
+        }
         let Some(window) = cc.winit_window() else { return };
         self.screens = screens_of!(window);
         // Asked again: Windows takes the pixels of the screen the window was made on for a

@@ -121,7 +121,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "File",
         &[
-            &["project.new", "project.open", "project.open_recent"],
+            &["project.new", crate::commands::NEW_WINDOW, "project.open", "project.open_recent"],
             &[
                 "›Templates",
                 "project.save_template",
@@ -174,9 +174,21 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         &[
             &["edit.undo", "edit.redo", "edit.undo_steps", "edit.go_to_step", "edit.undo_alone", crate::historywindow::TOGGLE],
             &["select.all_items", "select.none", crate::commands::SELECT_STEP],
-            &["snap.toggle"],
-            &["range.set", "range.clear", "range.toggle", "range.from_selection", "range.from_section"],
-            &["range.start_here", "range.end_here", "range.shift", crate::commands::NUDGE],
+            &[crate::commands::COPY_ITEMS, crate::commands::PASTE_ITEMS],
+            &["snap.toggle", crate::commands::NUDGE],
+            &[
+                "›Time range",
+                "range.set",
+                "range.clear",
+                "range.toggle",
+                "range.from_selection",
+                "range.from_section",
+                "-",
+                "range.start_here",
+                "range.end_here",
+                "range.shift",
+                "‹",
+            ],
             &["range.cut", "range.copy", "range.paste", "range.delete_time", "range.insert_silence", "range.duplicate"],
         ],
     ),

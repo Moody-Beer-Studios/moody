@@ -58,7 +58,7 @@ impl App {
 
     /// The open input device, or the one that would open; `None` while it is not known.
     fn find_input_device(&self) -> Option<InputDevice> {
-        if !self.audio {
+        if !self.has_sound() {
             return None;
         }
         let wanted = self.engine.choice().input.clone();

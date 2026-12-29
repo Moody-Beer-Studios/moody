@@ -250,7 +250,7 @@ pub(crate) struct Rename {
 }
 
 /// A latency measurement in progress: the engine is playing the probe and recording it.
-struct Measuring {
+pub(crate) struct Measuring {
     until: Instant,
     /// Where the recording goes; deleted afterwards.
     path: PathBuf,
@@ -290,6 +290,10 @@ pub struct Options {
     pub plugin_dirs: Vec<PathBuf>,
     /// Whether "Reveal" on a rendered file opens the Finder. Tests leave it off.
     pub finder: bool,
+    /// Opens another window (`songs.rs`); None where there can be only one.
+    pub new_window: Option<crate::NewWindow>,
+    /// Start with a new idea, whatever the settings say to start with.
+    pub start_empty: bool,
     /// Whether the window draws its own title bar, the system's made see-through over it
     /// (macOS): set by `run`, so the rig lays the window out without one unless asked.
     pub title_bar: bool,
@@ -322,6 +326,8 @@ impl Options {
             keymap_path: config.join("keymap.toml"),
             plugin_dirs: moody_plugins::default_dirs(),
             finder: true,
+            new_window: None,
+            start_empty: false,
             title_bar: cfg!(target_os = "macos"),
             assistant: None,
             reports: Some(crate::Reports::standard()),
@@ -545,11 +551,11 @@ pub struct App {
     pub(crate) ctrl_press: Option<egui::Pos2>,
     /// What the palette ran last, latest first.
     pub(crate) recent: Vec<&'static str>,
-    measuring: Option<Measuring>,
+    pub(crate) measuring: Option<Measuring>,
     /// The device pair whose stored round trip the engine was last given.
     latency_pair: Option<String>,
     /// Whether the input is open, or was asked for and refused: it follows the arm buttons.
-    input_wanted: bool,
+    pub(crate) input_wanted: bool,
     /// The input is open for its levels to be looked at (Settings › Audio), armed or not.
     pub(crate) check_levels: bool,
     /// The device a recording would come from, looked up once a frame (`inputs.rs`).
@@ -650,6 +656,7 @@ pub struct App {
     pub(crate) files: crate::mediapanel::MediaPanel,
     /// The choosers of *Open…* and of an idea's place (S-9, S-11).
     pub(crate) projects: crate::projects::Projects,
+    pub(crate) songs: crate::songs::Songs,
     /// What "Import…" was given by the chooser.
     pub(crate) imports: crate::import::Imports,
     /// Whether revealing a rendered file shows it in the Finder; the tests leave it off.
@@ -786,6 +793,8 @@ impl App {
             keymap_path,
             plugin_dirs,
             finder,
+            new_window,
+            start_empty,
             title_bar,
             assistant,
             reports,
@@ -891,6 +900,7 @@ impl App {
             editor: Default::default(),
             files: Default::default(),
             projects: Default::default(),
+            songs: crate::songs::Songs::new(&machine_path, new_window, start_empty),
             imports: Default::default(),
             finder,
             reports,
@@ -1099,6 +1109,9 @@ impl App {
             .flatten()
             .and_then(|fx| self.replacing(fx));
         let result = self.session.run(id, args);
+        if result.is_ok() {
+            self.share_copied(id);
+        }
         if let Some(was) = replacing.filter(|_| result.is_ok()) {
             self.follow_replaced(was);
         }
@@ -1296,6 +1309,7 @@ impl App {
             let paths = std::mem::take(&mut self.pending);
             let reaper = |p: &PathBuf| crate::rpp::is_reaper_project(p);
             match paths.iter().find(|p| Store::is_project(p)) {
+                Some(project) if self.go_to_open(project) => self.songs.close = true,
                 Some(project) => self.open(project),
                 // A REAPER project opens in place of where the window starts, once brought over.
                 None if paths.iter().all(reaper) => self.start_without_project(),
@@ -1310,10 +1324,7 @@ impl App {
             self.look_for_reports();
             self.mark("project");
             if self.audio {
-                match self.engine.open() {
-                    Ok(event) => self.note(&event),
-                    Err(e) => self.message = format!("no audio output: {e}"),
-                }
+                self.first_sound();
             }
             self.mark("audio");
         }
@@ -1321,6 +1332,11 @@ impl App {
     }
 
     pub(crate) fn note(&mut self, event: &Event) {
+        match event {
+            Event::Opening | Event::Opened { .. } | Event::InputOpened { .. } if self.songs.quiet => return,
+            Event::Opening | Event::Opened { .. } | Event::InputOpened { .. } => {}
+            _ => self.songs.quiet = false,
+        }
         self.message = match event {
             // Said only when it is not one of the tries every second.
             Event::Opening if self.told_gone => return,
@@ -1423,6 +1439,7 @@ impl App {
         self.tick_media(ctx);
         self.tick_imports(ctx);
         self.tick_projects(ctx);
+        self.tick_songs(ctx);
         // A file or a stretch's plan that comes in is played from the next tick on.
         if self.loader.waiting > 0 || self.engine.planning() {
             ctx.request_repaint_after(Duration::from_millis(30));
@@ -1504,7 +1521,7 @@ impl App {
         // the settings window shows its levels.
         self.check_levels &= self.settings_window.is_some();
         let wanted = self.check_levels || !self.armed().is_empty();
-        if self.audio && wanted != self.input_wanted && self.recording.is_none() {
+        if self.has_sound() && wanted != self.input_wanted && self.recording.is_none() {
             self.input_wanted = wanted;
             if !wanted {
                 self.engine.close_input();
@@ -1643,6 +1660,7 @@ impl App {
         self.keep_view(0.0, true);
         self.keep_main_window();
         self.lock = None;
+        self.songs.leave();
     }
 }
 

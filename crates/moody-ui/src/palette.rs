@@ -443,7 +443,14 @@ impl App {
 
     /// The key that runs `id`, as shown to the user.
     pub(crate) fn key_label(&self, id: &str) -> Option<String> {
-        self.keymap.key_for(id, Context::Timeline).map(|chord| chord.to_string()).or_else(|| self.set_key(id))
+        let key = |id| self.keymap.key_for(id, Context::Timeline).map(|chord| chord.to_string());
+        // The keys that copy and paste time do items where there is no range (`copies_items`).
+        let of_time = match id {
+            crate::commands::COPY_ITEMS => key("range.copy"),
+            crate::commands::PASTE_ITEMS => key("range.paste"),
+            _ => None,
+        };
+        key(id).or(of_time).or_else(|| self.set_key(id))
     }
 
     /// What the palette shows at the right of a line: the key that runs it, or for a
@@ -718,6 +725,10 @@ impl App {
                             let mut args = given.clone();
                             args[*param] = json!(choices[n].value);
                             let entry = *entry;
+                            if modifiers.command && entry.id == "project.open_recent" {
+                                self.new_window(&args);
+                                return false;
+                            }
                             self.chosen_in_palette(palette.gives.as_ref(), entry, args);
                             return false;
                         }
@@ -1146,6 +1157,9 @@ impl App {
                 };
                 if entry.params.len() > 1 && !chosen.is_empty() {
                     foot = foot.replace("Enter chooses", "Enter chooses · Tab sets the other options");
+                }
+                if entry.id == "project.open_recent" {
+                    foot = foot.replace("Enter chooses · Esc closes", &Self::recent_hint());
                 }
                 if *scanning {
                     foot = format!("Plug-ins are still being scanned · {foot}");

@@ -70,7 +70,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Feedback and crash reports](details/feedback.md) | `#feedback` | Built | 115, 116 |  |
 | [New versions of Moody](details/updates.md) | `#updates` | Decided; built | 314 | Pictures in the notes built into the app (a picture is a frame that opens it on the website); the key pair (`tools/update-key.sh`) and a real update tried on Windows and from a Linux release (the macOS build tries one on the signed app). |
 | [Project templates](details/templates.md) | `#templates` | Built, waiting for Beer to try it | 169, 187, 235 | The templates folder as a setting (always ~/Music/Moody/Templates now).<br>An imported song keeps items in seconds, not bars. |
-| [Several songs open](details/projects.md) | `#projects` | Proposal; the core's part built: items copied between songs, which window has the sound | PR 450 | The windows, ⌘C and ⌘V for items, the sound going between them. |
+| [Several songs open](details/projects.md) | `#projects` | Built: a window per song, ⌘C and ⌘V for items and notes, the sound with one window at a time | PRs 450, 456 | To try by hand on a Mac and on Windows with a real interface. |
 | [Properties and missing files](details/info.md) | `#info` | Built, a proposed part not | 114 | Editing values in the Properties window; Used by as a link (proposed). |
 | [Render, click and Media files](details/panels.md) | `#panels` | Built, the files fx play from too | 24, 111, this PR |  |
 | [Render: dry stems, normalize, the file you made](details/renders.md) | `#renders` | Built: speed, stem fx, normalize, waveforms that draw in as the progress, clips, the speed readout | 229, 230, this PR | Nothing; not tried on a Mac yet. |

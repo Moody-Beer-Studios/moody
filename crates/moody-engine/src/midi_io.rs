@@ -304,6 +304,8 @@ pub(crate) struct MidiIo {
     /// The output ports the project's tracks play to, and the outputs there were when they
     /// were last opened.
     outputs_wanted: Vec<String>,
+    /// Another Moody has the ports (`give_up`).
+    given_up: bool,
     outputs_seen: Vec<String>,
     /// While values are tied to MIDI or one is being learnt, or a message runs an action: the
     /// controllers, notes and programs heard since last asked.
@@ -318,6 +320,7 @@ impl MidiIo {
             out_ring: None,
             out_thread: None,
             outputs_wanted: Vec::new(),
+            given_up: false,
             outputs_seen: Vec::new(),
             sim,
             real: None,
@@ -390,6 +393,7 @@ impl MidiIo {
     /// The output ports the project's tracks play to (I-5): real ones are opened on the
     /// thread that sends to them, started the first time one is wanted, and opened again
     /// when the system's outputs change (one plugged in again is another endpoint).
+    /// While the ports are given up, only remembered.
     pub(crate) fn want_outputs(&mut self, names: Vec<String>) {
         if names == self.outputs_wanted {
             return;
@@ -398,7 +402,35 @@ impl MidiIo {
         self.open_outputs();
     }
 
+    /// Closes every port, for another Moody to have: Windows gives one to a single program.
+    /// `take_up` has them back, and what `open` asks for waits until then.
+    pub(crate) fn give_up(&mut self) {
+        self.given_up = true;
+        self.real = None;
+        self.open.clear();
+        *lock(&self.pad_in.sink) = None;
+        if let Some(sim) = &self.sim {
+            *lock(&sim.ring) = None;
+        }
+        if let Some(thread) = &self.out_thread {
+            thread.open(Vec::new());
+        }
+    }
+
+    /// Opens again what was given up and what was asked for since; what the audio thread
+    /// should hear then.
+    pub(crate) fn take_up(&mut self) -> Option<Box<LiveIn>> {
+        if !std::mem::take(&mut self.given_up) {
+            return None;
+        }
+        self.open_outputs();
+        self.wanted.then(|| self.open()).flatten()
+    }
+
     fn open_outputs(&mut self) {
+        if self.given_up {
+            return;
+        }
         if self.sim.is_some() || self.outputs_wanted.is_empty() && self.out_thread.is_none() {
             return;
         }
@@ -442,6 +474,9 @@ impl MidiIo {
     /// Whether the ports it hears changed (and `live` is to be sent).
     pub(crate) fn open(&mut self) -> Option<Box<LiveIn>> {
         self.wanted = true;
+        if self.given_up {
+            return None;
+        }
         self.ports = self.list();
         let wanted = self.to_open(&self.ports.inputs);
         if wanted == self.open && (self.real.is_some() || self.sim.as_ref().is_some_and(|s| lock(&s.ring).is_some())) {
@@ -492,7 +527,7 @@ impl MidiIo {
     /// Whether the ports are to be listed again now and then: an input is open, or an
     /// output wanted.
     pub(crate) fn wanted(&self) -> bool {
-        self.wanted || !self.outputs_wanted.is_empty()
+        !self.given_up && (self.wanted || !self.outputs_wanted.is_empty())
     }
 
     /// Plays `bytes` on the simulated input port `port`, `after` frames of the device's

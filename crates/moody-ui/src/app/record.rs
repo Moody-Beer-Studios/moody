@@ -263,6 +263,9 @@ impl App {
         if self.refuse_stuck() {
             return;
         }
+        if !self.sound_for(moody_core::sound::Wants::Record, Some("transport.toggle_record")) {
+            return;
+        }
         // Tracks that take MIDI record it, and need no audio input.
         let audio = !self.armed().is_empty();
         if audio && let Err(e) = self.engine.open_input() {

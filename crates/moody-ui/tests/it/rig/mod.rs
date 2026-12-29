@@ -220,6 +220,8 @@ impl Rig {
             keymap_path: dirs.join("keymap.toml"),
             plugin_dirs: Vec::new(),
             finder: false,
+            new_window: None,
+            start_empty: false,
             title_bar: false,
             assistant: Some(stand_in()),
             reports: Some(reports_in(&dirs)),
@@ -266,6 +268,11 @@ impl Rig {
     pub fn in_front(&mut self) {
         self.behind = false;
         self.frame(vec![], NONE);
+    }
+
+    /// What the main window asked of the system in the last frame.
+    pub fn commands(&self) -> &[egui::ViewportCommand] {
+        self.output.viewport_output.get(&egui::ViewportId::ROOT).map_or(&[], |v| &v.commands)
     }
 
     /// How long after the last frame the main window asked to come round again by itself.
@@ -1149,6 +1156,8 @@ impl Rig {
             keymap_path: dirs.join("keymap.toml"),
             plugin_dirs: Vec::new(),
             finder: false,
+            new_window: None,
+            start_empty: false,
             title_bar: false,
             assistant: Some(stand_in()),
             reports: Some(reports_in(&dirs)),
@@ -1415,6 +1424,8 @@ impl Rig {
             keymap_path: home.join("keymap.toml"),
             plugin_dirs: vec![home.join("CLAP")],
             finder: false,
+            new_window: None,
+            start_empty: false,
             title_bar: false,
             assistant: Some(stand_in()),
             reports: Some(reports_in(&home)),

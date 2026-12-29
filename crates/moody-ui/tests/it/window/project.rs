@@ -36,14 +36,16 @@ fn an_idea_saves_itself_and_opens_again_with_its_waveforms() {
     assert_eq!(cached[0].file_name().to_string_lossy(), format!("{}.peaks", saved.sources[0].hash));
     assert_eq!(saved.sources[0].hash, saved.sources[1].hash);
 
-    // A second window opens the folder: the same project, with its audio and waveforms.
+    // Opened again: the same project, with its audio and waveforms.
+    let undo_titles = format!("{:?}", rig.app.session().undo_titles());
+    drop(rig);
     let reopened = Rig::open("idea", vec![store.dir().to_path_buf()]);
     assert_eq!(reopened.app.session().project(), &saved);
     assert_eq!(reopened.app.store(), Some(&store));
     assert!(reopened.vertices > 800, "only {} waveform vertices after reopening", reopened.vertices);
     assert!(!reopened.app.session().dirty());
     // And its undo history, kept with it (#history).
-    assert_eq!(reopened.app.session().undo_titles(), rig.app.session().undo_titles());
+    assert_eq!(format!("{:?}", reopened.app.session().undo_titles()), undo_titles);
 }
 
 #[test]
@@ -89,6 +91,8 @@ fn a_missing_file_is_reported_and_the_rest_still_opens() {
         keymap_path: scratch("missing-cache").join("keymap.toml"),
         plugin_dirs: Vec::new(),
         finder: false,
+        new_window: None,
+        start_empty: false,
         title_bar: false,
         assistant: Some(crate::rig::stand_in()),
         reports: None,
@@ -173,6 +177,7 @@ fn zoom_and_scroll_are_kept_with_the_project_and_deleting_moody_loses_only_them(
     rig.wait(1.0);
     assert!(store.view_file().is_file());
 
+    drop(rig);
     let reopened = Rig::open("view", vec![store.dir().to_path_buf()]);
     let after = reopened.app.layout();
     assert_eq!((after.pps, after.scroll_t, after.track_h), (before.pps, before.scroll_t, before.track_h));
@@ -199,6 +204,7 @@ fn the_range_and_the_loop_are_kept_with_the_project() {
     rig.key(Key::L, NONE);
     assert!(rig.app.looping(), "{}", rig.app.message());
     rig.wait(1.5);
+    drop(rig);
     let reopened = Rig::open("view-range", vec![store.dir().to_path_buf()]);
     assert_eq!(range(&reopened), Some((1.0, 3.0)));
     assert!(reopened.app.looping());

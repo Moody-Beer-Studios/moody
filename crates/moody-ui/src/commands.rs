@@ -331,6 +331,12 @@ const SAVE_AS_PARAMS: &[Param] = &[Param::text("path", "The new project's folder
 /// Offered only while the project is read-only because another Moody has it open.
 pub(crate) const OPEN_COPY: &str = "project.open_copy";
 
+/// Several songs open (`songs.rs`).
+pub(crate) const NEW_WINDOW: &str = "window.new";
+pub(crate) const COPY_ITEMS: &str = "item.copy";
+pub(crate) const PASTE_ITEMS: &str = "item.paste";
+const WINDOW_PARAMS: &[Param] = &[Param::text("path", "The folder of the song to open in it: else a new idea", Some(""))];
+
 pub(crate) const COMMANDS: &[Command] = &[
     command("transport.toggle_play", "Play or stop", "start, pause, playback"),
     command("transport.toggle_record", "Record or stop recording", "rec, capture, take"),
@@ -395,6 +401,15 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: RECENT_PARAMS,
         listed: true,
     },
+    Command {
+        id: NEW_WINDOW,
+        title: "New window",
+        also: "second project, another song, two songs, open beside, several projects",
+        params: WINDOW_PARAMS,
+        listed: true,
+    },
+    command(COPY_ITEMS, "Copy items", "copy riff, to another song, between projects, clipboard, takes, parts"),
+    command(PASTE_ITEMS, "Paste items", "paste riff, from another song, between projects, clipboard, at the playhead"),
     Command {
         id: "project.save",
         title: "Save",
@@ -1115,6 +1130,7 @@ impl App {
         let reports = [crate::reports::SEND, crate::reports::DISCARD];
         (!SIM.contains(&command.id) || self.engine.simulating())
             && (command.id != OPEN_COPY || self.read_only().is_some())
+            && (command.id != NEW_WINDOW || !cfg!(target_family = "wasm"))
             // Only while a crash report waits.
             && (!reports.contains(&command.id) || self.waiting.any())
     }
@@ -1155,8 +1171,19 @@ impl App {
     /// Everything the palette can run.
     pub(crate) fn entries(&self) -> Vec<Entry> {
         let commands = COMMANDS.iter().filter(|c| c.listed && self.offers(c));
-        let commands =
-            commands.map(|c| Entry { id: c.id, title: c.title, also: c.also, params: c.params, enabled: true, via: None });
+        let enabled = |id: &str| match id {
+            COPY_ITEMS => !self.session.view().selection.items.is_empty(),
+            PASTE_ITEMS => self.has_items_to_paste(),
+            _ => true,
+        };
+        let commands = commands.map(|c| Entry {
+            id: c.id,
+            title: c.title,
+            also: c.also,
+            params: c.params,
+            enabled: enabled(c.id),
+            via: None,
+        });
         let actions = self.session.actions().iter();
         let actions = actions.map(|a| Entry {
             id: a.id,

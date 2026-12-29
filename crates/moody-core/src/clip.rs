@@ -8,13 +8,52 @@
 
 use crate::{Error, Session, Store, Txn};
 use moody_model::{
-    Content, Item, ItemId, MIN_ITEM_LEN, MidiIn, Op, Project, Source, SourceId, TempoMap, Timebase, Track, TrackId, TrackSlot,
+    Clip, Content, Control, Item, ItemId, MIN_ITEM_LEN, Midi, MidiIn, Note, Op, Project, Source, SourceId, TempoMap, Timebase,
+    Track, TrackId, TrackSlot,
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+/// What was copied last, for every window to paste: the clipboard is a file they share.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Clipboard {
+    Items(ItemClip),
+    /// Notes of the Editor, counted from the first.
+    Notes(Vec<Note>),
+    Controls(Vec<Control>),
+}
+
+impl Clipboard {
+    pub fn write(&self, path: &Path) -> io::Result<()> {
+        match self {
+            Clipboard::Items(items) => items.write(path),
+            Clipboard::Notes(notes) => put(path, &json!({ "midi": Midi::new(Clip::new(notes.clone(), Vec::new())) })),
+            Clipboard::Controls(controls) => put(path, &json!({ "midi": Midi::new(Clip::new(Vec::new(), controls.clone())) })),
+        }
+    }
+
+    /// The clip at `path`; none when there is none, or none this Moody can read.
+    pub fn read(path: &Path) -> Option<Clipboard> {
+        let whole: Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+        let Some(midi) = whole.get("midi") else { return ItemClip::parse(&whole).map(Clipboard::Items) };
+        let midi: Midi = serde_json::from_value(midi.clone()).ok()?;
+        let Clip { notes, controls } = midi.clip.as_ref().clone();
+        Some(if notes.is_empty() { Clipboard::Controls(controls) } else { Clipboard::Notes(notes) })
+    }
+}
+
+/// Writes `value` at `path` in one step, so that another window never reads half of one.
+fn put(path: &Path, value: &Value) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let beside = path.with_extension(format!("{}.tmp", moody_model::system::process_id()));
+    fs::write(&beside, value.to_string())?;
+    fs::rename(&beside, path)
+}
 
 /// Copied items, the first of them at beat and second 0.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +66,8 @@ pub struct ItemClip {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClipTrack {
+    /// In the song it came from.
+    pub id: TrackId,
     pub name: String,
     pub items: Vec<ClipItem>,
 }
@@ -67,7 +108,7 @@ impl ItemClip {
                 })
                 .collect();
             if !items.is_empty() {
-                tracks.push(ClipTrack { name: track.props.name.clone(), items });
+                tracks.push(ClipTrack { id: track.id, name: track.props.name.clone(), items });
             }
         }
         let file = |s: &Source| store.map_or_else(|| PathBuf::from(&s.path), |store| store.resolve(&s.path));
@@ -77,23 +118,26 @@ impl ItemClip {
 
     /// Writes it at `path` in one step, so that another window never reads half of one.
     pub fn write(&self, path: &Path) -> io::Result<()> {
+        put(path, &self.value())
+    }
+
+    fn value(&self) -> Value {
         let items = |t: &ClipTrack| -> Vec<Value> {
             let one = |i: &ClipItem| json!({ "item": i.item, "start": i.start, "end": i.end, "origin": i.origin });
             t.items.iter().map(one).collect()
         };
-        let tracks: Vec<Value> = self.tracks.iter().map(|t| json!({ "name": t.name, "items": items(t) })).collect();
+        let tracks: Vec<Value> =
+            self.tracks.iter().map(|t| json!({ "track": t.id, "name": t.name, "items": items(t) })).collect();
         let sources: Vec<Value> = self.sources.iter().map(|(s, file)| json!({ "source": s, "file": file })).collect();
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let beside = path.with_extension(format!("{}.tmp", moody_model::system::process_id()));
-        fs::write(&beside, json!({ "tracks": tracks, "sources": sources }).to_string())?;
-        fs::rename(&beside, path)
+        json!({ "tracks": tracks, "sources": sources })
     }
 
     /// The clip at `path`; none when there is none, or none this Moody can read.
     pub fn read(path: &Path) -> Option<ItemClip> {
-        let whole: Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+        Self::parse(&serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?)
+    }
+
+    fn parse(whole: &Value) -> Option<ItemClip> {
         let track = |t: &Value| {
             let one = |i: &Value| {
                 let beat = |key: &str| i.get(key)?.as_f64();
@@ -101,7 +145,8 @@ impl ItemClip {
                 Some(ClipItem { item, start: beat("start")?, end: beat("end")?, origin: beat("origin")? })
             };
             let items: Option<Vec<ClipItem>> = t.get("items")?.as_array()?.iter().map(one).collect();
-            Some(ClipTrack { name: t.get("name")?.as_str()?.to_string(), items: items? })
+            let id = serde_json::from_value(t.get("track")?.clone()).ok()?;
+            Some(ClipTrack { id, name: t.get("name")?.as_str()?.to_string(), items: items? })
         };
         let source =
             |s: &Value| Some((serde_json::from_value(s.get("source")?.clone()).ok()?, PathBuf::from(s.get("file")?.as_str()?)));
@@ -139,7 +184,8 @@ impl ItemClip {
     }
 
     /// Pastes it into `session`, whose folder is `store`'s, the first item at `at`, on the
-    /// tracks shown from the highest selected one down (`rows`), and selects what it pasted:
+    /// tracks shown from the highest selected one down (`rows`; with none selected on those
+    /// they came from, or in another song on new ones), and selects what it pasted:
     /// one undo step. A recording that cannot be brought along refuses the whole paste, and
     /// nothing is left of it.
     pub fn paste(&self, session: &mut Session, store: Option<&Store>, at: f64) -> Result<Vec<ItemId>, Error> {
@@ -189,11 +235,13 @@ impl ItemClip {
         }
         let ids: HashMap<SourceId, SourceId> = brought.iter().map(|(was, s)| (*was, s.id)).collect();
         let tempo = t.project().props.tempo.clone();
-        let mut rows = rows(t).into_iter();
+        let mut below = rows(t).into_iter();
+        // With no track selected, in the song they came from: where they were.
+        let own = |t: &Txn, id| t.view.selection.tracks.is_empty() && t.project().track(id).is_some();
         let mut last = None;
         let mut pasted = Vec::new();
         for from in &self.tracks {
-            let track = match rows.next() {
+            let track = match below.next().or_else(|| own(t, from.id).then_some(from.id)) {
                 Some(track) => track,
                 None => new_track(t, from, last)?,
             };
@@ -221,8 +269,7 @@ impl ItemClip {
 }
 
 /// The tracks a paste goes to, from the top: the highest selected one, then those shown below
-/// it that take a recording or notes as they are. With none selected there are none: the items
-/// get new tracks.
+/// it that take a recording or notes as they are. With none selected there are none.
 fn rows(t: &Txn) -> Vec<TrackId> {
     fn shown<'a>(tracks: &'a [Track], view: &crate::View, out: &mut Vec<&'a Track>) {
         for track in tracks.iter().filter(|t| !view.hidden.contains(&t.id)) {

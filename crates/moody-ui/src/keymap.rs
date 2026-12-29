@@ -220,6 +220,7 @@ pub fn written() -> Vec<WrittenKey> {
         ("cmd+shift+s", "project.save_as", Value::Null),
         ("cmd+alt+s", "project.save_version", Value::Null),
         ("cmd+n", "project.new", Value::Null),
+        ("cmd+shift+n", crate::commands::NEW_WINDOW, Value::Null),
         ("cmd+o", "project.open", Value::Null),
         ("cmd+shift+o", "project.open_recent", Value::Null),
         ("cmd+k", "palette.open", Value::Null),

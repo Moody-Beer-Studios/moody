@@ -1,7 +1,7 @@
 //! Copying items from one song into another (`clip`), through the file two Moodys share.
 
 use crate::scratch;
-use moody_core::clip::ItemClip;
+use moody_core::clip::{Clipboard, ItemClip};
 use moody_core::{Session, Store};
 use moody_model::*;
 use std::fs;
@@ -269,4 +269,36 @@ fn a_click_alone_and_an_empty_selection_are_nothing_to_copy() {
     fs::write(dir.join("half.json"), "{\"tracks\": [{\"na").unwrap();
     assert_eq!(ItemClip::read(&dir.join("half.json")), None);
     assert_eq!(ItemClip::read(&dir.join("none.json")), None);
+}
+
+#[test]
+fn notes_and_controllers_go_through_the_file_too_and_take_the_place_of_what_was_copied_before() {
+    let dir = scratch("clip_notes");
+    let path = dir.join("clip.json");
+    let mut song = Song::new(&dir.join("Verse"), 120.0, &["Keys"]);
+    let notes = vec![Note { at: 0, len: 480, pitch: 60, vel: 90, off_vel: 64, ch: 2, mute: true }];
+    Clipboard::Notes(notes.clone()).write(&path).unwrap();
+    song.s.take_clip(&Clipboard::read(&path).unwrap());
+    assert_eq!((song.s.note_clip(), song.s.control_clip()), (Some(&notes[..]), None));
+    let bend = vec![Control { at: 10, ch: 0, kind: ControlKind::PitchBend, value: 9000 }];
+    Clipboard::Controls(bend.clone()).write(&path).unwrap();
+    song.s.take_clip(&Clipboard::read(&path).unwrap());
+    assert_eq!((song.s.note_clip(), song.s.control_clip()), (None, Some(&bend[..])));
+    let item = song.audio(0, 0.0, 2.0, "two.wav");
+    song.copy(&[item]).write(&path).unwrap();
+    let Some(items @ Clipboard::Items(_)) = Clipboard::read(&path) else { panic!("items were copied") };
+    song.s.take_clip(&items);
+    assert_eq!((song.s.note_clip(), song.s.control_clip()), (None, None));
+}
+
+#[test]
+fn with_no_track_selected_items_copied_in_the_same_song_stay_on_their_own_track() {
+    let dir = scratch("clip_same_song");
+    let mut verse = Song::new(&dir.join("Verse"), 120.0, &["Guitar", "Bass"]);
+    let riff = verse.audio(1, 0.0, 2.0, "two.wav");
+    let clip = verse.copy(&[riff]);
+    verse.s.view_mut().selection.tracks.clear();
+    let ids = verse.paste(&clip, 6.0);
+    assert_eq!(verse.track_of(ids[0]), "Bass");
+    assert_eq!(verse.s.project().tracks.len(), 2);
 }

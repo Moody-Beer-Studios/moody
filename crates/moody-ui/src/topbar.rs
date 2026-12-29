@@ -32,6 +32,8 @@ const BIG: f32 = 18.0;
 const SMALL: f32 = 11.0;
 const CHIP_FONT: f32 = 10.5;
 const SNAP_FONT: f32 = 11.0;
+/// How much of another song's name its chip shows.
+const SONG_CHARS: usize = 24;
 /// The bars the pre-roll goes back to when it had none to go back to: the setting's default.
 const PRE_ROLL_BARS: f64 = 2.0;
 
@@ -60,6 +62,8 @@ pub(crate) struct Widths {
     pub snap: f32,
     /// The arrangement's chip's text in full and short (0: its icon alone), when one is chosen.
     pub arrangement: Option<(f32, f32)>,
+    /// The chip of the song that has the sound in another window.
+    pub sound: Option<f32>,
 }
 
 /// Where the parts of the top bar are.
@@ -85,6 +89,9 @@ pub struct BarLayout {
     pub signature: Rect,
     pub click: Rect,
     pub arrangement: Option<Rect>,
+    /// While another window plays or records: which song, beside the centre so that the
+    /// transport stays where it is.
+    pub sound: Option<Rect>,
     pub snap: Rect,
     /// Show or hide comments: lit while they are shown.
     pub comments: Option<Rect>,
@@ -116,6 +123,7 @@ impl Default for BarLayout {
             signature: none,
             click: none,
             arrangement: None,
+            sound: None,
             snap: none,
             comments: None,
             palette: None,
@@ -193,7 +201,14 @@ fn layout_with(rect: Rect, w: &Widths, gave: GaveWay) -> (BarLayout, bool) {
     }
     let snap = with_text(if gave >= GaveWay::SnapGrid { 0.0 } else { w.snap });
     l.snap = wide(x - snap, snap, ICON_BUTTON);
-    let fits = left_end + gap <= l.centre.left() && l.snap.left() - gap >= l.centre.right();
+    let mut right = l.snap.left();
+    if let Some(text) = w.sound {
+        // Its name gives way with the arrangement's.
+        let sound = with_text(if gave >= GaveWay::ArrangementName { 0.0 } else { text });
+        l.sound = Some(wide(right - gap - sound, sound, ICON_BUTTON));
+        right -= gap + sound;
+    }
+    let fits = left_end + gap <= l.centre.left() && right - gap >= l.centre.right();
     (l, fits)
 }
 
@@ -306,6 +321,11 @@ impl App {
             format!("{:.0} bar", grid / signature.bar_beats())
         };
         let chip = self.arrangement_chip();
+        let sound = self.sound_elsewhere().map(|(song, records)| {
+            let cut: String = song.chars().take(SONG_CHARS).collect();
+            let song = if cut.len() < song.len() { format!("{}…", cut.trim_end()) } else { song };
+            (format!("{song} {}", if records { "is recording" } else { "is playing" }), song, records)
+        });
         // The texts' widths, measured with the fonts they are drawn in.
         let width = |text: &str, font: FontId| painter.layout_no_wrap(text.to_string(), font, Color32::WHITE).size().x;
         let field = |value: &str, label: &str| {
@@ -319,6 +339,7 @@ impl App {
                 let short = if short.is_empty() { 0.0 } else { width(short, FontId::proportional(CHIP_FONT)) };
                 (width(full, FontId::proportional(CHIP_FONT)), short)
             }),
+            sound: sound.as_ref().map(|(text, ..)| width(text, FontId::proportional(CHIP_FONT))),
         };
         let mut l = layout(rect, &widths);
         // The halves of the position by what they show.
@@ -502,6 +523,25 @@ impl App {
             if hit(r) {
                 self.did(places::ARRANGEMENT, Kind::Click);
                 self.run_command("arrangement.panel", Value::Null);
+            }
+        }
+
+        // The song in another window that has the sound: a press goes there.
+        if let (Some(r), Some((text, song, records))) = (l.sound, &sound) {
+            let (icon, colour) = if *records { (Icon::Record, t.armed) } else { (Icon::Speaker, t.accent) };
+            let text = if l.gave_way >= GaveWay::ArrangementName { "" } else { text.as_str() };
+            kit::button::icon_label(
+                &painter,
+                r,
+                icon,
+                text,
+                FontId::proportional(CHIP_FONT),
+                t.icon_button(state(r), Some(colour)),
+            );
+            tip(self, r, &format!("The sound, the inputs and the controllers are with “{song}”: click to go there"), "");
+            if hit(r) {
+                self.did(places::SOUND, Kind::Click);
+                self.go_to_sound();
             }
         }
 
@@ -704,7 +744,7 @@ mod tests {
     use eframe::egui::Pos2;
 
     fn widths(arrangement: Option<(f32, f32)>) -> Widths {
-        Widths { tempo: 40.0, signature: 30.0, snap: 24.0, arrangement }
+        Widths { tempo: 40.0, signature: 30.0, snap: 24.0, arrangement, sound: None }
     }
 
     #[test]
