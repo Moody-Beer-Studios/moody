@@ -57,6 +57,9 @@ pub struct ProjectProps {
     /// Documents from before the mix have a master at 0 dB with no fx.
     #[serde(default, skip_serializing_if = "Master::is_default")]
     pub master: Master,
+    /// Headphone mixes, in the order they are shown. Written only when there are any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cues: Vec<crate::Cue>,
     /// Visibility sets (T-8), in the order of their keys (`⌃1…9`). Documents from before
     /// them have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -711,6 +714,7 @@ impl Project {
                 sections: Vec::new(),
                 arrangements: Vec::new(),
                 master: Master::default(),
+                cues: Vec::new(),
                 sets: Vec::new(),
                 groups: Vec::new(),
                 keys: Vec::new(),

@@ -11,7 +11,7 @@ use crate::pool::{Task, Workers};
 use crate::recorder::Sync;
 use assert_no_alloc::assert_no_alloc;
 use moody_dsp::midi::{MOST_EVENTS, MidiEvent};
-use moody_model::Fade;
+use moody_model::{CueId, Fade};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Acquire, Ordering::Relaxed, Ordering::Release};
 use std::time::Instant;
@@ -136,6 +136,8 @@ pub enum Cmd {
     Pool(Option<Arc<Workers>>),
     /// The monitor section (X-8): what the mix's own outputs hear, after the master.
     Listen(Listen),
+    /// The headphone mix heard in the main mix's place.
+    HearCue(Option<CueId>),
     /// The passage to hold the mix against, and the gain that makes it as loud
     /// (`reference.rs`), or none.
     Reference(Option<crate::reference::Matched>),
@@ -436,6 +438,11 @@ pub struct Processor {
     /// What is heard in the mix's place, and how loud the mix was (`reference.rs`).
     reference: crate::reference::Playing,
     listen: Listen,
+    /// The headphone mix heard in the main mix's place: the one asked for, the one that
+    /// sounds, and how far it is in.
+    cue: Option<CueId>,
+    cue_shown: Option<CueId>,
+    cue_mix: f32,
     /// The monitor gain reached at the end of the last block, which the next glides on from.
     listen_gain: f32,
     /// Where the master's fader has got to, as a track's `Meter::gain`; unset as it is.
@@ -640,6 +647,9 @@ impl Processor {
             stem_buf: Vec::new(),
             idle: Vec::new(),
             listen: Listen::default(),
+            cue: None,
+            cue_shown: None,
+            cue_mix: 0.0,
             listen_gain: 1.0,
             master_gain: f32::NAN,
             midi,
@@ -991,6 +1001,8 @@ impl Processor {
         // What plays next starts at the levels asked for: nothing glides in from before.
         for track in &self.plan.tracks {
             track.meter.gain.forget();
+            track.meter.main.forget();
+            track.cues.iter().for_each(|c| c.reached.forget());
         }
         self.master_gain = f32::NAN;
     }
@@ -1142,6 +1154,7 @@ impl Processor {
                     }
                 }
                 Cmd::Listen(listen) => self.listen = listen,
+                Cmd::HearCue(cue) => self.cue = cue,
                 Cmd::Reference(next) => {
                     if let Some(old) = self.reference.offer(next) {
                         let _ = self.retired.push(Garbage::Reference(old));
@@ -1784,6 +1797,8 @@ impl Processor {
             {
                 let _ = self.retired.push(Garbage::Reference(old));
             }
+            self.hear_cue(n, mixed);
+            let (l, r) = (&mut self.l[..n], &mut self.r[..n]);
             let referred = self.reference.play(l, r, SLEW / rate as f32, rate);
             self.play_tried(n);
             self.listen_gain = listen(self.listen, self.listen_gain, &mut self.l[..n], &mut self.r[..n]);
@@ -1801,6 +1816,13 @@ impl Processor {
                 for (k, to) in self.plan.hardware.iter().enumerate() {
                     let (l, r) = bus(&mut self.scratch.buses, first + k);
                     put(block, channels, *to, &l[..n], &r[..n]);
+                    loudest = l[..n].iter().chain(&r[..n]).fold(loudest, |a, x| a.max(x.abs()));
+                }
+                let first = first + self.plan.hardware.len();
+                for (k, cue) in self.plan.cues.iter().enumerate() {
+                    let Some(to) = cue.out else { continue };
+                    let (l, r) = bus(&mut self.scratch.buses, first + k);
+                    put(block, channels, to, &l[..n], &r[..n]);
                     loudest = l[..n].iter().chain(&r[..n]).fold(loudest, |a, x| a.max(x.abs()));
                 }
             }
@@ -1829,6 +1851,28 @@ impl Processor {
         for (slot, now) in self.shared.peak.iter().zip(peak) {
             let old = f32::from_bits(slot.load(Relaxed));
             slot.store(old.max(now).to_bits(), Relaxed);
+        }
+    }
+
+    /// Puts the headphone mix that is listened to in the main mix's place on the master's
+    /// outputs, one fading into the other. One gone from the plan fades from silence.
+    fn hear_cue(&mut self, n: usize, mixed: bool) {
+        if self.cue_shown != self.cue && self.cue_mix == 0.0 {
+            self.cue_shown = self.cue;
+        }
+        let to = if self.cue_shown == self.cue && self.cue.is_some() { 1.0 } else { 0.0 };
+        if to == 0.0 && self.cue_mix == 0.0 {
+            return;
+        }
+        let first = self.plan.tracks.len() + 1 + self.plan.hardware.len();
+        let at = self.plan.cues.iter().position(|c| Some(c.id) == self.cue_shown).filter(|_| mixed);
+        let step = SLEW / self.plan.rate as f32;
+        let heard = at.map(|k| bus(&mut self.scratch.buses, first + k));
+        for i in 0..n {
+            self.cue_mix = toward(self.cue_mix, to, step);
+            let (l, r) = heard.as_ref().map_or((0.0, 0.0), |(l, r)| (l[i], r[i]));
+            self.l[i] += self.cue_mix * (l - self.l[i]);
+            self.r[i] += self.cue_mix * (r - self.r[i]);
         }
     }
 
@@ -2024,8 +2068,8 @@ impl Processor {
             return true;
         }
         let Lane { tl, tr, ramps, .. } = lane;
-        // The device outputs of the tracks with outputs of their own, and the master.
-        for k in 0..plan.hardware.len() {
+        // The device outputs of the tracks with outputs of their own, the headphone mixes, and the master.
+        for k in 0..plan.hardware.len() + plan.cues.len() {
             let (l, r) = bus(buses, count + 1 + k);
             let (l, r) = (&mut l[..n], &mut r[..n]);
             l.fill(0.0);
@@ -2283,7 +2327,7 @@ unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
     let track = &plan.tracks[index];
     if b.idle.get(index).copied().unwrap_or(false) {
         // Nothing written reads it, but what it gives stays silence.
-        for slot in plan.graph.base[index]..=plan.graph.base[index] + track.sends.len() {
+        for slot in plan.graph.base[index]..plan.graph.base[index] + track.slots() {
             // SAFETY: the track's own slots.
             let (l, r) = unsafe { Mem::pair(b.mem.slots, slot, n) };
             l.fill(0.0);
@@ -2398,6 +2442,7 @@ unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
     match &track.auto {
         None => {
             send(track, true, l, r, tl, tr, slots, (clock, &mut ramps.send, None), stem());
+            cues_before(track, l, r, slots, None, step);
             let [gain_l, gain_r] = track.gain;
             let from = track.meter.gain.get();
             if from == track.gain || from[0].is_nan() {
@@ -2427,6 +2472,7 @@ unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
                 false => None,
             };
             send(track, true, l, r, tl, tr, slots, (clock, &mut ramps.send, gate), stem());
+            cues_before(track, l, r, slots, gate, step);
             clock.ramp(&mut ramps.gain, n, |t| auto.gains(t));
             let [gl, gr] = &ramps.gain;
             l.iter_mut().zip(&gl[..n]).for_each(|(x, g)| *x *= g);
@@ -2437,6 +2483,7 @@ unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
         }
     }
     send(track, false, l, r, tl, tr, slots, (clock, &mut ramps.send, None), stem());
+    cues_after(track, l, r, slots, step);
     let peak = l.iter().zip(r.iter()).fold([0.0f32; 2], |[a, b], (x, y)| [a.max(x.abs()), b.max(y.abs())]);
     track.meter.raise(peak);
     if let Some((delay, frames)) = &track.out_delay {
@@ -2452,6 +2499,21 @@ unsafe fn run_track(index: usize, b: &Block, lane: &mut Lane) -> u64 {
     let (out_l, out_r) = unsafe { Mem::pair(b.mem.slots, graph.base[index] + track.sends.len(), n) };
     out_l.copy_from_slice(l);
     out_r.copy_from_slice(r);
+    // A solo leaves it out of the main mix while the headphones go on hearing it.
+    if !track.cues.is_empty() || track.aside {
+        let to = if track.aside { 0.0 } else { 1.0 };
+        let [mut g] = track.meter.main.get();
+        if g.is_nan() {
+            g = to;
+        }
+        if g != 1.0 || to != 1.0 {
+            for (x, y) in out_l.iter_mut().zip(out_r.iter_mut()) {
+                g = toward(g, to, step);
+                (*x, *y) = (g * *x, g * *y);
+            }
+        }
+        track.meter.main.set([g]);
+    }
     let spent = started.elapsed().as_nanos() as u64;
     track.meter.spend(spent);
     spent
@@ -2749,6 +2811,72 @@ fn send(
                     add(stem_r, from_r, send.gain);
                 }
             }
+        }
+    }
+}
+
+/// How a track's gains in a headphone mix move over a block: all three over the same frames, so
+/// that a track going from the main mix's level to one of its own is never both at once.
+#[derive(Clone, Copy)]
+struct CueGlide {
+    from: [f32; 3],
+    by: [f32; 3],
+    /// How far of the way a frame goes.
+    pace: f32,
+}
+
+impl CueGlide {
+    fn of(cue: &crate::plan::PlanCueSend, step: f32) -> Self {
+        let mut from = cue.reached.get();
+        if from[0].is_nan() {
+            from = cue.gain;
+        }
+        let by: [f32; 3] = std::array::from_fn(|k| cue.gain[k] - from[k]);
+        let most = by.iter().fold(0.0f32, |m, d| m.max(d.abs()));
+        Self { from, by, pace: if most > step { step / most } else { 1.0 } }
+    }
+
+    /// The gains of frame `i`, or what they end on after `i` frames.
+    fn at(&self, i: usize) -> [f32; 3] {
+        let way = (i as f32 * self.pace).min(1.0);
+        std::array::from_fn(|k| self.from[k] + way * self.by[k])
+    }
+}
+
+/// Begins the slots of the headphone mixes with what a track with a level of its own there
+/// brings from before its fader, under its mute lane (`gate`) if it has one.
+fn cues_before(track: &PlanTrack, l: &[f32], r: &[f32], (slots, first): (*mut f32, usize), gate: Option<&[f32]>, step: f32) {
+    for (k, cue) in track.cues.iter().enumerate() {
+        // SAFETY: the slot is the track's own, and the track is run by one thread.
+        let (to_l, to_r) = unsafe { Mem::pair(slots, first + track.sends.len() + 1 + k, l.len()) };
+        let glide = CueGlide::of(cue, step);
+        for i in 0..l.len() {
+            let [gain_l, gain_r, _] = glide.at(i + 1);
+            let open = gate.map_or(1.0, |g| g[i]);
+            to_l[i] = open * gain_l * l[i];
+            to_r[i] = open * gain_r * r[i];
+        }
+    }
+}
+
+/// Adds what a track that follows the main mix brings from after its fader, and holds the whole
+/// back until the mix's latest is there.
+fn cues_after(track: &PlanTrack, l: &[f32], r: &[f32], (slots, first): (*mut f32, usize), step: f32) {
+    for (k, cue) in track.cues.iter().enumerate() {
+        // SAFETY: as in `cues_before`.
+        let (to_l, to_r) = unsafe { Mem::pair(slots, first + track.sends.len() + 1 + k, l.len()) };
+        let glide = CueGlide::of(cue, step);
+        for i in 0..l.len() {
+            let [.., gain] = glide.at(i + 1);
+            to_l[i] += gain * l[i];
+            to_r[i] += gain * r[i];
+        }
+        let end = glide.at(l.len());
+        // On it exactly, not a rounding away for ever.
+        cue.reached.set(if l.len() as f32 * glide.pace >= 1.0 { cue.gain } else { end });
+        if let Some((delay, frames)) = &cue.delay {
+            // SAFETY: the track's own delay line, run by this thread alone.
+            unsafe { delay.get() }.run(to_l, to_r, *frames);
         }
     }
 }

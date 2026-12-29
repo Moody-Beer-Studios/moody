@@ -11,7 +11,7 @@ use crate::plan::{Held, Reached};
 use crate::processor::MAX_BLOCK;
 use moody_dsp::fx::{Fx, Readout, board as dsp_board, builtin, builtin_at, builtin_or_node_at, drums};
 use moody_model::board::{BOARD, Board, IN, OUT, ValueKey};
-use moody_model::{FxId, FxKind, FxSlot, Pad, PadSound, SendId, TrackId};
+use moody_model::{CueId, FxId, FxKind, FxSlot, Pad, PadSound, SendId, TrackId};
 use std::cell::UnsafeCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -298,6 +298,8 @@ impl Delay {
 pub(crate) enum Edge {
     Out(TrackId),
     Send(SendId),
+    /// A track into a headphone mix.
+    Cue(CueId, TrackId),
 }
 
 struct Instance {

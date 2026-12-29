@@ -316,6 +316,11 @@ Decisions:
   render's compile has no device, so such a track is never in the master file; its stem
   taps it as any other. The processor writes the master and each output bus into the
   device's interleaved channels, a pair as left and right, one channel as their halved sum.
+- Headphone mixes (`ProjectProps::cues`): a bus each after the device outputs' (`Plan::cues`),
+  as late as the master's output, summing what each track brings from before its fader (a
+  level of its own there) or after it (as in the main mix). Compiled only for a device,
+  never for a render. Under a solo the tracks it leaves out run on for these buses alone
+  (`past_solo`); outputs the device lacks leave a mix silent.
 - Channel formats (E-8): `TrackProps.format` (`ChannelFormat`, mono or stereo, not written
   for stereo). Buses stay stereo pairs; a mono track's bus is folded to its left (halved
   sum) after its own content is added, run through its chain with `Fx::process_mono` (the
