@@ -54,7 +54,15 @@ impl Helper {
 
     /// Starts the helper unless it runs, its frames going to `pads`.
     pub(super) fn listen(&self, pads: &Arc<Mutex<Pads>>) {
-        let Some(helper) = HELPERS.into_iter().find(|p| Path::new(p).exists()) else {
+        self.listen_to(&HELPERS, pads);
+    }
+
+    fn listen_to(&self, helpers: &[&str], pads: &Arc<Mutex<Pads>>) {
+        // It runs, or its installer does, which goes on as the helper: not there yet is not missing.
+        if !matches!(self.inner().state, State::Off) {
+            return;
+        }
+        let Some(helper) = helpers.iter().find(|p| Path::new(p).exists()) else {
             need(pads, Needs::Installing);
             return;
         };
@@ -66,6 +74,7 @@ impl Helper {
     /// Runs the installer, which goes on as the helper: one question for both.
     pub(super) fn set_up(&self, pads: &Arc<Mutex<Pads>>, needs: Option<Needs>) {
         let Some(installer) = installer() else { return };
+        lock(pads).setting_up = needs;
         let mut ask = pkexec();
         ask.arg(installer).arg("--then-play");
         self.start(ask, pads, needs);
@@ -80,6 +89,10 @@ impl Helper {
         let mut child = match command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn() {
             Ok(child) => child,
             Err(why) => {
+                {
+                    let mut pads = lock(pads);
+                    (pads.needs, pads.setting_up) = (needs, None);
+                }
                 refuse(pads, format!("The system could not be asked for the trackpad: pkexec: {why}"));
                 return;
             }
@@ -145,6 +158,7 @@ impl Helper {
             let mut pads = lock(pads);
             let ready = std::mem::take(&mut pads.taken);
             pads.needs = pads.needs.or(needs.filter(|_| !ready));
+            pads.setting_up = None;
         }
         refuse(pads, why);
     }
@@ -177,11 +191,7 @@ impl Helper {
                 match Said::read(&String::from_utf8_lossy(&line)) {
                     Some(Said::Ready(VERSION)) => {
                         self.inner().state = State::Ready(Instant::now());
-                        let mut pads = lock(pads);
-                        pads.taken = true;
-                        if let Some(ctx) = &pads.repaint {
-                            ctx.request_repaint();
-                        }
+                        lock(pads).ready();
                     }
                     Some(Said::Ready(_)) => {
                         need(pads, Needs::Updating);
@@ -302,6 +312,17 @@ mod tests {
         until("a refusal", || lock(&pads).refused);
         assert!(!lock(&pads).taken);
         assert_eq!(lock(&pads).needs, Some(Needs::Updating), "the view offers to update it");
+    }
+
+    #[test]
+    fn while_it_is_being_set_up_it_is_not_missing() {
+        let (helper, pads) = started("read a; echo ready 1; read b");
+        // The view plays from the click on, and asks for the helper, which is not there yet.
+        helper.listen_to(&["/nowhere/moody-trackpad"], &pads);
+        assert_eq!(lock(&pads).needs, None, "the installer is at it");
+        helper.inner().tell.as_mut().expect("it listens").write_all(b"go\n").expect("it is told");
+        until("it is set up", || lock(&pads).taken);
+        assert_eq!(lock(&pads).needs, None);
     }
 
     #[test]

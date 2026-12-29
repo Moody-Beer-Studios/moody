@@ -113,6 +113,20 @@ fn a_trackpad_whose_helper_is_missing_is_explained_with_a_button_that_sets_it_up
         assert!(rig.app.trackpad_plays(), "it plays once it is set up");
         assert!(rig.editor().trackpad.is_some_and(|tp| tp.setup.is_none() && !tp.layouts.is_empty()));
     }
+
+    // While the system asks the view says so, and it says when it is done.
+    rig.app.trackpad_set_up(false);
+    rig.frame(vec![], NONE);
+    let tp = rig.editor().trackpad.unwrap();
+    assert!(tp.setup.is_none() && tp.layouts.is_empty(), "nothing to press a second time");
+    assert!(rig.texts_in(tp.side).iter().any(|s| s.contains("Waiting for your password")), "{:?}", rig.texts_in(tp.side));
+    rig.look_at("waiting", rig.editor().zone);
+    rig.app.trackpad_set_up(true);
+    rig.frame(vec![], NONE);
+    rig.frame(vec![], NONE);
+    assert!(rig.app.trackpad_plays() && !rig.editor().trackpad.unwrap().layouts.is_empty());
+    assert!(rig.status().iter().any(|s| s == "The trackpad is set up: put a finger down to play"), "{:?}", rig.status());
+    rig.look("done");
 }
 
 #[test]

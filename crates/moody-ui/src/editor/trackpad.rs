@@ -220,6 +220,12 @@ impl App {
         self.trackpad.pads().needs = Some(if old { Needs::Updating } else { Needs::Installing });
     }
 
+    /// For the tests: the helper is being set up, or is done.
+    pub fn trackpad_set_up(&mut self, done: bool) {
+        let mut pads = self.trackpad.pads();
+        if done { pads.ready() } else { pads.setting_up = Some(Needs::Installing) }
+    }
+
     /// For the tests: where the song is for a held finger's repeats, on the tests' times.
     pub fn trackpad_clock(&mut self, at: f64, beat: f64, per_sec: f64, step: f64) {
         self.trackpad.pads().clock = Clock { at, beat, per_sec, step };
@@ -243,6 +249,11 @@ impl App {
         }
         if self.trackpad.pads().needs.is_some() {
             self.editor.trackpad.setting = true;
+        }
+        let set_up = self.trackpad.pads().take_set_up();
+        if let Some(what) = set_up {
+            let done = if what == Needs::Installing { "The trackpad is set up" } else { "The trackpad's helper is updated" };
+            self.message = format!("{done}: put a finger down to play");
         }
         let plays = shown.as_ref().filter(|_| !self.editor.trackpad.setting);
         let track = plays.map(|(_, track, _)| *track);
@@ -331,6 +342,9 @@ impl App {
                 let at = pos2(side.left(), (side.top() + words).min(side.bottom() - SETUP_H).max(side.top()));
                 out.setup = Some(Rect::from_min_size(at, vec2(SETUP_W, SETUP_H)));
             }
+            return out;
+        }
+        if self.trackpad.pads().setting_up.is_some() {
             return out;
         }
         let mut y = side.top() + LABEL_H;
@@ -613,13 +627,20 @@ impl App {
         }
 
         let side = tp.side;
-        let needs = self.trackpad.pads().needs;
-        if let Some(needs) = needs {
+        let (needs, setting_up) = {
+            let pads = self.trackpad.pads();
+            (pads.needs, pads.setting_up)
+        };
+        if let Some(needs) = needs.or(setting_up) {
             let title = match needs {
                 Needs::Installing => "Set up the trackpad",
                 Needs::Updating => "Update the trackpad's helper",
             };
             let how = match (needs, tp.setup.is_some()) {
+                _ if setting_up.is_some() => {
+                    "Waiting for your password: the system asks for it in a window of its own.\n\nThe trackpad plays as \
+                     soon as it is done."
+                }
                 (_, false) => "Its installer is not beside this Moody: the docs say how, under Playing on the trackpad.",
                 (Needs::Installing, _) => {
                     "Linux keeps your fingers on the trackpad from every app. Moody has a small helper that reads them, \

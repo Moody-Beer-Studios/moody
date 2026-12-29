@@ -239,6 +239,10 @@ pub struct Pads {
     /// It went wrong just now, and the window has not said so yet.
     refused: bool,
     pub needs: Option<Needs>,
+    /// What is being done of that now: the installer runs, or the system asks for the password.
+    pub setting_up: Option<Needs>,
+    /// It was done just now, and the window has not said so yet.
+    set_up: Option<Needs>,
     /// The desktop hears nothing of the trackpad while it plays (Linux): a click is a mouse's.
     taken: bool,
     /// Every message sent, for the tests.
@@ -268,6 +272,8 @@ impl Default for Pads {
             trouble: None,
             refused: false,
             needs: None,
+            setting_up: None,
+            set_up: None,
             taken: false,
             #[cfg(test)]
             sent: Vec::new(),
@@ -525,6 +531,21 @@ impl Pads {
         if let Some(ctx) = &self.repaint {
             ctx.request_repaint();
         }
+    }
+
+    /// The helper has the trackpad: it plays from now on.
+    pub fn ready(&mut self) {
+        self.taken = true;
+        self.needs = None;
+        self.set_up = self.setting_up.take();
+        if let Some(ctx) = &self.repaint {
+            ctx.request_repaint();
+        }
+    }
+
+    /// What was set up just now, once.
+    pub fn take_set_up(&mut self) -> Option<Needs> {
+        self.set_up.take()
     }
 
     /// Why the trackpad cannot play, once each time it is asked for.
