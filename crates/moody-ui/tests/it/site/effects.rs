@@ -328,6 +328,7 @@ fn write((project, media): (Project, Media), name: &str, secs: f64) {
         from: 0.0,
         to: secs,
         route: vec![],
+        count_in: 0,
         name: name.into(),
         base: name.into(),
         path: path.clone(),

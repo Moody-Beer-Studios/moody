@@ -365,6 +365,57 @@ fn a_shared_song_renders_byte_for_byte_the_same_under_another_home_with_the_orig
     assert!(std::fs::read(&written(&out)[0]).unwrap() == mine, "the same sound");
 }
 
+/// Gives the song a click over it and a pedal with a program at each section.
+fn with_a_show(song: &mut Song) {
+    for name in ["Click", "Helix"] {
+        let mut track = Track::new(name);
+        let item = match name {
+            "Click" => Item::click(ClickPattern::default(), 0.0, 2.0),
+            _ => {
+                track.props.midi_out = Some(MidiOut { port: "Helix".into(), channel: 0 });
+                let at = |at, value| Control { at, ch: 0, kind: ControlKind::Program { bank: None }, value };
+                // At 120 the chorus, a second in, is on the third beat.
+                Item::new_midi(Clip::new(vec![], vec![at(0, 3), at(2 * PPQ, 4)]), 0.0, 2.0)
+            }
+        };
+        track.lanes[0].items.push(item);
+        let slot = TrackSlot { parent: Parent::Root, index: song.project.tracks.len() };
+        Op::InsertTrack { slot, track }.apply(&mut song.project).unwrap();
+    }
+    song.store.save(&song.project).unwrap();
+}
+
+#[test]
+fn moody_render_counts_in_lists_the_cues_and_checks_a_shows_files() {
+    let mut song = song();
+    with_a_show(&mut song);
+    let out = song.render(&["--cues", "--count-in", "1"]);
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    let lines: Vec<Vec<&str>> = said.lines().map(|l| l.split_whitespace().collect()).collect();
+    assert_eq!(lines[1], ["count-in", "0:00.000", "Helix,", "channel", "1:", "program", "3"], "{said}");
+    assert_eq!(lines[2][..3], ["1.3.00", "0:03.000", "Chorus"], "{said}");
+    assert!(!song.store.dir().join("Renders").exists(), "nothing is written");
+
+    let args = ["--source", "all-stems", "--count-in", "1", "--check", "--tail", "0"];
+    let out = song.render(&args);
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{stderr}");
+    assert_eq!(written(&out).len(), 4);
+    assert!(written(&out)[..3].iter().all(|p| frames(p) == 4 * RATE as usize), "a bar at 120 and the song");
+    assert!(stderr.contains("4 files read back: the lengths are right"), "{stderr}");
+
+    // A muted click: told before, and its silent file fails.
+    let click = song.project.tracks.iter().find(|t| t.props.name == "Click").unwrap();
+    let props = TrackProps { mute: true, ..click.props.clone() };
+    Op::SetTrack { id: click.id, props }.apply(&mut song.project).unwrap();
+    song.store.save(&song.project).unwrap();
+    let out = song.render(&args);
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("“Click” is muted: its file is silent") && stderr.contains("is silent"), "{stderr}");
+    assert!(!song.render(&["--count-in", "9"]).status.success());
+}
+
 #[test]
 fn a_printed_track_renders_as_it_did_live_with_its_sends_its_tail_and_a_track_with_latency_beside_it() {
     let song = song();

@@ -41,7 +41,7 @@ pub use remote::{
     BlockCosts, EditorLook, EditorTry, HOST_ENV, HelperConfig, Hosting, Patience, SERVE_HOST, default_host_helper,
     helpers_crashed, host_and_exit, serve_host_if_asked,
 };
-pub use render::{Headless, RenderPlugins, RenderTask, headless};
+pub use render::{Headless, RenderPlugins, RenderTask, cues, headless};
 pub use scan::{
     BundleScan, Outcome, Progress, SERVE_SCAN, Scan, ScanConfig, ScanReport, default_dirs, default_helper, find_bundles,
     load_cache, prime_cache, scan_and_exit, serve_scan_if_asked,

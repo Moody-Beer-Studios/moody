@@ -42,6 +42,7 @@ mod reference;
 mod render;
 mod reverse;
 mod ripple;
+mod show;
 mod simulated;
 mod takes;
 mod tune;

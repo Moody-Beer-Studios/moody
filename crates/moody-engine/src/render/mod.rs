@@ -11,19 +11,25 @@
 //! top-level tracks, taken before the master, add up to the master bus (`Tap`). A stem
 //! goes through the master's fx and fader when the job says so.
 
+mod countin;
 mod encode;
 pub mod midifile;
 mod missing;
 mod names;
 mod preset;
 mod run;
+mod show;
+mod verify;
 
+pub use countin::MAX_COUNT_IN;
 pub use missing::{Lacking, Missing};
 pub use names::{TOKENS, expand, file_names, today, unknown_tokens};
 pub use preset::{Place, Preset, RangeSpec, SourceSpec, presets_in};
 #[cfg(target_os = "macos")]
 pub use run::render_class;
 pub use run::{COLUMNS, Clip, FileResult, Job, Outcome, Progress, Reading, Running, Watch, Wave, run, run_on};
+pub use show::{Cue, Note, NoteKind};
+pub use verify::{Checked, Fault};
 // The model's own, so that a caller needs no other crate to read what a .mid holds.
 pub use midifile::{has_midi, no_audio, song, song_of_route, tracks_of};
 pub use moody_model::smf;
@@ -311,6 +317,9 @@ pub struct Settings {
     pub normalize_each: bool,
     /// What becomes of a render whose files would miss something (`Job::missing`).
     pub missing: WhenMissing,
+    /// Bars counted in before every range, in every file: the click tracks count, the rest is
+    /// silent, and a `.mid` starts as much earlier. At most `MAX_COUNT_IN`.
+    pub count_in: u32,
 }
 
 /// What to do when a file would be without something it plays.
@@ -415,6 +424,7 @@ impl Default for Settings {
             normalize: Normalize::Off,
             normalize_each: false,
             missing: WhenMissing::Ask,
+            count_in: 0,
         }
     }
 }
@@ -584,6 +594,8 @@ pub struct Planned {
     /// The stretches played from `from`, one after another, when the range is an
     /// arrangement (`Scope::route`); empty for the song as it lies from `from` to `to`.
     pub route: Vec<(f64, f64)>,
+    /// The bars counted in before `from` (`Settings::count_in`).
+    pub count_in: u32,
     /// The file's name, and where it goes.
     pub name: String,
     /// The name the pattern gave, before a number kept it apart from another file.
@@ -598,7 +610,7 @@ impl Planned {
     /// An audio file of `source` over `range`.
     #[allow(clippy::too_many_arguments)]
     pub fn audio(source: Source, range: Range, from: f64, to: f64, name: String, base: String, path: PathBuf) -> Planned {
-        Planned { source, range, from, to, route: Vec::new(), name, base, path, kind: FileKind::Audio, note: None }
+        Planned { source, range, from, to, route: Vec::new(), count_in: 0, name, base, path, kind: FileKind::Audio, note: None }
     }
 
     pub fn is_midi(&self) -> bool {

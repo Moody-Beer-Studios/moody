@@ -128,7 +128,7 @@ fn factory() -> FxFactory {
     })
 }
 
-fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
+pub(crate) fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
     let params: BTreeMap<String, f64> = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
     FxSlot::new(FxKind::Builtin { name: name.into(), version: 1, params })
 }
@@ -153,7 +153,7 @@ fn sine(secs: f64, rate: u32, hz: f64, amp: f64) -> Vec<f32> {
 }
 
 pub(crate) struct Song {
-    project: Project,
+    pub(crate) project: Project,
     media: Media,
 }
 
@@ -209,14 +209,14 @@ impl Song {
         change(&mut self.project.props.master);
     }
 
-    fn section(&mut self, name: &str, start: f64, len: f64) -> SectionId {
+    pub(crate) fn section(&mut self, name: &str, start: f64, len: f64) -> SectionId {
         let section = Section::new(name, start, len);
         let id = section.id;
         self.project.props.sections.push(section);
         id
     }
 
-    fn scope<'a>(&'a self, selection: Option<(f64, f64)>) -> Scope<'a> {
+    pub(crate) fn scope<'a>(&'a self, selection: Option<(f64, f64)>) -> Scope<'a> {
         Scope { project: &self.project, selection, name: "Night Bus", date: "2026-11-13", rate: RATE }
     }
 
@@ -318,7 +318,7 @@ pub(crate) fn read(path: &Path) -> (Vec<f32>, Vec<f32>, u32) {
     (l, r, rate)
 }
 
-fn float(tail: f64) -> Settings {
+pub(crate) fn float(tail: f64) -> Settings {
     Settings { depth: Depth::Float32, tail: Some(tail), ..Settings::default() }
 }
 
@@ -725,6 +725,7 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
             normalize: Normalize::Peak(-0.3),
             normalize_each: true,
             missing: WhenMissing::Stop,
+            count_in: 2,
         },
         sources: vec![SourceSpec::AllStems, SourceSpec::track("Lead Vox")],
         ranges: vec![RangeSpec::Song, RangeSpec::Sections],
