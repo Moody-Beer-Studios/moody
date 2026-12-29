@@ -1,17 +1,18 @@
 <article data-area="Sound and fx" data-status="proposal" data-date="">
-<h1>An effect with and without, equally loud</h1>
-<p class="line">Hear what an effect does to the sound, without the louder one winning because it is louder.</p>
-<div class="tries"><button class="chipbtn" data-demo="abwithout">Without, equally loud</button><button class="chipbtn" data-demo="abwith">With</button><button class="chipbtn" data-demo="abstart">Before anything has played</button><button class="chipbtn" data-demo="abplug">A plug-in</button></div>
+<h1>Two settings of an effect, at a fair level</h1>
+<p class="line">Go between two settings, or with and without the effect, and hear the sound change instead of the loudness.</p>
+<div class="tries"><button class="chipbtn" data-demo="abtwo">Two settings</button><button class="chipbtn" data-demo="abmatch">Matching the level</button><button class="chipbtn" data-demo="abbypass">Bypassed, as loud</button><button class="chipbtn" data-demo="abplug">A delay and a plug-in</button></div>
 <div class="what"><ul>
-<li><b>A/B in the window’s bar</b> opens a line under it: <i>With</i> and <i>Without</i>. <kbd>B</kbd> goes from one to the other. The right-click menu of the effect’s line has it too.</li>
-<li><b>Without is made as loud as With.</b> The line says by how much. The effect itself is never turned, so what comes after it hears the same level either way.</li>
-<li><b>Both are measured at the same time</b>, over the last seconds that sounded. Silence and a tail that dies away do not count, so the gain stays where it was then.</li>
-<li><b>No click and no shift in time.</b> The effect keeps running while you hear it without, and an effect with a delay of its own is lined up with the plain sound.</li>
-<li><b>Only for listening.</b> It is not saved, is no undo step and is in no render. A press on A/B or closing the window ends it, and the effect is as it was.</li>
-<li><b>One at a time.</b> Its line in the mixer and the fx list shows <i>A</i> or <i>B</i>. An instrument, a tuner or a meter has no A/B.</li>
+<li><b>A and B are two settings of one effect.</b> B begins as a copy of A. Change it, then go between them with a click or <kbd>B</kbd>.</li>
+<li><b>The one you hear is the one in the song</b>, and in a render. The other is saved with the song. A right click on A and B copies one to the other, or forgets it.</li>
+<li><b>Match sets the effect’s own level.</b> It listens for a second and a half, then turns Make-up, Output or Level so that the effect comes out as loud as what goes in.</li>
+<li><b>So bypass is fair by itself</b>, and so are A and B: each keeps its own level. There is nothing to apply afterwards, because what you compared is what you keep.</li>
+<li><b>It stays put while the song plays.</b> Match listens again only after you change a setting, so it does not flatten your dynamics. A drag on the level turns it off.</li>
+<li><b>Every effect can have it.</b> One without a level of its own gets a Level row at the bottom, a plug-in too.</li>
+<li><b>On the Compressor and the Saturator, Match takes the place of Auto</b>, which only calculates from the settings. A song that uses Auto keeps it and sounds the same.</li>
 </ul></div>
 <h2>Open questions</h2><ul class="todo">
-<li>A track’s whole chain the same way, from the chain’s switch in its fx list?</li>
-<li>Two settings of one effect against each other, instead of with and without?</li>
+<li>A track’s whole chain the same way: two chains, one matched level?</li>
+<li>Match on from the start for a new Compressor?</li>
 </ul>
 </article>

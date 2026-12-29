@@ -1,42 +1,41 @@
-# An effect with and without, equally loud
+# Two settings of an effect, at a fair level
 
-Builder details for the design page's `#compare` (proposed 2026-12-28, for issue 428). Mock part
-`window-layout/mock/48-compare.js`, demos `abwithout`, `abwith`, `abstart` and `abplug`; `B` works in the mock.
+Builder details for the design page's `#compare` (proposed 2026-12-28 for issue 428 as *with and without*, drawn again on
+2026-12-29 as two settings and a matched level). Mock part `window-layout/mock/48-compare.js`, demos `abtwo`, `abmatch`,
+`abbypass` and `abplug`. In the mock `B`, the right click on A | B, *Match* and the drags work.
 
 ## The design
 
-- **A/B in an fx window's bar**, after the bypass circle, opens a line of 32 points under the bar: *With | Without*, and at
-  its right what *Without* is turned by (`+4.2 dB`; `w/o +4.2 dB` while *With* is heard; *play to match* or
-  *measuring…* before it is known). `B` goes from one to the other while an fx is compared.
-- **Without is turned, never the effect**, so what follows in the chain hears one level.
-- One fx at a time. Its slot in the mixer and its line in the fx list carry a mark, `A` with it and `B` without.
-- It ends with a second press on A/B or when the window closes. No undo step, nothing saved, not in a render.
-- An fx that is bypassed runs while it is compared and is bypassed again after.
-- Not on an instrument, nor on what only measures (`Fx::only_measures`, the tuner).
-
-## How it matches
-
-- Both sides run at once. What goes into the fx is kept as late as the fx's latency, so both are the same passage.
-- K-weighted, in stretches of 100 ms, over the last 5 s that counted; a reading after 1.5 s. Of those, stretches 10 LU
-  under their mean are left out, as BS.1770 gates.
-- A stretch counts by the plain sound: not under −70 LUFS on either side, nor more than 20 LU under the loudest of late,
-  which is let go of by 2 LU a second. So silence and a tail leave the gain where it was, and a quieter passage that goes on is
-  matched after a few seconds.
-- The gain is at most 24 dB either way and glides (0.3 s). Going from one side to the other takes the 10 ms a bypass does.
+- **A | B in an fx window's bar**, after the bypass circle (two cells of 18 × 16). The first press on B copies A. The setting
+  heard is the fx's in the document; the other is kept beside it and saved with the song. `B` goes between them while an fx's
+  window is in front and it has two. Right click: *Copy A to B*, *Forget B*. A built-in's window is at least 236 wide for
+  it, and its track chip shows only the dot.
+- **Match** is a switch on the fx's own level row: Make-up (Compressor), Output (Saturator, Amp), Level (the drives). An fx
+  without one gets a *Level* row last, −24 to +24 dB; a plug-in has it in a line under its interface. That level is the
+  slot's, after the fx.
+- **What it does**: measures what goes in and what comes out over the same passage, and sets the level once so that both are
+  as loud. *listening…* while it does, *play to match* while nothing plays. Then the number stands, in the document, so a
+  render is what was heard. After a change of a setting it listens again. A level set by hand turns it off.
+- **So the bypass circle, A and B are equally loud** with nothing turned only for listening.
+- Match takes the place of *Auto* on the Compressor and the Saturator, which works the level out from the settings
+  (`auto_makeup`, `auto_gain`) and never listens. The parameters stay: a song that has Auto on keeps its sound.
+- Not on what only measures (the tuner, `Fx::only_measures`).
 
 ## In the code
 
-- `moody-dsp/src/matching.rs`: `Matching<N>`: `N` signals side by side, the first of which decides what counts. The
-  reference (`#reference`) can measure the mix with it.
-- `moody-engine/src/compare.rs`: `Side` (the plain sound beside an fx, on the audio thread), `Comparing` (in the rack, so
-  a render's rack has none), `Compared`. `Engine::compare`, `compare_without`, `compared`. `PlanFx::compare`;
-  `processor.rs`: `keep_plain`, `choose_side`. The track of an fx compared is live, not rendered ahead.
-- Tests: `moody-engine/tests/it/compare.rs`; to listen to: `target/tmp/listen/listen-compare/`.
+Built for the first design (PR 437), and what becomes of it:
+
+- `moody-dsp/src/matching.rs` (`Matching`): stays as it is. K-weighted stretches of 100 ms, a reading after 1.5 s, silence and
+  tails left out. The reference (`#reference`) measures the mix with it.
+- `moody-engine/src/compare.rs`, `Engine::compare`: runs both sides, lines them up by the fx's latency and measures them.
+  Match needs that and the reading (`Compared::gain_db`). Its turning of the plain sound (`compare_without`) then goes.
+- Tests: `moody-engine/tests/it/compare.rs`.
 
 ## To build
 
-- The button and the line in the window's bar (`mixer/window.rs`, `crate::kit`: a two-way switch, if the kit has none),
-  a built-in's and a plug-in's; actions `fx.compare` and `fx.compare_flip`; `B` only while one is compared.
-- The mark in the chains, the line in the fx's menu, the docs' effects page.
-- The rig should assert: the line opens and closes; `B` changes the side; closing the window, removing the fx or opening
-  another project ends it; the project and undo are untouched.
+- A level on `FxSlot` for the fx without one, and the other setting: the document's format changes, and a render has both.
+- Going from A to B: 10 ms, as a bypass, without a click; for a plug-in its state is set, which may take longer.
+- Match in the engine: measured again after a change, the level's change in the same undo step as the setting's.
+- The line and the switches in the kit, actions `fx.other_setting` and `fx.match_level`, the docs' effects page.
+- The rig should assert: B begins as A; going between them changes the document and undoes; a level set by hand turns Match
+  off; a song with Auto renders as before.
