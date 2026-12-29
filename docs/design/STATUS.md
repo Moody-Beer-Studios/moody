@@ -47,7 +47,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [What went wrong with a take](details/takemarks.md) | `#takemarks` | Built in part | PR 435: the status line says where a take clipped or dropped out, and how its round trip is known | The marks on the take and the list (the page's proposal) |
 | [Settings › Audio, laid out again](details/audioset.md) | `#audioset` | Built | 349 (design), this PR | Built as drawn (2026-12-22), with the differences in the details. Left: the MIDI ports move to Settings › MIDI with `#velocity`. |
 | [Drop the take, record again](details/retry.md) | `#retry` | Built | 405 |  |
-| [Practise a section on repeat](details/practice.md) | `#practice` | Proposed; the engine's part built | this PR | ⇧L, the settings on the loop button, the bar over the lanes, the count in the position. |
+| [Practise a section on repeat](details/practice.md) | `#practice` | Proposed; the engine's part built | PR 445 | ⇧L, the settings on the loop button, the bar over the lanes, the count in the position. |
 | [Record with your voice](details/voice.md) | `#voice` | Built, waiting for Beer to try it | 407 | Not tried with a real microphone. |
 | [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | 214, 333, 366 |  |
 | [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
