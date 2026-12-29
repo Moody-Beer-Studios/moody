@@ -1114,7 +1114,7 @@ impl Engine {
         if self.rack.comparing.let_go(!self.playing()) {
             self.recompile();
         }
-        self.referring.resumed &= !self.playing();
+        self.referring.started &= !self.playing();
         // The device is gone or runs at another rate: the song waits, as after a lost device.
         if self.referring.heard && !self.reference_fits() {
             self.referring.resume = false;
@@ -1332,16 +1332,16 @@ impl Engine {
         self.refer();
         if on {
             // A start just asked for may not have been told of yet.
-            self.referring.resume = self.playing() || self.referring.resumed;
-            if self.referring.resume {
+            let resume = self.playing() || self.referring.started;
+            if resume {
                 // To the place it was heard at, wherever the renderer lets it stop.
                 let (at, leg) = (self.pos(), self.leg());
                 self.stop();
                 self.control.send(leg.map_or(Cmd::Seek(at), |leg| Cmd::SeekLeg(at, leg)));
             }
+            self.referring.resume = resume;
         } else if std::mem::take(&mut self.referring.resume) {
             self.play();
-            self.referring.resumed = true;
         }
         on
     }
@@ -1395,10 +1395,12 @@ impl Engine {
             }
         }
         self.control.send(Cmd::Play);
+        self.referring.started = true;
     }
 
+    /// Stops the song: one that waits for the reference to end does not go on after it.
     pub fn stop(&mut self) {
-        self.referring.resumed = false;
+        (self.referring.resume, self.referring.started) = (false, false);
         self.control.send(Cmd::Stop);
     }
 

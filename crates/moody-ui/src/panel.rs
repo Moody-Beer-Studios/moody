@@ -33,10 +33,12 @@ pub(crate) enum Lower {
     Controller,
     /// The headphone mixes (`cuewindow.rs`).
     Cues,
+    /// The reference the mix is held against (`referencewindow.rs`).
+    Reference,
 }
 
 impl Lower {
-    pub const ALL: [Lower; 8] = [
+    pub const ALL: [Lower; 9] = [
         Lower::Mixer,
         Lower::Render,
         Lower::Media,
@@ -45,6 +47,7 @@ impl Lower {
         Lower::History,
         Lower::Controller,
         Lower::Cues,
+        Lower::Reference,
     ];
 
     /// As the view file keeps it.
@@ -58,6 +61,7 @@ impl Lower {
             Lower::History => "history",
             Lower::Controller => "controller",
             Lower::Cues => "headphones",
+            Lower::Reference => "reference",
         }
     }
 
@@ -81,6 +85,7 @@ impl Lower {
             Lower::History => Some(5),
             Lower::Controller => Some(6),
             Lower::Cues => Some(7),
+            Lower::Reference => Some(8),
         }
     }
 
@@ -101,6 +106,7 @@ impl Lower {
             Lower::History => "Undo history",
             Lower::Controller => "Controller",
             Lower::Cues => "Headphone mixes",
+            Lower::Reference => "Reference",
         }
     }
 
@@ -478,6 +484,7 @@ impl App {
             Lower::History => self.history_panel(ui, &painter, zone),
             Lower::Controller => self.controller_panel(ui, &painter, zone),
             Lower::Cues => self.cue_panel(ui, &painter, zone),
+            Lower::Reference => self.reference_panel(ui, &painter, zone),
         }
         self.show_tip(ui);
     }

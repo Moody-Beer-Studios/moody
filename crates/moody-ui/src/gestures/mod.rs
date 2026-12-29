@@ -39,6 +39,7 @@ pub(crate) mod navigation;
 pub(crate) mod overlays;
 pub(crate) mod panels;
 pub(crate) mod reaper;
+pub(crate) mod reference;
 pub(crate) mod ruler;
 pub(crate) mod takes;
 pub(crate) mod tracklist;
@@ -74,6 +75,8 @@ pub(crate) enum Zone {
     Controller,
     /// The headphone mixes (`cuewindow.rs`).
     Cues,
+    /// The reference the mix is held against (`referencewindow.rs`).
+    Reference,
     Palette,
     ContextMenus,
     Settings,
@@ -126,6 +129,7 @@ impl Zone {
             Zone::HistoryWindow => "Undo history",
             Zone::Controller => "MIDI controller",
             Zone::Cues => "Headphone mixes",
+            Zone::Reference => "Reference",
             Zone::Palette => "Palette",
             Zone::ContextMenus => "Context menus",
             Zone::Settings => "Settings",
@@ -344,6 +348,7 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Gesture> {
         panels::LINES,
         controller::LINES,
         cues::LINES,
+        reference::LINES,
         inspector::LINES,
         tracklist::LINES,
         overlays::LINES,

@@ -2,6 +2,7 @@
 //! context menu.
 
 use super::*;
+use crate::audio::REF;
 use crate::finer::{FINE, Finer};
 use crate::fxview::eqface;
 use crate::fxview::pair::{self, End};
@@ -180,6 +181,7 @@ impl App {
                 self.does(Kind::Click);
                 match TOGGLES.get(n) {
                     Some(id) => self.audio_command(id, &Value::Null),
+                    None if n == REF => self.toggle_reference(),
                     None => self.toggle_lower(crate::panel::Lower::Cues),
                 }
             } else if let Some((fx, row)) = monitor.fx.iter().find(|(_, r)| r.contains(p)) {
@@ -362,7 +364,9 @@ impl App {
         }
         let monitor = &layout.monitor;
         if monitor.rect.contains(p) {
-            return if monitor.buttons.iter().any(|b| b.contains(p)) {
+            return if monitor.buttons[REF].contains(p) {
+                places::MONITOR_REF
+            } else if monitor.buttons.iter().any(|b| b.contains(p)) {
                 places::MONITOR_BUTTON
             } else if let Some((_, row)) = monitor.fx.iter().find(|(_, r)| r.contains(p)) {
                 if bypass_switch(*row).contains(p) { places::MONITOR_FX_SWITCH } else { places::MONITOR_FX_NAME }
@@ -800,6 +804,10 @@ impl App {
         self.finish_level_edit(true);
         if let Some(params) = layout.params.as_ref().filter(|params| params.rect.contains(p)) {
             return self.right_in_panel(&params.clone(), p, now);
+        }
+        if layout.monitor.buttons[REF].contains(p) {
+            self.did(places::MONITOR_REF, Kind::Right);
+            return self.toggle_lower(crate::panel::Lower::Reference);
         }
         let Some(strip) = layout.strip_at(p).cloned() else { return };
         self.did(self.mixer_place(layout, p), Kind::Right);

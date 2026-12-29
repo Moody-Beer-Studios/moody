@@ -188,6 +188,25 @@ fn a_lost_device_goes_back_to_the_mix_and_starts_nothing() {
 }
 
 #[test]
+fn a_song_asked_to_play_just_before_goes_on_and_one_stopped_meanwhile_does_not() {
+    let mut engine = holding(sine(9.0), passage(&recording(&sine(2.0), 0.0, RATE), 0.0, 2.0));
+    engine.play();
+    engine.hear_reference(true);
+    engine.advance(0.5);
+    engine.hear_reference(false);
+    engine.advance(0.5);
+    engine.tick();
+    assert!(engine.playing(), "the start was not yet told of");
+    engine.hear_reference(true);
+    engine.advance(0.5);
+    engine.stop();
+    engine.hear_reference(false);
+    engine.advance(0.5);
+    engine.tick();
+    assert!(!engine.playing());
+}
+
+#[test]
 fn a_render_made_meanwhile_is_the_songs() {
     let mut doc = Doc::of(sine(4.0));
     doc.track(None, true, |_| {});
