@@ -127,7 +127,7 @@ fn step_of(hits: &[Hit], tempo: &TempoMap) -> f64 {
 
 fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
     let (n, sum) = values.fold((0, 0.0), |(n, sum), v| (n + 1, sum + v));
-    (n > 0).then(|| sum / n as f64)
+    (n > 0).then_some(sum / n as f64)
 }
 
 impl Groove {
