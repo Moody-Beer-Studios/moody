@@ -112,6 +112,8 @@ impl App {
         if self.output_missing() {
             return self.message = WAITING.into();
         }
+        // One thing at a time in the song's place.
+        self.hear_mix(false);
         self.end_hearing(true);
         let asked = self.asked(range);
         let laid = match lay_out(self.session.project(), asked) {

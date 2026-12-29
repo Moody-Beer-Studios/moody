@@ -95,6 +95,9 @@ piano_root = "#141414"
 control = "#3fb6c9"
 midi = "#b07ad8"
 
+# A finished recording heard in the mix's place; white is written on it.
+reference = "#3f8f8a"
+
 wave_ink = 0.12
 
 # Colours of new tracks, in the order they are handed out.

@@ -92,6 +92,8 @@ pub struct Theme {
     /// A Modular's control cables and ports (◆), and its MIDI ones (■).
     pub control: Color32,
     pub midi: Color32,
+    /// A finished recording heard in the mix's place: what says so, under white.
+    pub reference: Color32,
     /// How much of `text` is mixed into waveforms: bright track colours need some on a
     /// pale lane.
     pub wave_ink: f32,
@@ -101,7 +103,7 @@ pub struct Theme {
 
 /// The tokens that are colours, in the order of the built-in files.
 #[cfg(test)]
-const COLOURS: [&str; 51] = [
+const COLOURS: [&str; 52] = [
     "bg",
     "panel",
     "raise",
@@ -153,6 +155,7 @@ const COLOURS: [&str; 51] = [
     "piano_root",
     "control",
     "midi",
+    "reference",
 ];
 
 impl Theme {
@@ -245,6 +248,7 @@ impl Theme {
             "piano_root" => &mut self.piano_root,
             "control" => &mut self.control,
             "midi" => &mut self.midi,
+            "reference" => &mut self.reference,
             _ => return None,
         })
     }
@@ -446,6 +450,7 @@ pub fn builtin(name: &str) -> Option<Theme> {
         piano_root: Color32::TRANSPARENT,
         control: Color32::TRANSPARENT,
         midi: Color32::TRANSPARENT,
+        reference: Color32::TRANSPARENT,
         wave_ink: 0.0,
         tracks: Vec::new(),
     };

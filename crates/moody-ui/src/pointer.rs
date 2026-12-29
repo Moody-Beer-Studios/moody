@@ -82,6 +82,8 @@ pub(crate) enum Part {
     PracticeBar,
     /// The strip of voice commands over the foot of the lanes (`voice.rs`).
     Voice,
+    /// The bar that says the reference is heard, over the foot of the lanes (`referencewindow.rs`).
+    Reference,
     Bar,
     /// The title bar the window draws under the system's lights (macOS).
     Title,
