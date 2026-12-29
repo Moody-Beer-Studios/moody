@@ -717,10 +717,10 @@ td.k { white-space: nowrap; }
 .cpin.new::after { content: ''; position: absolute; right: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--armed); box-shadow: 0 0 0 1px var(--bg); }
 .cpop { position: absolute; z-index: 31; width: 300px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; }
 .cpop .ch { display: flex; align-items: center; gap: 6px; padding: 7px 6px 7px 10px; border-bottom: 1px solid var(--line); }
-.cpop .ct { flex: 1; min-width: 0; display: grid; }
-.cpop .ct b, .cpop .ct span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cpop .ct b { font-weight: 600; color: var(--text); }
-.cpop .ct span { font-size: 10.5px; color: var(--dim); }
+.cpop .cphead { flex: 1; min-width: 0; display: grid; }
+.cpop .cphead b, .cpop .cphead span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpop .cphead b { font-weight: 600; color: var(--text); }
+.cpop .cphead span { font-size: 10.5px; color: var(--dim); }
 .cpop .cms { max-height: 230px; overflow-y: auto; padding: 8px 10px 2px; display: grid; gap: 8px; scrollbar-width: thin; }
 .cm .cw { display: flex; gap: 6px; align-items: baseline; font-size: 10.5px; color: var(--dim); }
 .cm .cw b { font-weight: 600; color: var(--text); }

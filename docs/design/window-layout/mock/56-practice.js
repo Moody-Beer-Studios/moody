@@ -9,7 +9,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .prc .r { display: grid; grid-template-columns: 72px auto 1fr; align-items: center; gap: 8px; height: 32px; color: var(--dim); } .prc .r > .m { font: 11px var(--f-mono); text-align: right; }
 .prc .st { display: inline-flex; align-items: center; background: var(--groove); border-radius: 5px; height: 24px; } .prc .st b { min-width: 46px; text-align: center; font: 500 12px var(--f-mono); color: var(--text); } .prc .st.n b { min-width: 24px; }
 .win .prc .st button { all: unset; width: 22px; height: 24px; text-align: center; color: var(--dim); cursor: pointer; border-radius: 5px; } .win .prc .st button:hover { color: var(--text); background: var(--btn); }
-.prc .sg { display: inline-flex; background: var(--groove); border-radius: 5px; padding: 2px; } .win .prc .sg button { all: unset; height: 20px; padding: 0 9px; border-radius: 4px; color: var(--dim); cursor: pointer; } .win .prc .sg button.on { background: var(--btn); color: var(--text); font-weight: 600; }
+.prc .prseg { display: inline-flex; background: var(--groove); border-radius: 5px; padding: 2px; } .win .prc .prseg button { all: unset; height: 20px; padding: 0 9px; border-radius: 4px; color: var(--dim); cursor: pointer; } .win .prc .prseg button.on { background: var(--btn); color: var(--text); font-weight: 600; }
 .prc .sum { margin: 8px 0 12px; color: var(--dim); line-height: 1.45; }
 .win .prc .go { all: unset; box-sizing: border-box; width: 100%; height: 30px; border-radius: 6px; background: var(--accent); color: var(--bg); font-weight: 600; text-align: center; cursor: pointer; }
 .prbar { position: absolute; z-index: 8; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 7px 0 14px; border-radius: 9px; background: var(--panel); border: 1px solid var(--accent); color: var(--text); font-size: 12px; box-shadow: var(--shadow); white-space: nowrap; }
@@ -49,7 +49,7 @@ Object.assign(ACT2, {
 });
 const prStep = (k, v, d, cls = '') => `<span class="st ${cls}"><button data-act="prset" data-v="${k}:-${d}">−</button><b>${v}</b><button data-act="prset" data-v="${k}:${d}">+</button></span>`;
 const prCard = () => { const r = prRange(); return `<h6>Practise<small>${r ? prBars(r) : 'no range'}</small></h6>
-  <div class="r"><span>Count in</span><span class="sg">${[[0, 'Off'], [1, '1 bar'], [2, '2 bars']].map(([n, t]) => `<button class="${PR.count === n ? 'on' : ''}" data-act="prcount" data-v="${n}">${t}</button>`).join('')}</span><span></span></div>
+  <div class="r"><span>Count in</span><span class="prseg">${[[0, 'Off'], [1, '1 bar'], [2, '2 bars']].map(([n, t]) => `<button class="${PR.count === n ? 'on' : ''}" data-act="prcount" data-v="${n}">${t}</button>`).join('')}</span><span></span></div>
   <div class="r"><span>Start at</span>${prStep('from', PR.from + '%', 5)}<span class="m">${prBpm(PR.from)}</span></div>
   <div class="r"><span>Go to</span>${prStep('to', PR.to + '%', 5)}<span class="m">${prBpm(PR.to)}</span></div>
   <div class="r" ${PR.from === PR.to ? 'style="opacity:.4"' : ''}><span>${prWay() < 0 ? 'Slower by' : 'Faster by'}</span>${prStep('by', PR.by + '%', 1)}<span></span></div>
