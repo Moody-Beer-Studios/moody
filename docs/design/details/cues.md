@@ -1,7 +1,7 @@
 # A headphone mix for each musician
 
 Builder details for the design page's `#cues` (a mix a musician, each the main mix but for the levels moved in it; issue
-#427). Proposed 2026-12-29. The engine's part is built; the window's waits for the decision. Mock states *Two mixes*, *The
+#427). Decided 2026-12-29, as drawn, and built. Mock states *Two mixes*, *The
 interface is unplugged*, *Listening to the drummer's* and *The first one* (`window-layout/mock/58-cues.js`).
 
 ## What was there
@@ -37,18 +37,15 @@ project's own, built from the same parts of the engine.
 - `moody-engine/src/plan.rs`: `PlanCue`, `PlanCueSend`, `past_solo`. `processor.rs`: `cues_before`, `cues_after`, `hear_cue`.
 - `Engine::hear_cue` and `heard_cue`: what is listened to is the engine's, not the project's.
 - `moody-engine/tests/it/cues.rs`.
+- `moody-core/src/cues.rs`: the actions `cue.add`, `cue.rename`, `cue.duplicate`, `cue.remove`, `cue.set_output`,
+  `cue.set_gain`, `cue.toggle_mute`, `cue.set_level`, `cue.toggle_track`, `cue.reset`. A mix is named by its id or its name.
+  `free_outputs` is the next pair that neither the master, a track nor a mix plays to. Tests in `moody-core/tests/it/cues.rs`.
+- Duplicating a track copies its levels in the mixes (`actions/tracks.rs`). A template brings the mixes, without the levels of
+  tracks left out (`templates.rs`); *Import tracks* leaves them out, as it is the other song's musicians they are for.
+- `moody-ui/src/cuewindow.rs`: the window (`Lower::Cues`), `cue_layout`, a level's drag (one undo step, `Escape` puts it back),
+  the name typed in place, `view.headphone_mixes`, `monitor.hear_cue`, `cues_not_there` (in `App::audio_notices`).
+- `moody-draw/src/kit/level.rs`, `mix`: a level in a mix, by how it stands (`Stands`). `gestures/cues.rs`: the lines.
+- *Phones*: `timeline/pinned.rs` in the monitor's row, `audio.rs` in the mixer's monitor strip.
+- `moody-ui/tests/it/window/cues.rs`.
 
-## To build
-
-- Actions: `view.headphone_mixes`; `cue.add`, `cue.rename`, `cue.duplicate`, `cue.remove`, `cue.set_output`, `cue.set_gain`,
-  `cue.toggle_mute`, `cue.set_level`, `cue.toggle_track`, `cue.reset`; `monitor.hear_cue`. A drag is one undo step.
-- The window, its columns and level blocks (the io list's, `Rails::Band`), and *Phones* in the monitor's row and strip; lines
-  in the table of gestures.
-- The outputs that are not there: `App::audio_notices` says which mix is silent, beside the tracks' own.
-- If every level is to be the mix's own from the start, `cue.add` writes each top-level track's fader as its level, and so
-  does adding a track; the engine stays as it is.
-- Copying a track copies its levels; a template and *Import tracks* bring the mixes or leave them out (to decide).
-- The rig should assert: a drag in a mix changes that mix alone and undoes in one step; a double click goes back to the main
-  mix's level; with the interface gone the button and the status line say so; listening ends with the window's *Listen* or
-  when the mix is removed.
-- The user docs: a section on headphones in the page on recording, and the sentence in `tracks.html` on the drummer's click.
+Not tried yet: an interface with more than two outputs, and people playing on it.

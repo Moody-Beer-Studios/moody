@@ -19,7 +19,7 @@ use egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points: two columns, since a texture is no taller than 8192 pixels. No
 /// taller than its rows need, or a slow software renderer (Windows on CI) times out on it.
-pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2430.0);
+pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2480.0);
 const COLUMN: f32 = 1060.0;
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
@@ -309,6 +309,23 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         let shows = level::Level { now: [-20.0; 2], hold: [-14.0; 2], rails: level::Rails::Band, clip: false, volume: -9.0 };
         level::draw(p, &t, r, &shows, state);
         level::value_in(p, &t, r, shows.volume, state == State::Press);
+        rows.caption(r, caption);
+    }
+
+    // A track's level in a headphone mix, in each way it can stand.
+    let at = rows.row("level::mix", "kit/level.rs · #cues", 34.0);
+    let stands = [
+        (level::Stands::Main, State::Rest, "main mix"),
+        (level::Stands::Follows, State::Rest, "follows"),
+        (level::Stands::Follows, State::Hover, "follows, hover"),
+        (level::Stands::Own, State::Rest, "its own"),
+        (level::Stands::Added, State::Rest, "added"),
+        (level::Stands::Nothing, State::Rest, "nothing"),
+        (level::Stands::Out, State::Rest, "left out"),
+    ];
+    for (n, (stands, state, caption)) in stands.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * 116.0, at.y, 104.0, 18.0);
+        level::mix(p, &t, r, stands, -6.0, state);
         rows.caption(r, caption);
     }
 

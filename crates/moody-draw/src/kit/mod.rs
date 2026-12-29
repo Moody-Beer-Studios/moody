@@ -39,6 +39,7 @@
 //! | pan knob | `knob.rs` | Track Headers Compared `#try`, `mixer` | as built |
 //! | fader with its meter in the travel (a strip); a groove and a cap (the monitor strip) | `fader.rs` | `mixer` | as built |
 //! | level block: a header's meter and volume in one, its thin form, and in a list with its value in it (`value_in`) | `level.rs` | Track Headers Compared `#try` | as built |
+//! | a track's level in a headphone mix: the main mix's, following it, the mix's own, added, left out (`mix`) | `level.rs` | `cues` | as built |
 //! | level meter | `meter.rs` | `mixer` | as built |
 //! | labelled value, a value being typed, a filter | `value.rs` | `top`, `hiding` | as built |
 //! | an automation row's header: its dot, the mark after its name, the snowflake of a frozen row, the cross, the words of the add row; the value's bar with its text; a name on as many lines as fit | `button.rs`, `value.rs` | Track Headers Compared `#try` (`autoRows`) | as built |

@@ -11,6 +11,7 @@ mod clip;
 mod comments;
 mod controllers;
 mod crossfades;
+mod cues;
 mod document;
 mod draft;
 mod drums;

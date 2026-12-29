@@ -63,6 +63,9 @@ pub(crate) enum Target {
     Master,
     /// The monitor's row under the tracks.
     Monitor,
+    /// The head of a headphone mix, and the outputs it plays to.
+    Cue(moody_model::CueId),
+    CueOutput(moody_model::CueId),
     /// An fx and a send on a strip; a plug-in's fx offers its editor too.
     Fx(FxId),
     Plugin(FxId),
@@ -403,6 +406,8 @@ const MONITOR: &[&str] = &[
     "monitor.add_fx",
     "monitor.toggle_fx_bypass",
     "-",
+    crate::cuewindow::TOGGLE,
+    "-",
     TOGGLE_HIDDEN,
 ];
 /// On the master and the monitor: hides or shows the row of that one under the tracks.
@@ -562,6 +567,8 @@ impl Target {
             | Target::Messages
             | Target::UndoHistory
             | Target::Controllers
+            | Target::Cue(_)
+            | Target::CueOutput(_)
             | Target::Control(_)
             | Target::Switch
             | Target::Loading
@@ -716,6 +723,8 @@ impl App {
             Target::Messages => "Messages".into(),
             Target::UndoHistory => "Undo".into(),
             Target::Controllers => "MIDI controller".into(),
+            Target::Cue(id) => self.cue_heading(id)?,
+            Target::CueOutput(id) => format!("{} plays to", self.cue_heading(id)?),
             Target::Control(source) => self.control_heading(source),
             Target::Switch => self.switch_heading()?,
             Target::Loading => "Plug-ins".into(),
@@ -773,6 +782,8 @@ impl App {
             Target::Messages => lines = self.message_history_lines(),
             Target::UndoHistory => lines = self.undo_lines(),
             Target::Controllers => lines = self.controller_lines(),
+            Target::Cue(id) => lines = self.cue_lines(id),
+            Target::CueOutput(id) => lines = self.cue_output_lines(id),
             Target::Control(source) => lines = self.control_lines(source),
             Target::Switch => lines = self.switch_lines(),
             Target::Loading => lines = self.loading_lines(),
@@ -1244,6 +1255,11 @@ impl App {
             menu.whole = None;
         }
         true
+    }
+
+    /// Whether the list of the outputs of the headphone mix `id` is open.
+    pub(crate) fn cue_output_open(&self, id: moody_model::CueId) -> bool {
+        self.context.as_ref().is_some_and(|menu| menu.target == Target::CueOutput(id))
     }
 
     /// Runs a line of the menu that hung from `at`. "Set track colour…" opens the colour

@@ -107,7 +107,7 @@ fn the_monitor_strip_dims_monos_and_mutes_what_is_heard_and_not_the_master() {
     let monitor = rig.mixer().monitor;
     assert_eq!(
         rig.texts_in(monitor.rect),
-        ["Dim", "Mono", "Swap", "Mute", "+ fx", "6", "0", "12", "24", "∞", "0.0 dB", "Monitor"]
+        ["Dim", "Mono", "Swap", "Mute", "Phones", "+ fx", "6", "0", "12", "24", "∞", "0.0 dB", "Monitor"]
     );
     let undo = rig.undo_title();
     rig.key(Key::Space, NONE);

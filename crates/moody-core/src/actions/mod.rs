@@ -96,6 +96,7 @@ const MODULES: &[(fn() -> Vec<ActionDef>, &[(&str, &str)])] = &[
     (crate::takes::actions, &[]),
     (crate::crossfade::actions, &[]),
     (crate::mix::actions, &[]),
+    (crate::cues::actions, crate::cues::ALSO),
     (crate::replace::actions, crate::replace::ALSO),
     (crate::versions::actions, crate::versions::ALSO),
     (crate::board::actions, &[]),

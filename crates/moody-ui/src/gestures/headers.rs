@@ -40,7 +40,7 @@ pub(crate) const PIN_MASTER_LEVEL: Place = Place(Z, "Level block of the master's
 pub(crate) const PIN_MASTER_FX: Place = Place(Z, "Fx button of the master's pinned row");
 pub(crate) const PIN_MONITOR: Place = Place(Z, "Name and background of the monitor's pinned row");
 pub(crate) const PIN_MONITOR_LEVEL: Place = Place(Z, "Level block of the monitor's pinned row");
-pub(crate) const PIN_MONITOR_BUTTON: Place = Place(Z, "Mute, Dim, Mono and Swap of the monitor's pinned row");
+pub(crate) const PIN_MONITOR_BUTTON: Place = Place(Z, "Mute, Dim, Mono, Swap and Phones of the monitor's pinned row");
 pub(crate) const PIN_GRIP: Place = Place(Z, "Upper edge of a pinned row");
 pub(crate) const PIN_LANES: Place = Place(Z, "Beside the pinned rows, under the lanes");
 
@@ -193,7 +193,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeHorizontal; ResizeVertical on the thin meter"),
     on(&[PIN_MASTER_FX], Click, Keys::ANY, "Opens the list of the master's fx under the button, or closes it when it is open: the list a track's fx button opens, without the chain's switch. On the press.")
         .when("Line 2 of the master's row, in a row of 48 points: until it has a height of its own a row is 48 high while the tracks' common height is 48 or more, else 24"),
-    on(&[PIN_MONITOR_BUTTON], Click, Keys::ANY, "Toggles mute, dim, mono or swap of the monitor, on the press.")
+    on(&[PIN_MONITOR_BUTTON], Click, Keys::ANY, "Toggles mute, dim, mono or swap of the monitor, or shows or hides the headphone mixes (Phones), on the press.")
         .when("Mute is the M in the tracks' M column; Dim, Mono and Swap are words on line 2, in a row of 48 points"),
     nothing(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON], Drag, Keys::ANY, "a button acts at the press and is not dragged"),
     on(&[PIN_MASTER_FX, PIN_MONITOR_BUTTON], Hover, Keys::ANY, "The button lifts. After a rest a tooltip gives its name."),

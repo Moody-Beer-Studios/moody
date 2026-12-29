@@ -28,6 +28,7 @@ use eframe::egui::Modifiers;
 
 pub(crate) mod automation;
 pub(crate) mod controller;
+pub(crate) mod cues;
 pub(crate) mod editor;
 pub(crate) mod headers;
 pub(crate) mod inspector;
@@ -71,6 +72,8 @@ pub(crate) enum Zone {
     HistoryWindow,
     /// The MIDI controller drawn as a panel (`controller/`).
     Controller,
+    /// The headphone mixes (`cuewindow.rs`).
+    Cues,
     Palette,
     ContextMenus,
     Settings,
@@ -122,6 +125,7 @@ impl Zone {
             Zone::RenderPanel => "Render panel",
             Zone::HistoryWindow => "Undo history",
             Zone::Controller => "MIDI controller",
+            Zone::Cues => "Headphone mixes",
             Zone::Palette => "Palette",
             Zone::ContextMenus => "Context menus",
             Zone::Settings => "Settings",
@@ -339,6 +343,7 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Gesture> {
         editor::LINES,
         panels::LINES,
         controller::LINES,
+        cues::LINES,
         inspector::LINES,
         tracklist::LINES,
         overlays::LINES,

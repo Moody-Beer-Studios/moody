@@ -961,6 +961,8 @@ mod tests {
                     "board.",
                     // A drum machine's pads are its own, as a board's graph is.
                     "drums.",
+                    // A headphone mix is the project's, a level in it the one track's it was moved for.
+                    "cue.",
                 ])
                 .any(|prefix| id.starts_with(prefix))
         };

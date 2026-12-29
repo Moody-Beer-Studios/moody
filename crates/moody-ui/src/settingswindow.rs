@@ -763,7 +763,7 @@ impl App {
             _ => String::new(),
         };
         // Where the project goes that the device has no outputs for.
-        for missing in self.outputs_not_there() {
+        for missing in self.outputs_not_there().into_iter().chain(self.cues_not_there()) {
             says = format!("{says}\n{missing}");
         }
         let output = line("audio.output", "audio.choose_output", "Output", says, String::new(), "device", "default");

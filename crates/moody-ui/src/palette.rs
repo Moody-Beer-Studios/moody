@@ -344,6 +344,7 @@ impl App {
             .or_else(|| self.channel_choices(id, param))
             .or_else(|| self.render_choices(id, param))
             .or_else(|| self.audio_choices(id, param))
+            .or_else(|| self.cue_choices(id, param))
             .or_else(|| self.assistant_choices(id, param))
             .or_else(|| self.visibility_choices(id, param))
             .or_else(|| self.layout_choices(id, param))

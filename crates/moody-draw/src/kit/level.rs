@@ -333,6 +333,77 @@ pub fn value_in(painter: &Painter, t: &Theme, rect: Rect, db: f64, held: bool) {
     painter.text(at, Align2::RIGHT_CENTER, crate::levels::db_text(db), FontId::monospace(9.5), ink);
 }
 
+/// Where a track's level in a headphone mix comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stands {
+    /// The main mix's own column: the track's fader.
+    Main,
+    /// As in the main mix, and moving with it.
+    Follows,
+    /// The mix's own.
+    Own,
+    /// The mix's own, on top of what the track's folder brings.
+    Added,
+    /// Nothing of its own is heard here yet: a drag brings it.
+    Nothing,
+    /// Left out of the mix.
+    Out,
+}
+
+/// What a mix's level keeps free for its value, at its right end.
+const MIX_VALUE_W: f32 = 42.0;
+const MIX_FONT: f32 = 11.0;
+
+/// The groove of a mix's level in `rect`: what a drag goes along.
+pub fn mix_groove(rect: Rect) -> Rect {
+    Rect::from_min_max(pos2(rect.left(), rect.top() + 3.0), pos2(rect.right() - MIX_VALUE_W, rect.bottom() - 3.0))
+}
+
+/// A mix's level as its value says it: "−6.0", "+ −6.0" for one added to a folder, "+" for
+/// none.
+pub fn mix_text(stands: Stands, db: f64) -> String {
+    match stands {
+        Stands::Nothing => "+".into(),
+        Stands::Added => format!("+ {}", crate::levels::db_text(db)),
+        _ => crate::levels::db_text(db),
+    }
+}
+
+/// A track's level in a headphone mix (`#cues`): a groove with a quiet fill up to a line,
+/// and the value after it. Grey while it follows the main mix, the accent once it is the
+/// mix's own. It has no meter: it says how loud a track is let in, not what sounds.
+pub fn mix(painter: &Painter, t: &Theme, rect: Rect, stands: Stands, db: f64, state: State) {
+    let groove = mix_groove(rect);
+    painter.rect_filled(groove, R, t.groove);
+    let own = matches!(stands, Stands::Own | Stands::Added);
+    let lifted = matches!(state, State::Hover | State::Press);
+    if !matches!(stands, Stands::Nothing | Stands::Out) {
+        let x = groove.left() + (pos(db) as f32 * groove.width()).round();
+        let (fill, line) = match own {
+            true => (t.accent.gamma_multiply(0.3), t.accent),
+            false => (t.dim.gamma_multiply(0.24), if lifted { t.dim } else { t.faint }),
+        };
+        painter.rect_filled(groove.with_max_x(x), R, fill);
+        let x = x.clamp(groove.left() + 1.0, groove.right() - 1.0);
+        painter.rect_filled(Rect::from_min_max(pos2(x - 1.0, groove.top()), pos2(x + 1.0, groove.bottom())), 0.0, line);
+    }
+    if lifted {
+        painter.rect_stroke(groove, R, Stroke::new(1.0, t.line), StrokeKind::Inside);
+    }
+    let ink = match stands {
+        Stands::Own | Stands::Added => t.text,
+        Stands::Main => t.dim,
+        _ if lifted => t.dim,
+        _ => t.faint,
+    };
+    let at = pos2(rect.right(), rect.center().y);
+    let said = painter.text(at, Align2::RIGHT_CENTER, mix_text(stands, db), FontId::monospace(MIX_FONT), ink);
+    if stands == Stands::Out {
+        let y = said.center().y.round() + 0.5;
+        painter.line_segment([pos2(said.left(), y), pos2(said.right(), y)], Stroke::new(1.0, ink));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
