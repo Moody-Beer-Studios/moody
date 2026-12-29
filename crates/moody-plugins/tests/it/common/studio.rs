@@ -183,7 +183,11 @@ impl Studio {
     /// As `act`, without waiting for plug-ins to load: the frame the window runs.
     pub fn act_now(&mut self, id: &str, args: Value) {
         self.plugins.store_states(&mut self.session);
-        self.session.run(id, args).unwrap_or_else(|e| panic!("{id}: {e}"));
+        if let Err(e) = self.session.run(id, args) {
+            // A plug-in that is not there may be one whose scan went wrong: why, once seen on CI.
+            let scan = moody_plugins::load_cache(self.dirs[0].path()).unwrap_or_default();
+            panic!("{id}: {e}; the scan could not use {:?}", scan.bad().collect::<Vec<_>>());
+        }
         self.frame();
     }
 

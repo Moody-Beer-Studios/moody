@@ -553,6 +553,8 @@ fn the_files_fx_play_from_are_listed_offline_when_gone_and_relinked_by_their_nam
     // Too short for the slice played from it: not the same file, whatever its name.
     tone(&place.join("another"), "break.wav", 500.0, 0.1);
     let mut rig = Rig::reopen(&format!("{test}-reopened"), &document);
+    // The look on opening ends first: its line over the list goes then, and the rows move up.
+    rig.media_done();
     assert_eq!(rig.app.offline().len(), 6, "{:?}", rig.app.media_rows());
     rig.app.run_menu("media.panel");
     rig.frame(vec![], NONE);
