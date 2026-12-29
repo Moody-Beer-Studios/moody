@@ -10,6 +10,7 @@ mod automation;
 mod board;
 mod capture;
 mod compare;
+mod cues;
 mod decode;
 mod disk;
 mod engine;

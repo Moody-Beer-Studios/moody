@@ -12,8 +12,8 @@ use crate::warp::{GrainCache, Partners, PlanWarp};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
-    AutoLane, AutoTarget, Automation, ChannelFormat, Content, Fade, FadeShape, FxSlot, GainLine, Item, ItemId, LaneId, Output,
-    Piece, Project, StretchMode, TempoMap, Track, TrackId, Warp,
+    AutoLane, AutoTarget, Automation, ChannelFormat, Content, Cue, CueId, Fade, FadeShape, FxSlot, GainLine, Item, ItemId,
+    LaneId, Output, Piece, Project, StretchMode, TempoMap, Track, TrackId, Warp,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -48,6 +48,8 @@ pub struct Plan {
     /// The device outputs of tracks that go there instead of to the master (T-5), a bus
     /// each after the master's, in this order.
     pub(crate) hardware: Vec<PlanOut>,
+    /// The headphone mixes, a bus each after the device outputs'. Never in a render.
+    pub(crate) cues: Vec<PlanCue>,
     /// Whether any track hears the input, so that a stopped transport still mixes.
     pub(crate) monitoring: bool,
     /// The monitor fx (X-8), after the monitor section, on the master's outputs only.
@@ -76,7 +78,8 @@ pub struct Plan {
 /// the same to the bit however many threads made it.
 #[derive(Default)]
 pub(crate) struct Graph {
-    /// Each track's first slot: its sends' in their order, then its way out.
+    /// Each track's first slot: its sends' in their order, its way out, then the headphone
+    /// mixes it is in.
     pub base: Vec<usize>,
     pub slots: usize,
     /// What goes into each bus (the tracks', the master's, the device outputs'), in order.
@@ -108,7 +111,7 @@ impl Graph {
         let mut slots = 0;
         for track in tracks {
             base.push(slots);
-            slots += track.sends.len() + 1;
+            slots += track.slots();
         }
         let (mut inputs, mut deps, mut feeds) = (vec![Vec::new(); buses], vec![0; n], vec![Vec::new(); n]);
         for (from, track) in tracks.iter().enumerate() {
@@ -120,6 +123,9 @@ impl Graph {
                 }
             }
             inputs[track.out].push(Input { from, slot: base[from] + track.sends.len(), out: true });
+            for (k, cue) in track.cues.iter().enumerate() {
+                inputs[cue.to].push(Input { from, slot: base[from] + track.sends.len() + 1 + k, out: false });
+            }
             let mut to: Vec<usize> = track.sends.iter().map(|s| s.to).chain([track.out]).filter(|to| *to < n).collect();
             to.sort_unstable();
             to.dedup();
@@ -221,6 +227,10 @@ pub(crate) struct PlanTrack {
     pub gain: [f32; 2],
     /// Those that make a sound, in the track's order.
     pub sends: Vec<PlanSend>,
+    /// The headphone mixes it is in.
+    pub cues: Vec<PlanCueSend>,
+    /// Sounds for the headphones alone: a solo elsewhere leaves it out of the main mix.
+    pub aside: bool,
     /// The bus it goes to: a later track, or the master (`tracks.len()`).
     pub out: usize,
     pub out_delay: Option<(DelayCell, usize)>,
@@ -269,6 +279,32 @@ pub(crate) struct PlanSend {
     pub auto: Option<Curve>,
     pub pre: bool,
     pub delay: Option<(DelayCell, usize)>,
+}
+
+/// A headphone mix: where it goes, if the device has those outputs.
+pub(crate) struct PlanCue {
+    pub id: CueId,
+    pub out: Option<PlanOut>,
+}
+
+/// What a track brings to a headphone mix: the signal as it leaves its fader where it follows
+/// the main mix, or the one before the fader at a level of its own. Both are kept, so that one
+/// glides into the other.
+pub(crate) struct PlanCueSend {
+    /// The mix's bus.
+    pub to: usize,
+    /// Left and right before the fader, then the factor after it.
+    pub gain: [f32; 3],
+    /// Where those have got to, kept across plans.
+    pub reached: Arc<Reached<3>>,
+    pub delay: Option<(DelayCell, usize)>,
+}
+
+impl PlanTrack {
+    /// The slots it writes: its sends', its way out's and its headphone mixes'.
+    pub fn slots(&self) -> usize {
+        self.sends.len() + 1 + self.cues.len()
+    }
 }
 
 #[derive(Default)]
@@ -341,6 +377,8 @@ pub(crate) struct Meter {
     peak: [AtomicU32; 2],
     busy: AtomicU64,
     pub gain: Reached<2>,
+    /// How far its way out is open, where headphone mixes hear it past a solo (`aside`).
+    pub main: Reached<1>,
 }
 
 impl Meter {
@@ -370,6 +408,8 @@ impl Meter {
 pub(crate) struct Meters {
     by_id: HashMap<TrackId, Arc<Meter>>,
     order: Vec<(TrackId, Arc<Meter>)>,
+    /// Where each track's level in each headphone mix has got to.
+    cues: HashMap<(CueId, TrackId), Arc<Reached<3>>>,
 }
 
 impl Meters {
@@ -572,6 +612,7 @@ impl Plan {
             tracks: Vec::new(),
             master: PlanMaster { fx: Vec::new(), gain: 1.0, auto: None, out: PlanOut::MAIN },
             hardware: Vec::new(),
+            cues: Vec::new(),
             monitoring: false,
             listen_fx: Vec::new(),
             tempo: TempoMap::default(),
@@ -589,9 +630,9 @@ impl Plan {
     }
 
     /// How many bus buffers a processor needs to run it: one per track, the master and
-    /// one per device output a track goes to.
+    /// one per device output a track goes to and per headphone mix.
     pub(crate) fn buses(&self) -> usize {
-        self.tracks.len() + 1 + self.hardware.len()
+        self.tracks.len() + 1 + self.hardware.len() + self.cues.len()
     }
 
     /// Every fx of the plan, the master's, then the monitor's, last.
@@ -603,7 +644,11 @@ impl Plan {
     pub(crate) fn delays(&self) -> impl Iterator<Item = &DelayCell> {
         let tracks = self.tracks.iter();
         tracks.flat_map(|t| {
-            t.out_delay.iter().map(|(d, _)| d).chain(t.sends.iter().filter_map(|s| s.delay.as_ref().map(|(d, _)| d)))
+            t.out_delay
+                .iter()
+                .map(|(d, _)| d)
+                .chain(t.sends.iter().filter_map(|s| s.delay.as_ref().map(|(d, _)| d)))
+                .chain(t.cues.iter().filter_map(|c| c.delay.as_ref().map(|(d, _)| d)))
         })
     }
 }
@@ -756,32 +801,33 @@ impl Compiler<'_> {
 }
 
 /// The tracks of the tree in tree order, with their mute and solo as the tree passes them
-/// down (solo wins over mute; a track inside a soloed folder keeps its own mute).
-fn nodes(tracks: &[Track]) -> Vec<Node<'_>> {
-    fn walk<'a>(tracks: &'a [Track], parent: Option<usize>, out: &mut Vec<Node<'a>>) {
+/// down (solo wins over mute; a track inside a soloed folder keeps its own mute). Without
+/// `solos` as if none were soloed.
+fn nodes(tracks: &[Track], solos: bool) -> Vec<Node<'_>> {
+    fn walk<'a>(tracks: &'a [Track], solos: bool, parent: Option<usize>, out: &mut Vec<Node<'a>>) {
         for track in tracks {
             let (muted, solo) = match parent {
                 Some(p) => (out[p].muted, out[p].solo),
                 None => (false, false),
             };
-            let props = &track.props;
+            let own_solo = solos && track.props.solo;
             let index = out.len();
             out.push(Node {
                 track,
                 parent,
-                muted: !props.solo && (muted || own_mute(track)),
-                solo: solo || props.solo,
+                muted: !own_solo && (muted || own_mute(track)),
+                solo: solo || own_solo,
                 solo_below: false,
             });
-            walk(&track.children, Some(index), out);
+            walk(&track.children, solos, Some(index), out);
         }
     }
     let mut out = Vec::new();
-    walk(tracks, None, &mut out);
+    walk(tracks, solos, None, &mut out);
     // Children come after their folder, so going backwards finishes each child first.
     for i in (0..out.len()).rev() {
         if let Some(p) = out[i].parent {
-            out[p].solo_below |= out[i].solo_below || out[i].track.props.solo;
+            out[p].solo_below |= out[i].solo_below || out[i].solo;
         }
     }
     out
@@ -1003,7 +1049,7 @@ pub(crate) fn compile_metered(
     plan.listen_fx = chain(rack, &rack.listen.clone(), false, false, 2, None).0;
     rack.end();
     // Forget the tracks that are gone.
-    let Meters { by_id, order } = meters;
+    let Meters { by_id, order, .. } = meters;
     by_id.retain(|id, _| order.iter().any(|(o, _)| o == id));
     plan
 }
@@ -1096,7 +1142,7 @@ struct Flow {
 
 /// The flow of every node, which its children and the tracks that send to it decide first.
 fn flow(nodes: &[Node], sends: &[(usize, &moody_model::Send, usize)], order: &[usize]) -> Vec<Flow> {
-    let any_solo = nodes.iter().any(|n| n.track.props.solo);
+    let any_solo = nodes.iter().any(|n| n.solo);
     let mut out = vec![Flow::default(); nodes.len()];
     for &i in order {
         let node = &nodes[i];
@@ -1110,10 +1156,40 @@ fn flow(nodes: &[Node], sends: &[(usize, &moody_model::Send, usize)], order: &[u
     out
 }
 
+/// Which tracks play for the headphone mixes alone, now that a solo leaves them out of the main
+/// mix, with their `flow` as it is without the solo. A folder has one sum, for the main mix and
+/// the headphones alike, so a solo inside one is heard in both.
+fn past_solo(
+    project: &Project,
+    soloed: &[Node],
+    sends: &[(usize, &moody_model::Send, usize)],
+    order: &[usize],
+    flows: &mut [Flow],
+) -> Vec<bool> {
+    if !soloed.iter().any(|n| n.solo) {
+        return vec![false; soloed.len()];
+    }
+    // A folder comes before what is in it, so each track finds its top-level one's done.
+    let mut top: Vec<usize> = Vec::with_capacity(soloed.len());
+    for (i, node) in soloed.iter().enumerate() {
+        top.push(node.parent.map_or(i, |p| top[p]));
+    }
+    let mut heard = vec![false; soloed.len()];
+    for (i, flow) in flows.iter().enumerate() {
+        heard[top[i]] |= flow.live;
+    }
+    let free = flow(&nodes(&project.tracks, false), sends, order);
+    let aside: Vec<bool> = top.iter().map(|t| !heard[*t]).collect();
+    for (i, flow) in flows.iter_mut().enumerate().filter(|(i, _)| aside[*i]) {
+        *flow = free[i];
+    }
+    aside
+}
+
 /// The tracks whose output carries something to hear, each with whether what is on it plays:
 /// not those muted or left out by a solo.
 pub(crate) fn sounding(project: &Project) -> HashMap<TrackId, bool> {
-    let nodes = nodes(&project.tracks);
+    let nodes = nodes(&project.tracks, true);
     let sends = sends(&nodes);
     let flow = flow(&nodes, &sends, &order(&nodes, &sends));
     nodes.iter().zip(flow).filter(|(_, f)| f.live).map(|(n, f)| (n.track.id, f.own)).collect()
@@ -1121,11 +1197,14 @@ pub(crate) fn sounding(project: &Project) -> HashMap<TrackId, bool> {
 
 fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: &mut Lanes, rack: &mut Rack) -> Plan {
     let rate = compiler.rate;
-    let nodes = nodes(&project.tracks);
+    let nodes = nodes(&project.tracks, true);
     let sends = sends(&nodes);
     let order = order(&nodes, &sends);
     let n = nodes.len();
-    let flow = flow(&nodes, &sends, &order);
+    let mut flow = flow(&nodes, &sends, &order);
+    // The headphone mixes, where a device plays them.
+    let cues: &[Cue] = if compiler.channels.is_some() { &project.props.cues } else { &[] };
+    let aside = if cues.is_empty() { vec![false; n] } else { past_solo(project, &nodes, &sends, &order, &mut flow) };
     // Latency where a bus sums its inputs, and where it leaves the track.
     let (mut arrive, mut leave) = (vec![0usize; n], vec![0usize; n]);
     let mut chains: Vec<Option<(Vec<PlanFx>, usize)>> = (0..n).map(|_| None).collect();
@@ -1165,6 +1244,12 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             hardware.push(out);
         }
     }
+    let first_cue = n + 1 + hardware.len();
+    let plan_cues =
+        cues.iter().map(|c| PlanCue { id: c.id, out: Some(c.output).filter(|o| has_output(*o, channels)).map(PlanOut::of) });
+    let plan_cues: Vec<PlanCue> = plan_cues.collect();
+    let nowhere = first_cue + cues.len();
+    meters.cues.retain(|(cue, track), _| cues.iter().any(|c| c.id == *cue) && project.track(*track).is_some());
     // Tracks in tree order get their meters there, so that the meters read in that order.
     let tree_meters: Vec<Arc<Meter>> = nodes.iter().map(|node| meters.get(node.track.id)).collect();
     let mut bus = vec![0usize; n];
@@ -1207,7 +1292,7 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
         let inside = compiler.nowhere.is_some_and(|ids| ids.contains(&node.track.id));
         let (out, target_arrive) = match (node.parent, routed(node)) {
             // In the frozen folder's file already: no bus sums it.
-            (Some(_), _) if inside => (n + 1 + hardware.len(), leave[i]),
+            (Some(_), _) if inside => (nowhere, leave[i]),
             (Some(p), _) => (bus[p], arrive[p]),
             (None, Some(output)) => {
                 let at = hardware.iter().position(|h| *h == PlanOut::of(output)).expect("every output has its bus");
@@ -1218,6 +1303,9 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
         let out_delay = rack.delay(Edge::Out(node.track.id), target_arrive - leave[i]).map(|d| (d, target_arrive - leave[i]));
         let mut plan_sends = Vec::new();
         for (_, send, to) in sends.iter().filter(|(from, ..)| *from == i) {
+            if aside[i] && !aside[*to] {
+                continue;
+            }
             let level = if flow[i].open && !send.mute { db_to_gain(send.gain_db) } else { 0.0 };
             let curve =
                 lanes.of(automation, &AutoTarget::Send { send: send.id }, leave[i]).filter(|_| flow[i].open && !send.mute);
@@ -1229,6 +1317,30 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             let frames = arrive[*to] - leave[i];
             let delay = rack.delay(Edge::Send(send.id), frames).map(|d| (d, frames));
             plan_sends.push(PlanSend { to: bus[*to], gain: level, auto: curve, pre: send.pre, delay });
+        }
+        let mut plan_cue_sends = Vec::new();
+        for (k, cue) in cues.iter().enumerate().filter(|_| !inside) {
+            let level = cue.level(node.track.id);
+            // Inside a folder only what is added to it, and nothing to run where that is nothing.
+            if node.parent.is_some() && level.is_none_or(|l| l.gain_db.is_none()) {
+                continue;
+            }
+            let whole = if cue.mute { 0.0 } else { db_to_gain(cue.gain_db) };
+            let heard = flow[i].open && !level.is_some_and(|l| l.off);
+            let gain = match level.and_then(|l| l.gain_db) {
+                _ if !heard => [0.0; 3],
+                Some(db) => {
+                    let (own, pan) = (whole * db_to_gain(db), balance(props.pan));
+                    [own * pan[0], own * pan[1], 0.0]
+                }
+                // One with outputs of its own is not in the main mix.
+                None if props.output.is_some() => [0.0; 3],
+                None => [0.0, 0.0, whole],
+            };
+            let frames = master_arrive + master_latency - leave[i];
+            let delay = rack.delay(Edge::Cue(cue.id, node.track.id), frames).map(|d| (d, frames));
+            let reached = meters.cues.entry((cue.id, node.track.id)).or_default().clone();
+            plan_cue_sends.push(PlanCueSend { to: first_cue + k, gain, reached, delay });
         }
         let midi_key = (props.freeze.is_none()
             && props.fx.iter().any(|f| {
@@ -1256,6 +1368,8 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             fx,
             gain,
             sends: plan_sends,
+            cues: plan_cue_sends,
+            aside: aside[i] && node.parent.is_none(),
             out,
             out_delay,
             meter: tree_meters[i].clone(),
@@ -1275,7 +1389,7 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
     let end = project.end();
     let listen_fx = Vec::new();
     // One bus more than is run: where the tracks inside frozen folders go.
-    let graph = Graph::of(&tracks, tracks.len() + 2 + hardware.len());
+    let graph = Graph::of(&tracks, nowhere + 1);
     Plan {
         rate,
         end,
@@ -1284,6 +1398,7 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
         tracks,
         master,
         hardware,
+        cues: plan_cues,
         monitoring,
         listen_fx,
         tempo,
