@@ -25,6 +25,8 @@ decision. Mock part `window-layout/mock/59-show.js`, demos `show`, `showcues`, `
 
 ## To build
 
+- The columns of Render's table as wide as their names (at least a tick, 6 px at each side), the sources' as wide as the longest
+  (at least 110 px): seven stretches fit where three did. The app has `COLUMN_W` 84 and `NAME_W` 180 (`moody-ui/src/render.rs`).
 - The *Count-in* row; *Files* and *Pedal changes* over the output column, with the device map's names; the notes in the box
   `#rendermissing` has, each with what helps (*Unmute*, *Tick*, *Show*); the check's line under a job, and its reason on a file.
 - The *Show* preset: `all-stems` and `click` over the song, `count_in = 1`, `missing = "stop"`. A track that plays to hardware
