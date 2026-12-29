@@ -136,6 +136,8 @@ fn rendering_from_the_panel_writes_the_mid_files_with_what_plays() {
     rig.click(rig.cell(pedal, rig.section("Verse")), NONE);
     rig.click(rig.panel().button(Button::Midi(MidiFiles::Also)).unwrap().center(), NONE);
     rig.click(rig.panel().render.center(), NONE);
+    // The synth is not installed: the .wav does without it.
+    rig.click(rig.panel().missing.and_then(|m| m.ask).expect("it asks").0.center(), NONE);
     rig.rendered();
     let results = wrote(&rig, 0);
     let name = rig.app.store().unwrap().name();

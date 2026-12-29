@@ -4,7 +4,7 @@
 
 use moody_engine::render::{
     Channels, Depth, FileResult, Format, Instances, Job, MidiFiles, Normalize, Outcome, Place, Preset, Progress, Range,
-    RangeSpec, Running, Scope, Settings, Source as From, SourceSpec, Watch, file_names, presets_in, run, run_on,
+    RangeSpec, Running, Scope, Settings, Source as From, SourceSpec, Watch, WhenMissing, file_names, presets_in, run, run_on,
 };
 use moody_engine::{
     Audio, Drive, Engine, Fx, FxFactory, KernelCache, Media, Quality, Rack, Threads, builtin, compile_in, render,
@@ -724,6 +724,7 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
             stem_fx: false,
             normalize: Normalize::Peak(-0.3),
             normalize_each: true,
+            missing: WhenMissing::Stop,
         },
         sources: vec![SourceSpec::AllStems, SourceSpec::track("Lead Vox")],
         ranges: vec![RangeSpec::Song, RangeSpec::Sections],

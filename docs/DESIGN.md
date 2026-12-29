@@ -2416,7 +2416,9 @@ background while you keep working.
   a missing one is reported and its slot rendered dry, and a recording or an effect's file
   that cannot be read is reported and rendered without. Only what a file hears counts
   (`Job::missing`): not what is muted, bypassed, frozen or outside its range, and nothing
-  for a `.mid`. With `--strict` any of them fails the render before it writes. There is no time
+  for a `.mid`. With `--strict`, or a preset with
+  `missing = "stop"`, any of them fails the render before it writes. The Render panel lists
+  the same over the names of the ticked files, and asks before it renders without them. There is no time
   selection without a window. The window and it start every job from the same code
   (`render::prepare`, `moody_plugins::headless`), and a test renders the same presets
   both ways, WAV and FLAC, dithered, stems, a section, another rate, mono and an unsaved

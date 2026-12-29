@@ -151,7 +151,7 @@ pub use mixer::{
     value_rect,
 };
 pub use relink::How;
-pub use render::{Control, Field, Named, RenderLayout};
+pub use render::{Control, Field, MissingLayout, Named, RenderLayout};
 pub use replacelist::ReplaceListLayout;
 pub use reports::Reports;
 pub use rpp::{Brought, bring_over};
