@@ -8,6 +8,7 @@ mod args;
 mod arrangements;
 pub mod attacks;
 mod automation;
+pub mod clip;
 mod comments;
 pub mod controllers;
 mod crossfade;
@@ -43,6 +44,7 @@ mod ripple;
 mod session;
 pub mod share;
 mod silence;
+pub mod sound;
 mod states;
 mod store;
 mod takes;
@@ -80,7 +82,7 @@ pub use session::{
     Author, Change, HISTORY_BYTES, HistoryLine, InstalledPlugin, Placed, PluginParam, Selection, Session, StepIs, Txn, View,
     Work, secs_at, ticks_at,
 };
-pub use store::{Copied, EXTENSION, Store, StoreError, canonical, canonical_parent, local_time, new_idea_dir};
+pub use store::{Copied, EXTENSION, Store, StoreError, bring, canonical, canonical_parent, free_name, local_time, new_idea_dir};
 pub use takes::land;
 
 use std::fmt;
