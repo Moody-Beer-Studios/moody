@@ -345,3 +345,22 @@ fn moody_render_plays_a_frozen_track_from_its_file_without_its_plugins_and_live_
     let diff = frozen.channels[0].iter().zip(&live.channels[0]).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
     assert!(diff < 1e-6, "frozen and live renders differ by {diff}");
 }
+
+#[test]
+fn a_shared_song_renders_byte_for_byte_the_same_under_another_home_with_the_original_gone() {
+    let song = song();
+    let first = song.render(&[]);
+    let mine = std::fs::read(&written(&first)[0]).unwrap();
+    let pack = moody_core::share::Pack::of(&song.store, &song.project, &Default::default(), false);
+    let theirs = tempfile::tempdir().unwrap();
+    let home = moody_core::canonical(theirs.path()).unwrap();
+    let zip = home.join("Night Bus.zip");
+    assert_eq!(pack.make(&zip, "the list", &Default::default()).unwrap(), []);
+    moody_core::zip::unpack(&zip, &home, &mut |_| true).unwrap();
+    std::fs::remove_dir_all(song.store.dir()).unwrap();
+    let there = Song { store: Store::open(&home.join("Night Bus")).unwrap().0, ..song };
+    let out = there.render(&[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(written(&out)[0].starts_with(&home));
+    assert!(std::fs::read(&written(&out)[0]).unwrap() == mine, "the same sound");
+}
