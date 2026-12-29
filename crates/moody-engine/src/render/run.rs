@@ -24,7 +24,7 @@ use std::thread::JoinHandle;
 
 /// The block the graph is run in, as the offline render of the engine runs it: a render of
 /// the master is then the same, sample for sample.
-const BLOCK: usize = 512;
+pub(super) const BLOCK: usize = 512;
 const _: () = assert!(BLOCK <= MAX_BLOCK);
 
 /// Silent blocks each pass runs through its fx before its first (`Processor::warm`).
@@ -389,7 +389,8 @@ pub fn run_on(
     let spoiled = || watch.iter().find_map(|w| w());
     let rate = job.rate as f64;
     let tail = job.settings.tail.unwrap_or_else(|| fx_tail(plan)).max(0.0);
-    let lengths: Vec<usize> = job.files.iter().map(|f| ((f.to - f.from + tail) * rate).round().max(0.0) as usize).collect();
+    let lengths: Vec<usize> =
+        job.files.iter().map(|f| job.lead_frames(f) + ((f.to - f.from + tail) * rate).round().max(0.0) as usize).collect();
     progress.total.store(lengths.iter().sum::<usize>() as u64, Relaxed);
     progress.rate.store(job.rate as u64, Relaxed);
     let _ = progress.began.set(std::time::Instant::now());
@@ -435,8 +436,8 @@ pub fn run_on(
             report(n, result(Outcome::Failed(why)));
             continue;
         }
-        if let FileKind::Midi { title } = &file.kind {
-            report(n, write_midi(job, file, title));
+        if file.is_midi() {
+            report(n, write_midi(job, file));
             continue;
         }
         let Some(out) = output(plan, file.source) else {
@@ -506,11 +507,20 @@ pub fn run_on(
                 n: m,
                 sound,
                 skip: latency,
+                lead: Default::default(),
                 part: if normalizing { float_part(&file.path) } else { partial(&file.path) },
                 spec: if normalizing { float_spec } else { Spec { seed: file.seed(), ..spec } },
             });
         }
         let len = lengths[n];
+        let lead = job.lead_frames(file);
+        if lead > 0 {
+            // Of the pass's files, those that are written.
+            let of: Vec<&Planned> = members.iter().map(|m| &job.files[m.n]).collect();
+            for (member, sound) in members.iter_mut().zip(super::countin::sound(job, &of, lead)) {
+                member.lead = sound;
+            }
+        }
         let processor = match dry.as_mut().filter(|_| dry_pass) {
             Some(dry) => &mut dry.0,
             None => &mut wet,
@@ -631,6 +641,8 @@ struct Member {
     sound: Sound,
     /// Frames of the pass before the file starts: the latency of its way out.
     skip: usize,
+    /// The count-in before it, left and right.
+    lead: (Vec<f32>, Vec<f32>),
     /// Where it is written until it is whole.
     part: PathBuf,
     spec: Spec,
@@ -653,7 +665,10 @@ fn render_pass(
     progress: &Progress,
     spoiled: &dyn Fn() -> Option<String>,
 ) -> Vec<(usize, Result<Reading, Outcome>)> {
-    let total = members.iter().map(|m| m.skip).max().unwrap_or(0) + len;
+    // As long for each of them: they share the range.
+    let lead = members.iter().map(|m| m.lead.0.len()).max().unwrap_or(0);
+    let music = len - lead;
+    let total = members.iter().map(|m| m.skip).max().unwrap_or(0) + music;
     if let Ok(mut waves) = progress.waves.lock() {
         for member in members {
             if let Some(w) = waves.get_mut(member.n) {
@@ -690,6 +705,13 @@ fn render_pass(
             });
             writers.push((tx, writer));
         }
+        for (member, (tx, _)) in members.iter().zip(&writers).filter(|_| lead > 0) {
+            let (l, r) = member.lead.clone();
+            gather(progress, member, len, 0, &l, &r);
+            if tx.send(Piece::Frames(l, r)).is_ok() {
+                progress.frames.fetch_add(lead as u64, Relaxed);
+            }
+        }
         let (mut bl, mut br) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
         let mut stopped = None;
         let mut at = 0;
@@ -708,7 +730,7 @@ fn render_pass(
             }
             for (member, (tx, _)) in members.iter().zip(&writers) {
                 // The part of this block that is the file's.
-                let (from, to) = (at.max(member.skip), (at + n).min(member.skip + len));
+                let (from, to) = (at.max(member.skip), (at + n).min(member.skip + music));
                 if from >= to {
                     continue;
                 }
@@ -717,7 +739,7 @@ fn render_pass(
                     Sound::Stem(k) => processor.stem(k, n),
                 };
                 let (l, r) = (l[from - at..to - at].to_vec(), r[from - at..to - at].to_vec());
-                gather(progress, member, len, from - member.skip, &l, &r);
+                gather(progress, member, len, lead + from - member.skip, &l, &r);
                 // A writer that stopped has said why; the others go on.
                 if tx.send(Piece::Frames(l, r)).is_ok() {
                     progress.frames.fetch_add((to - from) as u64, Relaxed);
@@ -767,18 +789,13 @@ fn gather(progress: &Progress, member: &Member, len: usize, at: usize, l: &[f32]
 
 /// Writes a `.mid` of `file` (N-6): what its source's MIDI tracks play over its range, as a
 /// render's files are written, under a hidden name first.
-fn write_midi(job: &Job, file: &Planned, title: &str) -> FileResult {
+fn write_midi(job: &Job, file: &Planned) -> FileResult {
     let failed = |why: String| FileResult::not_written(file.name.clone(), file.path.clone(), Outcome::Failed(why));
     let project = &job.project;
-    let tracks = super::midifile::tracks_of(project, file.source);
-    if tracks.is_empty() {
+    if super::midifile::tracks_of(project, file.source).is_empty() {
         return failed("no MIDI to write".into());
     }
-    let song = match file.route.is_empty() {
-        true => super::midifile::song(project, &tracks, title, file.from, file.to),
-        false => super::midifile::song_of_route(project, &tracks, title, &file.route),
-    };
-    let bytes = song.to_bytes();
+    let bytes = super::midifile::song_of(project, file).to_bytes();
     if let Some(folder) = file.path.parent()
         && let Err(e) = std::fs::create_dir_all(folder)
     {

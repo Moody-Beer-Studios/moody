@@ -7,8 +7,8 @@
 //! project's file shadows a global one.
 
 use super::{
-    Channels, DEFAULT_FOLDER, DEFAULT_PATTERN, Depth, Format, Instances, MP3_BITRATES, MidiFiles, Normalize, Range, Scope,
-    Settings, Source, WhenMissing,
+    Channels, DEFAULT_FOLDER, DEFAULT_PATTERN, Depth, Format, Instances, MAX_COUNT_IN, MP3_BITRATES, MidiFiles, Normalize, Range,
+    Scope, Settings, Source, WhenMissing,
 };
 use moody_model::{SectionId, TrackId};
 use serde::Deserialize;
@@ -231,6 +231,7 @@ struct PresetFile {
     normalize: Option<String>,
     normalize_each: Option<bool>,
     missing: Option<String>,
+    count_in: Option<u32>,
 }
 
 /// The top of a preset file Moody writes.
@@ -247,6 +248,7 @@ const HEADER: &str = "\
 # stem_fx = false: stems without their tracks' fx (instruments still play)
 # normalize: off, peak:-1 (dBTP) or lufs:-14; normalize_each: each file alone, not the stems as a set
 # missing: ask (render without what is missing once told to) or stop (write nothing then)
+# count_in: bars before the start of every file, counted by the click tracks, silent in the rest
 ";
 
 impl Preset {
@@ -330,6 +332,10 @@ impl Preset {
         if let Some(missing) = &file.missing {
             settings.missing = WhenMissing::parse(missing).ok_or(format!("missing is ask or stop, not \"{missing}\""))?;
         }
+        settings.count_in = file.count_in.unwrap_or(0);
+        if settings.count_in > MAX_COUNT_IN {
+            return Err(format!("at most {MAX_COUNT_IN} bars are counted in, not {}", settings.count_in));
+        }
         let sources = file.sources.iter().map(|s| SourceSpec::parse(s)).collect::<Result<Vec<_>, _>>()?;
         let ranges = file.ranges.iter().map(|r| RangeSpec::parse(r)).collect::<Result<Vec<_>, _>>()?;
         let cells = file
@@ -396,6 +402,9 @@ impl Preset {
         }
         if s.missing != WhenMissing::Ask {
             out += &format!("missing = {}\n", quote(s.missing.name()));
+        }
+        if s.count_in != 0 {
+            out += &format!("count_in = {}\n", s.count_in);
         }
         out
     }

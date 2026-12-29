@@ -142,6 +142,7 @@ pub fn file_names(scope: &Scope, settings: &Settings, cells: &[(Source, Range)],
                 taken.insert(name.to_lowercase());
                 let mut file = Planned::audio(source, range, from, to, name.clone(), stem, folder.join(&name));
                 file.route.clone_from(&route);
+                file.count_in = settings.count_in;
                 if ext == "mid" {
                     file.kind = FileKind::Midi { title: scope.name.to_string() };
                     file.note = silent.clone();

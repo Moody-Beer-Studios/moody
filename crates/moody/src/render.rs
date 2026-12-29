@@ -4,7 +4,7 @@
 //! Plug-ins load as in the window, from the scan's cache; what is missing
 //! renders silent or dry and is reported, unless `--strict`.
 
-use moody_engine::render::{Depth, Format, MP3_BITRATES, MidiFiles, Normalize, Outcome, RangeSpec, SourceSpec};
+use moody_engine::render::{Depth, Format, MAX_COUNT_IN, MP3_BITRATES, MidiFiles, Normalize, Outcome, RangeSpec, SourceSpec};
 use moody_plugins::Headless;
 use std::path::PathBuf;
 
@@ -32,6 +32,12 @@ every range, each a file. Without a preset or sources, the master over the whole
   --normalize-each       each file to the target; by default the stems as a set, one gain
   --mono                 one channel instead of two
   --midi no|also|only    MIDI tracks write a .mid beside their audio, or alone
+  --count-in BARS        bars before the start of every file, 4 at most: the click tracks
+                         count, the rest is silent, a .mid sends its pedals' presets
+  --cues                 lists the programs and controllers by bar, and renders nothing
+  --check                tells what is wrong with the routing (a muted click, a track in no
+                         file), reads the files back and fails one that is off: its length,
+                         the click, the sections and first cue of a .mid
   --pattern PATTERN      the files' names: {project} {source} {range} {date} {rate} {bits} {format} {n}
   --out FOLDER           where the files go (default: Renders in the project's folder)
   --strict               a recording, an effect's file or a plug-in that a file misses fails
@@ -63,6 +69,9 @@ struct Args {
     normalize_each: bool,
     mono: bool,
     midi: Option<MidiFiles>,
+    count_in: Option<u32>,
+    cues: bool,
+    check: bool,
     pattern: Option<String>,
     out: Option<PathBuf>,
     strict: bool,
@@ -140,6 +149,13 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 let v = value()?;
                 out.midi = Some(MidiFiles::parse(&v).ok_or(format!("--midi is no, also or only, not {v}"))?);
             }
+            "--count-in" => {
+                let v = value()?;
+                let ok = |b: &u32| *b <= MAX_COUNT_IN;
+                out.count_in = Some(v.parse().ok().filter(ok).ok_or(format!("--count-in is 0 to {MAX_COUNT_IN} bars, not {v}"))?);
+            }
+            "--cues" => out.cues = true,
+            "--check" => out.check = true,
             "--pattern" => out.pattern = Some(value()?),
             "--out" => out.out = Some(PathBuf::from(value()?)),
             "--strict" => out.strict = true,
@@ -209,6 +225,8 @@ fn render(args: Args) -> Result<i32, String> {
         normalize_each: args.normalize_each.then_some(true),
         mono: args.mono,
         midi: args.midi,
+        count_in: args.count_in,
+        check: args.check,
         pattern: args.pattern,
         out,
         strict: args.strict,
@@ -218,6 +236,12 @@ fn render(args: Args) -> Result<i32, String> {
         hosting: moody_plugins::Hosting::from_env(),
         settle: Some(settle),
     };
+    if args.cues {
+        for line in moody_plugins::cues(&ask, &mut |line| eprintln!("{line}"))? {
+            println!("{line}");
+        }
+        return Ok(0);
+    }
     let results = moody_plugins::headless(&ask, &mut |line| eprintln!("{line}"))?;
     let mut failed = 0;
     for result in &results {

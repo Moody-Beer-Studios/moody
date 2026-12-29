@@ -178,6 +178,7 @@ marked *(UI)*.
 | N-6 | MIDI tracks render to `.mid` in the same run | 5 |
 | N-7 | Rendering runs in the background; the project stays editable | 4 |
 | N-8 | `moody render` produces bit-identical output to the GUI for the same preset | 4 |
+| N-9 | A render for a show: every file counted in alike, what its `.mid` files send listed by bar, its routing told before and its files read back after | 6 |
 
 ## 12. Comments, arrangements, assistant
 

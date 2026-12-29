@@ -35,7 +35,7 @@ use moody_engine::render::{
     project_rate, today,
 };
 use moody_engine::{FxFactory, Layout, Media, Rack, make_builtin_slot};
-use moody_model::{FxId, FxKind, Project, TrackId};
+use moody_model::{ControlKind, FxId, FxKind, Project, TrackId};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -706,6 +706,11 @@ pub struct Headless {
     pub pattern: Option<String>,
     /// Where the files go, in place of the settings' folder.
     pub out: Option<PathBuf>,
+    /// Bars counted in before every file, over the preset's.
+    pub count_in: Option<u32>,
+    /// Tells what is wrong with the routing before the render (`Job::notes`), and reads the
+    /// files back after it (`Job::check`): one that is not right has failed.
+    pub check: bool,
     /// Anything a file misses (`Job::missing`) fails the render before a file is written,
     /// instead of rendering dry or silent.
     pub strict: bool,
@@ -722,12 +727,172 @@ pub struct Headless {
     pub settle: Option<Duration>,
 }
 
+/// What `headless` renders, as worked out from the project, the preset and what is asked.
+struct Ready {
+    job: Job,
+    /// The preset's name, and where the files go.
+    preset: String,
+    folder: PathBuf,
+    /// The cells that cannot be rendered.
+    results: Vec<FileResult>,
+    /// Why audio could not be read.
+    lost: HashMap<moody_model::SourceId, String>,
+}
+
+/// The programs and controllers that what `ask` renders would send, a line each under the name
+/// of their `.mid`, by where in the song they are (#426). Writes nothing.
+pub fn cues(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<String>, String> {
+    let ready = ready(&Headless { midi: Some(MidiFiles::Only), ..ask.clone() }, &mut |_| {})?;
+    let project = &ready.job.project;
+    let tempo = &project.props.tempo;
+    let mut out = Vec::new();
+    for (n, file) in ready.job.files.iter().enumerate() {
+        let cues = ready.job.cues(n);
+        if cues.is_empty() {
+            continue;
+        }
+        out.push(file.name.clone());
+        for cue in cues {
+            let place = cue.bar.map_or_else(
+                || "count-in".to_string(),
+                |(bar, beat)| {
+                    let beat = beat * tempo.signature_at_bar(bar).beat_unit as f64 / 4.0;
+                    let hundredths = ((beat.fract() * 100.0).round() as u32).min(99);
+                    format!("{}.{}.{hundredths:02}", bar + 1, beat as u32 + 1)
+                },
+            );
+            let props = project.track(cue.track).map(|t| &t.props);
+            let named = |key: String| props.and_then(|p| p.control_names.get(&key).cloned());
+            let number = |v: u16| v.to_string();
+            let (what, value): (String, &dyn Fn(u16) -> String) = match cue.kind {
+                ControlKind::Program { bank: None } => ("program".into(), &number),
+                ControlKind::Program { bank: Some(bank) } => (format!("bank {bank} program"), &number),
+                ControlKind::Cc(n) => {
+                    (named(format!("cc{n}")).map_or(format!("CC {n}"), |name| format!("CC {n} {name}")), &number)
+                }
+                ControlKind::PitchBend => ("pitch bend".into(), &|v| (v as i32 - 8192).to_string()),
+                ControlKind::Pressure => ("pressure".into(), &number),
+            };
+            let value = match cue.events {
+                1 => value(cue.value),
+                _ => format!("{} to {} in {:.1} s", value(cue.value), value(cue.last), cue.until - cue.at),
+            };
+            let secs = (cue.at * 1000.0).round() as u64;
+            out.push(format!(
+                "  {place:>9}  {:>2}:{:02}.{:03}  {:<12}  {}, channel {}: {what} {value}",
+                secs / 60_000,
+                secs / 1000 % 60,
+                secs % 1000,
+                cue.section.unwrap_or_default(),
+                props.map_or("", |p| p.name.as_str()),
+                cue.ch + 1,
+            ));
+        }
+    }
+    if out.is_empty() {
+        say("there are no programs or controllers in what it renders");
+    }
+    Ok(out)
+}
+
 /// Renders as `moody render` does, with no window and no audio device: the project as the
 /// window would open it (what a crash journal holds goes in, in memory only), the preset
 /// and the overrides, its audio, frozen files and plug-ins, every file in turn. `say` hears
 /// what a person at a terminal should: the plan, progress, missing plug-ins. Returns how
 /// each file ended (the cells that could not even start first), or why it could not start.
 pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileResult>, String> {
+    let Ready { job, preset, folder, mut results, lost } = ready(ask, say)?;
+    // The plug-ins, from the scan's cache; scanned again first when it lacks one the
+    // project uses.
+    let plugin_dirs = if ask.plugin_dirs.is_empty() { crate::default_dirs() } else { ask.plugin_dirs.clone() };
+    let mut plugins = Plugins::new(ScanConfig::new(plugin_dirs, ask.cache_dir.clone()));
+    plugins.set_hosting(ask.hosting.clone());
+    if let Some(settle) = ask.settle {
+        plugins.set_render_settle(settle);
+    }
+    let unknown = plugins.missing_in(&job).iter().any(|m| matches!(m.what, Lacking::Plugin(FxKind::Plugin { .. })));
+    if unknown {
+        say("scanning plug-ins…");
+        plugins.wait_for_scan();
+    }
+
+    let s = &job.settings;
+    let count = job.files.len();
+    say(&format!(
+        "rendering {count} file{} with {}: {} {} at {} Hz into {}",
+        plural(count),
+        preset,
+        match s.format {
+            Format::Mp3 => format!("{} kbps", s.bitrate),
+            _ => s.depth_for_format().title().to_string(),
+        },
+        s.format.title(),
+        job.rate,
+        folder.display()
+    ));
+    let strict = ask.strict || job.settings.missing == WhenMissing::Stop;
+    let lacking = plugins.missing_in(&job);
+    if strict && !lacking.is_empty() {
+        for file in job.files {
+            let whys = lacking.iter().map(|m| m.why.as_str()).collect::<Vec<_>>();
+            results.push(FileResult::not_written(file.name, file.path, Outcome::Failed(whys.join("; "))));
+        }
+        return Ok(results);
+    }
+    for missing in lacking {
+        match missing.what {
+            Lacking::Audio(id) => say(&format!("{}: it renders as silence", lost.get(&id).unwrap_or(&missing.why))),
+            Lacking::File(_) => say(&format!("{}: its effect renders without it", missing.why)),
+            // The task tells these, with those that will not load.
+            Lacking::Plugin(_) => {}
+        }
+    }
+    if ask.check {
+        for note in job.notes() {
+            say(&note.text);
+        }
+    }
+    let check = ask.check.then(|| job.clone());
+    let mut task = RenderTask::start(&plugins, job, strict);
+    let (mut told, mut said) = (0, 0);
+    loop {
+        task.tick(true);
+        for why in &task.missing()[told..] {
+            say(why);
+        }
+        told = task.missing().len();
+        if task.is_done() {
+            break;
+        }
+        let percent = (task.fraction() * 100.0) as usize / 10 * 10;
+        if percent > said {
+            say(&format!("{percent}%"));
+            said = percent;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    if let Some((speed, elapsed)) = task.speed() {
+        say(&format!("rendered in {:.1} s: {speed:.1}× real time", elapsed.as_secs_f64()));
+    }
+    let mut written = task.results().to_vec();
+    if let Some(job) = check {
+        let checked = job.check(&written);
+        say(&checked.text());
+        for fault in checked.faults {
+            // The file stays: what is wrong with it is told, and it counts as failed.
+            let Some(Some(file)) = written.get_mut(fault.file) else { continue };
+            file.outcome = match &file.outcome {
+                Outcome::Failed(why) => Outcome::Failed(format!("{why}; {}", fault.why)),
+                _ => Outcome::Failed(fault.why),
+            };
+        }
+    }
+    results.extend(written.into_iter().flatten());
+    Ok(results)
+}
+
+/// Reads the project as the window would and works out the job, telling what cannot be rendered.
+fn ready(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Ready, String> {
     let (store, mut project) = Store::open(&ask.project).map_err(|e| e.to_string())?;
     // As the window opens it: what a crash left in the journal, or what a running Moody
     // has changed and not saved yet, is in the journal. It is only read here.
@@ -803,6 +968,9 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
     if let Some(midi) = ask.midi {
         settings.midi = midi;
     }
+    if let Some(bars) = ask.count_in {
+        settings.count_in = bars;
+    }
     let folder = ask.out.clone().unwrap_or_else(|| output_dir(settings, store.dir()));
 
     // The audio, as the window reads it.
@@ -842,74 +1010,7 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
         results.push(FileResult::not_written(what, PathBuf::new(), Outcome::Failed(why)));
     }
 
-    // The plug-ins, from the scan's cache; scanned again first when it lacks one the
-    // project uses.
-    let plugin_dirs = if ask.plugin_dirs.is_empty() { crate::default_dirs() } else { ask.plugin_dirs.clone() };
-    let mut plugins = Plugins::new(ScanConfig::new(plugin_dirs, ask.cache_dir.clone()));
-    plugins.set_hosting(ask.hosting.clone());
-    if let Some(settle) = ask.settle {
-        plugins.set_render_settle(settle);
-    }
-    let unknown = plugins.missing_in(&job).iter().any(|m| matches!(m.what, Lacking::Plugin(FxKind::Plugin { .. })));
-    if unknown {
-        say("scanning plug-ins…");
-        plugins.wait_for_scan();
-    }
-
-    let s = &job.settings;
-    let count = job.files.len();
-    say(&format!(
-        "rendering {count} file{} with {}: {} {} at {} Hz into {}",
-        plural(count),
-        preset.name,
-        match s.format {
-            Format::Mp3 => format!("{} kbps", s.bitrate),
-            _ => s.depth_for_format().title().to_string(),
-        },
-        s.format.title(),
-        job.rate,
-        folder.display()
-    ));
-    let strict = ask.strict || job.settings.missing == WhenMissing::Stop;
-    let lacking = plugins.missing_in(&job);
-    if strict && !lacking.is_empty() {
-        for file in job.files {
-            let whys = lacking.iter().map(|m| m.why.as_str()).collect::<Vec<_>>();
-            results.push(FileResult::not_written(file.name, file.path, Outcome::Failed(whys.join("; "))));
-        }
-        return Ok(results);
-    }
-    for missing in lacking {
-        match missing.what {
-            Lacking::Audio(id) => say(&format!("{}: it renders as silence", lost.get(&id).unwrap_or(&missing.why))),
-            Lacking::File(_) => say(&format!("{}: its effect renders without it", missing.why)),
-            // The task tells these, with those that will not load.
-            Lacking::Plugin(_) => {}
-        }
-    }
-    let mut task = RenderTask::start(&plugins, job, strict);
-    let (mut told, mut said) = (0, 0);
-    loop {
-        task.tick(true);
-        for why in &task.missing()[told..] {
-            say(why);
-        }
-        told = task.missing().len();
-        if task.is_done() {
-            break;
-        }
-        let percent = (task.fraction() * 100.0) as usize / 10 * 10;
-        if percent > said {
-            say(&format!("{percent}%"));
-            said = percent;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    if let Some((speed, elapsed)) = task.speed() {
-        say(&format!("rendered in {:.1} s: {speed:.1}× real time", elapsed.as_secs_f64()));
-    }
-    results.extend(task.results().iter().flatten().cloned());
-    Ok(results)
+    Ok(Ready { job, preset: preset.name, folder, results, lost })
 }
 
 fn plural(n: usize) -> &'static str {

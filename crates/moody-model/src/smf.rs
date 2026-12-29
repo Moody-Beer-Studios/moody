@@ -325,6 +325,16 @@ impl Song {
         Smf { format: 1, ppq: PPQ as u16, tracks }
     }
 
+    /// The time of a tick, seconds from the start, by the song's tempo (120 before it says one).
+    pub fn secs_at(&self, tick: i64) -> f64 {
+        let (mut secs, mut from, mut bpm) = (0.0, 0, 120.0);
+        for &(at, next) in self.tempo.iter().take_while(|(at, _)| *at <= tick) {
+            secs += (at - from) as f64 / PPQ as f64 * 60.0 / bpm;
+            (from, bpm) = (at, next);
+        }
+        secs + (tick - from) as f64 / PPQ as f64 * 60.0 / bpm
+    }
+
     /// The bytes of the `.mid`.
     pub fn to_bytes(&self) -> Vec<u8> {
         self.to_smf().write()

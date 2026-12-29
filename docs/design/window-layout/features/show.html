@@ -1,0 +1,17 @@
+<article data-area="Project and files" data-status="proposal" data-date="2026-12-29">
+<h1>A show's files</h1>
+<p class="line">Stems, click and pedal changes for a live player in one go: counted in together, checked before you hand them over.</p>
+<div class="tries"><button class="chipbtn" data-demo="show">The Show preset: press Render</button><button class="chipbtn" data-demo="showcues">What the pedal gets, by bar</button><button class="chipbtn" data-demo="showwrong">Something would spoil it</button><button class="chipbtn" data-demo="showdone">Rendered and checked</button><button class="chipbtn" data-demo="showbad">One file is not right</button></div>
+<div class="what"><ul>
+<li><b>Count-in</b>, <i>Off · 1 bar · 2 bars</i>, a row of Render's settings. Every file starts that much earlier: the click counts at the tempo the music begins with, the rest is silent. Load them all at 0 and they are together.</li>
+<li><b>A pedal's MIDI file</b> starts there too, and sends what the pedal should be on as the count-in begins, so the sound is ready on the first note.</li>
+<li><b>Pedal changes</b>, beside <i>Files</i>: every program and controller the ticked files send, with its bar, its time in the file and its section. A click goes there in the song. A swept pedal is one line.</li>
+<li><b>Said before you render:</b> a click that is muted, a count-in nobody counts, a track in none of the files or in two. Each with what helps. It does not stop you.</li>
+<li><b>Checked after:</b> the files are read back. Same length, the click in place at every section, the sections and the first pedal change in time. One that is not right is red, with why.</li>
+<li><b>Show</b>, a render preset that comes with Moody: every stem, the click and the pedals over the song, one bar of count-in, nothing rendered while something is missing. Change it and save it under your own name.</li>
+</ul></div>
+<h2>Open questions</h2><ul class="todo">
+<li>Whether the check runs after every render, or only for a render with a count-in. Suggested: every render of more than one file.</li>
+<li>One MIDI file for all pedals together, for a player that takes only one. Now it is a file for each track, or for a folder.</li>
+</ul>
+</article>

@@ -44,9 +44,9 @@ pub fn has_midi(track: &Track) -> bool {
 
 /// `clip`, what the items of `track` play from `from` to `to`, with what the track's
 /// controller lanes send there (as playback sends it: `midi_lanes`), their last values
-/// before the range at its start; and, for a track that plays to a hardware port, every
+/// before the range at the file's start, `lead` ticks before the range's; and, for a track that plays to a hardware port, every
 /// event on the port's channel, as it is sent there.
-fn with_lanes(mut clip: Clip, track: &Track, tempo: &TempoMap, from: f64, to: f64) -> Clip {
+fn with_lanes(mut clip: Clip, track: &Track, tempo: &TempoMap, from: f64, to: f64, lead: i64) -> Clip {
     let (lo, hi) = (tick_of(tempo, from), tick_of(tempo, to));
     let (mut notes, mut controls) = (clip.notes.clone(), clip.controls.clone());
     let control = |at: i64, kind: ControlKind, value: u32| match kind {
@@ -60,7 +60,7 @@ fn with_lanes(mut clip: Clip, track: &Track, tempo: &TempoMap, from: f64, to: f6
     let mut inside: Vec<Control> = Vec::new();
     for (secs, kind, value) in crate::midi_lanes::values(&track.automation) {
         let at = tick_of(tempo, secs);
-        let c = control((at - lo).max(0), kind, value);
+        let c = control(if at > lo { at - lo + lead } else { 0 }, kind, value);
         if at >= hi {
             continue;
         } else if at >= lo {
@@ -102,6 +102,12 @@ fn slot(c: &Control) -> (u8, u8, u8) {
 
 /// What `track` plays from `from` to `to` seconds, in ticks from `from`'s.
 pub fn played(track: &Track, tempo: &TempoMap, from: f64, to: f64) -> Clip {
+    played_after(track, tempo, from, to, 0)
+}
+
+/// As `played`, `lead` ticks later; what the controllers are set to by `from`, on it too, is at 0:
+/// a device has the whole count-in to change to it.
+fn played_after(track: &Track, tempo: &TempoMap, from: f64, to: f64, lead: i64) -> Clip {
     let (lo, hi) = (tick_of(tempo, from), tick_of(tempo, to));
     let played = track.played_midi(None, tempo);
     // The range is cut in ticks, as `Played::range` cuts in seconds: an event a rounding
@@ -110,11 +116,12 @@ pub fn played(track: &Track, tempo: &TempoMap, from: f64, to: f64) -> Clip {
     for n in &played.notes {
         let (on, off) = (tick_of(tempo, n.on), tick_of(tempo, n.off).min(hi));
         if on >= lo && on < hi {
-            notes.push(Note { at: on - lo, len: (off - on).max(1), vel: n.vel, ..n.note });
+            notes.push(Note { at: on - lo + lead, len: (off - on).max(1), vel: n.vel, ..n.note });
         }
     }
     // In order of time, and in one tick the order they are played in.
     let controls: Vec<(i64, Control)> = played.controls.iter().map(|c| (tick_of(tempo, c.at), c.control)).collect();
+    let ready = |at: i64| if at > 0 { at + lead } else { 0 };
     // The last value of each before the range.
     let mut chased: Vec<Control> = Vec::new();
     for (_, c) in controls.iter().filter(|(at, _)| *at < lo) {
@@ -123,7 +130,7 @@ pub fn played(track: &Track, tempo: &TempoMap, from: f64, to: f64) -> Clip {
             None => chased.push(Control { at: 0, ..*c }),
         }
     }
-    let inside = controls.iter().filter(|(at, _)| *at >= lo && *at < hi).map(|(at, c)| Control { at: at - lo, ..*c });
+    let inside = controls.iter().filter(|(at, _)| *at >= lo && *at < hi).map(|(at, c)| Control { at: ready(at - lo), ..*c });
     let inside: Vec<Control> = inside.collect();
     chased.retain(|k| !inside.iter().any(|c| c.at == 0 && slot(c) == slot(k)));
     Clip::new(notes, chased.into_iter().chain(inside).collect())
@@ -155,10 +162,34 @@ fn steps(tempo: &TempoMap) -> Vec<(f64, f64)> {
 /// What a `.mid` of `tracks` of `project` from `from` to `to` seconds holds, under the
 /// title `title`.
 pub fn song(project: &Project, tracks: &[&Track], title: &str, from: f64, to: f64) -> Song {
+    song_after(project, tracks, title, from, to, 0)
+}
+
+/// What the `.mid` of `file` holds: `song` or `song_of_route`, after its count-in. The
+/// controllers and the program in force where the music starts are sent as the count-in
+/// begins, so that a pedal has its preset by the first note.
+pub fn song_of(project: &Project, file: &super::Planned) -> Song {
+    let title = match &file.kind {
+        super::FileKind::Midi { title } => title.as_str(),
+        super::FileKind::Audio => "",
+    };
+    let tracks = tracks_of(project, file.source);
+    let whole = [(file.from, file.to)];
+    let route = if file.route.is_empty() { &whole[..] } else { &file.route };
+    let lead = file.lead_ticks(&project.props.tempo);
+    let mut song = routed(project, &tracks, title, route, lead);
+    if lead > 0 {
+        song.markers.insert(0, (0, "Count-in".into()));
+    }
+    song
+}
+
+/// As `song`, after `lead` ticks at the tempo and signature the range begins with.
+fn song_after(project: &Project, tracks: &[&Track], title: &str, from: f64, to: f64, lead: i64) -> Song {
     let tempo = &project.props.tempo;
     let (b0, b1) = (tempo.beat_at(from), tempo.beat_at(to));
     let lo = (b0 * PPQ as f64).round() as i64;
-    let tick = |beat: f64| (beat * PPQ as f64).round() as i64 - lo;
+    let tick = |beat: f64| (beat * PPQ as f64).round() as i64 - lo + lead;
     let near = 1e-9;
 
     let mut out = Song { title: title.to_string(), len: tick(b1), ..Song::default() };
@@ -178,9 +209,12 @@ pub fn song(project: &Project, tracks: &[&Track], title: &str, from: f64, to: f6
         }
     }
     for s in project.props.sections.iter().filter(|s| s.start >= from - near && s.start < to - near) {
-        out.markers.push((tick(tempo.beat_at(s.start)).max(0), s.name.clone()));
+        out.markers.push((tick(tempo.beat_at(s.start)).max(lead), s.name.clone()));
     }
-    let part = |t: &&Track| Part { name: t.props.name.clone(), clip: with_lanes(played(t, tempo, from, to), t, tempo, from, to) };
+    let part = |t: &&Track| Part {
+        name: t.props.name.clone(),
+        clip: with_lanes(played_after(t, tempo, from, to, lead), t, tempo, from, to, lead),
+    };
     out.tracks = tracks.iter().map(part).collect();
     out
 }
@@ -191,11 +225,16 @@ pub fn song(project: &Project, tracks: &[&Track], title: &str, from: f64, to: f6
 /// its start, as playback chases them at a jump. The tempo and the signature in force are
 /// written where a stretch begins when they differ from what went before.
 pub fn song_of_route(project: &Project, tracks: &[&Track], title: &str, route: &[(f64, f64)]) -> Song {
+    routed(project, tracks, title, route, 0)
+}
+
+/// As `song_of_route`, after `lead` ticks.
+fn routed(project: &Project, tracks: &[&Track], title: &str, route: &[(f64, f64)], lead: i64) -> Song {
     let mut out = Song { title: title.to_string(), ..Song::default() };
     out.tracks = tracks.iter().map(|t| Part { name: t.props.name.clone(), clip: Clip::new(Vec::new(), Vec::new()) }).collect();
     let mut clips: Vec<(Vec<Note>, Vec<Control>)> = vec![(Vec::new(), Vec::new()); tracks.len()];
-    for (from, to) in route {
-        let part = song(project, tracks, title, *from, *to);
+    for (n, (from, to)) in route.iter().enumerate() {
+        let part = song_after(project, tracks, title, *from, *to, if n == 0 { lead } else { 0 });
         let at = out.len;
         for (tick, bpm) in part.tempo {
             if out.tempo.last().is_none_or(|t| t.1 != bpm) {
@@ -238,16 +277,20 @@ pub fn tracks_under(root: &[Track]) -> Vec<&Track> {
 
 /// Whether a track has no sound of its own to render: it has MIDI but nothing here to play
 /// it (it plays to a hardware port, `midi_out`, whatever is in its chain: its instrument
-/// gets none of its MIDI then; or no plug-in in its chain is not bypassed: there is no
-/// built-in instrument, so it plays nowhere), and no audio, click, children or sends into
+/// gets none of its MIDI then; or nothing in its chain that is not bypassed takes notes), and no audio, click, children or sends into
 /// it that could sound instead. Its cell writes a `.mid` and no audio, rather than a file
 /// of silence.
 pub fn no_audio(project: &Project, track: &Track) -> bool {
-    let plugin = track.props.midi_out.is_none()
-        && track.props.fx.iter().any(|s| !track.props.fx_out(s) && matches!(s.kind, moody_model::FxKind::Plugin { .. }));
+    let plays = |s: &moody_model::FxSlot| match &s.kind {
+        moody_model::FxKind::Plugin { .. } => true,
+        // By name: this is asked for every file named, far too often to make an instrument.
+        moody_model::FxKind::Builtin { name, .. } if name == moody_model::board::BOARD => s.board().takes_notes(),
+        moody_model::FxKind::Builtin { name, .. } => matches!(name.as_str(), "drums" | "sampler" | "piano"),
+    };
+    let instrument = track.props.midi_out.is_none() && track.props.fx.iter().any(|s| !track.props.fx_out(s) && plays(s));
     let sound = track.items().any(|i| !i.is_midi());
     let fed = project.tracks_flat().iter().any(|(t, _)| t.props.sends.iter().any(|s| s.to == track.id));
-    has_midi(track) && !plugin && !sound && track.children.is_empty() && !fed && track.props.freeze.is_none()
+    has_midi(track) && !instrument && !sound && track.children.is_empty() && !fed && track.props.freeze.is_none()
 }
 
 /// The tracks the `.mid` of `source` holds (`tracks_under`): every track with MIDI for the
