@@ -253,7 +253,10 @@ impl Reader {
         self.set_starts();
     }
 
-    pub fn set_legs(&mut self, starts: Vec<f64>) {
+    pub fn set_legs(&mut self, mut starts: Vec<f64>) {
+        // A stretch that comes round many times (a section practised) is kept once.
+        starts.sort_by(f64::total_cmp);
+        starts.dedup();
         self.jumps.1 = starts;
         self.set_starts();
     }
