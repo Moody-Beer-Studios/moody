@@ -1,15 +1,14 @@
-//! The master and the monitor as two rows pinned under the tracks' headers, as their strips
-//! stand at the end of the mixer: the tracks scroll beneath them. Each is a header in the
-//! tracks' columns: its name, the level block (the master's meter and gain; the monitor's
-//! level, which has no meter) and, on line 2, the master's fx and the monitor's Dim, Mono,
-//! Swap, Ref and Phones; the monitor's Mute stands in the tracks' M column. They are not tracks: not
-//! selected, moved or dropped on, and their lane side is ground alone. Each is hidden and
-//! shown on its own (`track.toggle_hidden`), and has a height of its own once its upper
-//! edge was dragged: they stand on the timeline's end, so it is that edge that moves.
+//! The master and the monitor on one line pinned under the tracks, as their strips stand at
+//! the end of the mixer: the tracks scroll beneath it. The master is a header in the tracks'
+//! columns: its name, its fx and the level block (its meter and gain). The monitor stands
+//! beside it, under the lanes: its level, which has no meter, Mute, Dim, Mono, Swap, Ref
+//! and Phones. They are not tracks: not selected, moved or dropped on. Each is hidden and shown
+//! on its own (`track.toggle_hidden`), and the line is as low as a row goes, whatever the
+//! tracks' height: it takes room from them.
 
-use super::header::{HeaderLayout, LevelDrag};
-use super::{Frame, GRIP, Press};
-use crate::app::{App, MAX_TRACK_H, MIN_TRACK_H};
+use super::header::{LETTER, LevelDrag};
+use super::{Frame, Press};
+use crate::app::App;
 use crate::context::Target;
 use crate::gestures::{Kind, Place, SHIFT, headers};
 use crate::kit::icon::fx_rack;
@@ -19,12 +18,9 @@ use eframe::egui::{self, Pos2, Rect, pos2};
 use moody_model::{AutoOwner, AutoTarget};
 use serde_json::{Value, json};
 
-/// A pinned row's height until it has one of its own: while the tracks are 48 high or
-/// more, and while they are lower.
-pub(crate) const PIN_H: f32 = 48.0;
-pub(crate) const PIN_LOW: f32 = 24.0;
-/// The least of the tracks' area the pinned rows leave: they are lower, and then gone, in
-/// a timeline too short for them.
+/// The line's height, with the hair line under it.
+pub(crate) const PIN_H: f32 = 24.0;
+/// The least of the tracks' area the line leaves: it is gone in a timeline too short for it.
 const LEAST_LANES: f32 = 72.0;
 /// The monitor's switches, in the order the mixer's strip has them, and what each runs.
 const SWITCHES: [(&str, &str); 4] = [
@@ -34,64 +30,53 @@ const SWITCHES: [(&str, &str); 4] = [
     ("Mute", "monitor.toggle_mute"),
 ];
 const MUTE: usize = 3;
+/// The monitor's columns, from the lanes' left edge: its name, which the level's value
+/// takes the place of while it is pointed at or held, and the block after it.
+const NAME: f32 = 12.0;
+const NAME_W: f32 = 56.0;
+const AFTER_BLOCK: f32 = 9.0;
+/// Between the switches and what opens a window.
+const APART: f32 = 8.0;
 
-/// One of the two pinned rows.
+/// The master or the monitor on the pinned line.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PinnedRow {
-    /// The row's header, under the tracks' headers.
+    /// Its side of the line: under the headers, or under the lanes.
     pub rect: Rect,
-    /// Its lane side: ground alone.
-    pub lane: Rect,
     pub name: Rect,
-    /// The level block, in the tracks' column: the meter and the gain in one.
+    /// The level block: the master's in the tracks' column, the meter and the gain in one.
     pub level: Rect,
-    pub rails: [Option<Rect>; 2],
-    /// Where the level is written while it is pointed at or held, in a row of two lines.
-    pub value: Option<Rect>,
-    /// The master's fx, on line 2: opens the list of its chain.
+    /// Where the level is written while it is pointed at or held: beside the master's fx, and
+    /// in the place of the monitor's name.
+    pub value: Rect,
+    /// The master's fx, before its level: opens the list of its chain.
     pub fx: Option<Rect>,
-    /// The monitor's Mute, in the tracks' M column.
+    /// The monitor's Mute, after its level.
     pub mute: Option<Rect>,
-    /// The monitor's Dim, Mono and Swap, on line 2.
+    /// The monitor's Dim, Mono and Swap; none for one that had to give way.
     pub words: [Option<Rect>; 3],
-    /// After them *Ref*, which hears the reference in the mix's place.
+    /// How many gave way, behind a button that opens the monitor's menu, which has them.
+    pub more: Option<(Rect, usize)>,
+    /// *Ref*, which hears the reference in the mix's place.
     pub reference: Option<Rect>,
-    /// Then *Phones*, which opens the headphone mixes.
+    /// *Phones*, which opens the headphone mixes.
     pub phones: Option<Rect>,
 }
 
-/// Where the pinned rows are: the master's, and under it the monitor's, each while shown.
+/// Where the pinned line is: the master, and beside it the monitor, each while shown.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PinnedLayout {
-    /// Both rows across the timeline, with the line above them.
+    /// The line across the timeline, with the hair line above it.
     pub rect: Rect,
     pub master: Option<PinnedRow>,
     pub monitor: Option<PinnedRow>,
 }
 
 impl PinnedLayout {
-    /// The rows shown, top to bottom, and whether each is the monitor's.
+    /// What is shown, left to right, and whether each is the monitor.
     fn rows(&self) -> impl Iterator<Item = (&PinnedRow, bool)> {
         self.master.iter().map(|row| (row, false)).chain(self.monitor.iter().map(|row| (row, true)))
     }
-
-    /// The row whose upper edge is under `p`, across its header: the monitor's (true) or
-    /// the master's. The line over a row is its edge too.
-    fn grip_at(&self, p: Pos2) -> Option<bool> {
-        let on = |r: Rect| p.x >= r.left() && p.x <= r.right() && p.y >= r.top() - 1.0 && p.y < r.top() + GRIP;
-        self.rows().find(|(row, _)| on(row.rect)).map(|(_, monitor)| monitor)
-    }
-}
-
-/// A drag of a pinned row's upper edge.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct PinGrip {
-    pub monitor: bool,
-    pub at: f32,
-    /// How high the row was at the press, and the height of its own it had, which Escape
-    /// puts back.
-    pub base: f32,
-    pub before: Option<f32>,
 }
 
 /// What a press on a pinned row's level block drags.
@@ -103,123 +88,118 @@ pub(crate) struct PinLevel {
     pub drag: LevelDrag,
 }
 
+/// The master's side of the line, in the tracks' columns.
+fn master_row(left: f32, split: f32, y: f32) -> PinnedRow {
+    let width = split - left;
+    let facts = super::header::Facts { stereo: true, ..Default::default() };
+    let head = super::header::header_layout(moody_model::TrackId::new(), left, width, y, PIN_H, facts);
+    let end = super::header::columns(left, width).0;
+    // Where a track has its pan.
+    let fx = Rect::from_min_size(pos2(end - button::HEAD_W, y + 1.0), egui::vec2(button::HEAD_W, button::HEAD_H));
+    let value_top = fx.center().y - level::VALUE_H * 0.5;
+    let value = Rect::from_min_max(pos2(fx.left() - 56.0, value_top), pos2(fx.left() - 6.0, value_top + level::VALUE_H));
+    PinnedRow {
+        rect: Rect::from_min_max(pos2(left, y), pos2(split - 1.0, y + PIN_H - 1.0)),
+        name: Rect::from_min_max(head.name.min, pos2(value.left(), head.name.bottom())),
+        level: head.level,
+        value,
+        fx: Some(fx),
+        mute: None,
+        words: [None; 3],
+        more: None,
+        reference: None,
+        phones: None,
+    }
+}
+
 impl App {
-    /// The height a pinned row has until it has one of its own.
-    fn pin_default(&self) -> f32 {
-        if self.track_h >= PIN_H { PIN_H } else { PIN_LOW }
-    }
-
-    /// What the pinned rows may take together of a timeline `rect`: the tracks keep
-    /// `LEAST_LANES`.
-    fn pinned_room(&self, rect: Rect) -> f32 {
-        rect.height() - super::RULER_H - self.global_h() - LEAST_LANES - 1.0
-    }
-
-    /// How high the master's and the monitor's rows are in a timeline `rect`;
-    /// none for a hidden one. Too high for it, the higher gives way first, down
-    /// to two lines; then they are low; then there are none.
-    fn pinned_heights(&self, rect: Rect) -> [Option<f32>; 2] {
-        let view = self.session.view();
-        let own = |n: usize| self.pin_h[n].unwrap_or(self.pin_default());
-        let mut rows = [(!view.master_hidden).then(|| own(0)), (!view.monitor_hidden).then(|| own(1))];
-        let room = self.pinned_room(rect);
-        let total = |rows: &[Option<f32>; 2]| rows.iter().flatten().sum::<f32>();
-        let order = if rows[0] >= rows[1] { [0, 1] } else { [1, 0] };
-        for n in order {
-            let over = total(&rows) - room;
-            if let Some(h) = rows[n].as_mut().filter(|h| over > 0.0 && **h > PIN_H) {
-                *h = (*h - over).max(PIN_H);
-            }
-        }
-        if total(&rows) > room {
-            rows = rows.map(|h| h.map(|_| PIN_LOW));
-        }
-        if total(&rows) > room { [None; 2] } else { rows }
-    }
-
-    /// How much of the timeline `rect` the pinned rows take, with the line above them:
-    /// where the tracks' lanes end, from its bottom.
+    /// How much of the timeline `rect` the line takes, with the hair line above it: where the
+    /// tracks' lanes end, from its bottom. Nothing with both hidden, or no room for it.
     pub(super) fn pinned_height(&self, rect: Rect) -> f32 {
-        let rows = self.pinned_heights(rect);
-        if rows == [None; 2] { 0.0 } else { rows.iter().flatten().sum::<f32>() + 1.0 }
+        let view = self.session.view();
+        let room = rect.height() - super::RULER_H - self.global_h() - LEAST_LANES;
+        let shown = !(view.master_hidden && view.monitor_hidden);
+        if shown && room >= PIN_H + 1.0 { PIN_H + 1.0 } else { 0.0 }
     }
 
-    /// Where the pinned rows are; none in a timeline too short for them, or with both hidden.
+    /// Where the pinned line is; none in a timeline too short for it, or with both hidden.
     pub fn pinned_layout(&self) -> Option<PinnedLayout> {
         let window = self.window;
-        let heights = self.pinned_heights(window);
-        if heights == [None; 2] {
+        if self.pinned_height(window) == 0.0 {
             return None;
         }
-        let bottom = window.bottom();
-        let top = bottom - heights.iter().flatten().sum::<f32>();
+        let y = window.bottom() - PIN_H;
         let (left, split, right) = (window.left(), self.lanes.left(), window.right());
-        let width = split - left;
-        let row = |y: f32, h: f32, monitor: bool| {
-            // The tracks' columns, of a track that records nothing and has no buttons.
-            let facts = super::header::Facts { stereo: true, ..Default::default() };
-            let head: HeaderLayout = super::header::header_layout(moody_model::TrackId::new(), left, width, y, h, facts);
-            // Line 2 begins where a track's does; its buttons end where line 1's controls do.
-            let line = head.auto_rows.filter(|_| head.two_lines);
-            let end = super::header::columns(left, width).0;
-            let mut x = line.map_or(0.0, |r| r.left());
-            let mut next = |w: f32| {
-                let r = line.map(|l| Rect::from_min_size(pos2(x, l.top()), egui::vec2(w, button::HEAD_H)));
-                x += w + button::HEAD_GAP;
-                r.filter(|r| r.right() <= end)
-            };
-            let fx = if monitor { None } else { next(button::HEAD_W) };
-            let words = match monitor {
-                true => [0, 1, 2].map(|n| next(button::head_word_width(SWITCHES[n].0) + 4.0)),
-                false => [None; 3],
-            };
-            let reference = if monitor { next(button::head_word_width("Ref") + 4.0) } else { None };
-            let phones = if monitor { next(button::head_word_width("Phones") + 4.0) } else { None };
-            let mute = monitor.then_some(head.buttons[0]);
-            // The name has the room of the letters a pinned row lacks.
-            let name_right = mute.map_or(head.level.left() - 6.0, |m| m.left() - 3.0);
-            PinnedRow {
-                rect: Rect::from_min_max(pos2(left, y), pos2(split - 1.0, y + h - 1.0)),
-                lane: Rect::from_min_max(pos2(split, y), pos2(right, y + h - 1.0)),
-                name: Rect::from_min_max(head.name.min, pos2(name_right.max(head.name.left()), head.name.bottom())),
-                level: head.level,
-                rails: if monitor { level::rails(head.level, level::Rails::One) } else { head.rails },
-                value: head.value,
-                fx,
-                mute,
-                words,
-                reference,
-                phones,
-            }
-        };
+        let view = self.session.view();
         Some(PinnedLayout {
-            rect: Rect::from_min_max(pos2(left, top - 1.0), pos2(right, bottom)),
-            master: heights[0].map(|h| row(top, h, false)),
-            monitor: heights[1].map(|h| row(bottom - h, h, true)),
+            rect: Rect::from_min_max(pos2(left, y - 1.0), pos2(right, window.bottom())),
+            master: (!view.master_hidden).then(|| master_row(left, split, y)),
+            monitor: (!view.monitor_hidden).then(|| self.monitor_row(split, right, y)),
         })
     }
 
-    /// The place of the table of gestures at `p` in the pinned rows.
+    /// The monitor's side of the line. Where it is too narrow for every word, Swap, Mono and
+    /// Dim give way in that order, one that is on after those that are off.
+    fn monitor_row(&self, left: f32, right: f32, y: f32) -> PinnedRow {
+        let section = self.monitor_section();
+        let on = [section.dim, section.mono, section.swap];
+        let top = y + super::header::line_1(PIN_H, true);
+        let name = Rect::from_min_size(pos2(left + NAME, top), egui::vec2(NAME_W, LETTER.y));
+        let block = Rect::from_min_size(pos2(name.right(), top + 1.0), egui::vec2(level::MID, level::H));
+        let mute = Rect::from_min_size(pos2(block.right() + AFTER_BLOCK, top), LETTER);
+        let width = |word: &str| button::head_word_width(word) + 4.0;
+        let (reference, phones) = (width("Ref"), width("Phones"));
+        let room = right - NAME - phones - button::HEAD_GAP - reference - APART - (mute.right() + button::HEAD_GAP);
+        let mut shown = [true; 3];
+        let takes = |shown: &[bool; 3]| {
+            let words = (0..3).filter(|n| shown[*n]).map(|n| width(SWITCHES[n].0) + button::HEAD_GAP).sum::<f32>();
+            words + if shown.contains(&false) { button::HEAD_W + button::HEAD_GAP } else { 0.0 }
+        };
+        while takes(&shown) > room && shown.contains(&true) {
+            let last = |lit: bool| (0..3).rev().find(|n| shown[*n] && on[*n] == lit);
+            let Some(n) = last(false).or(last(true)) else { break };
+            shown[n] = false;
+        }
+        let mut x = mute.right() + button::HEAD_GAP;
+        let mut next = |w: f32| {
+            let r = Rect::from_min_size(pos2(x, y + 1.0), egui::vec2(w, button::HEAD_H));
+            x += w + button::HEAD_GAP;
+            r
+        };
+        let words = [0, 1, 2].map(|n| shown[n].then(|| next(width(SWITCHES[n].0))));
+        let gone = shown.iter().filter(|shown| !**shown).count();
+        let more = (gone > 0).then(|| (next(button::HEAD_W), gone));
+        let [reference, phones] = [reference, phones].map(|w| next(w).translate(egui::vec2(APART - button::HEAD_GAP, 0.0)));
+        PinnedRow {
+            rect: Rect::from_min_max(pos2(left, y), pos2(right, y + PIN_H - 1.0)),
+            name,
+            level: block,
+            value: Rect::from_center_size(name.center(), egui::vec2(NAME_W - 12.0, level::VALUE_H)),
+            fx: None,
+            mute: Some(mute),
+            words,
+            more,
+            reference: Some(reference).filter(|r| r.right() <= right),
+            phones: Some(phones).filter(|r| r.right() <= right),
+        }
+    }
+
+    /// The place of the table of gestures at `p` on the pinned line.
     fn pinned_place(&self, layout: &PinnedLayout, p: Pos2) -> Place {
         let on = |r: Option<Rect>| r.is_some_and(|r| r.contains(p));
-        if p.x >= self.lanes.left() {
-            return headers::PIN_LANES;
-        }
-        if layout.grip_at(p).is_some() {
-            return headers::PIN_GRIP;
-        }
-        // The line under a row is that row's.
-        let Some((row, monitor)) = layout.rows().find(|(row, _)| p.y <= row.rect.bottom() + 1.0) else {
-            return headers::PIN_LANES;
-        };
-        match monitor {
-            false if row.level.contains(p) => headers::PIN_MASTER_LEVEL,
-            false if on(row.fx) => headers::PIN_MASTER_FX,
-            false => headers::PIN_MASTER,
-            true if row.level.contains(p) => headers::PIN_MONITOR_LEVEL,
-            true if on(row.reference) => headers::PIN_MONITOR_REF,
-            true if on(row.mute) || on(row.phones) || row.words.iter().any(|r| on(*r)) => headers::PIN_MONITOR_BUTTON,
-            true => headers::PIN_MONITOR,
+        let monitor = p.x >= self.lanes.left();
+        match if monitor { layout.monitor } else { layout.master } {
+            None => headers::PIN_EMPTY,
+            Some(row) if monitor => match () {
+                () if row.level.contains(p) => headers::PIN_MONITOR_LEVEL,
+                () if on(row.more.map(|(r, _)| r)) => headers::PIN_MONITOR_MORE,
+                () if on(row.reference) => headers::PIN_MONITOR_REF,
+                () if on(row.mute) || on(row.phones) || row.words.iter().any(|r| on(*r)) => headers::PIN_MONITOR_BUTTON,
+                () => headers::PIN_MONITOR,
+            },
+            Some(row) if row.level.contains(p) => headers::PIN_MASTER_LEVEL,
+            Some(row) if on(row.fx) => headers::PIN_MASTER_FX,
+            Some(_) => headers::PIN_MASTER,
         }
     }
 
@@ -239,16 +219,7 @@ impl App {
                 false => LevelDrag { span: row.level.width().max(level::LEAST_SPAN), up: false },
             }
         }
-        if let Some(monitor) = layout.grip_at(p).filter(|_| place == headers::PIN_GRIP) {
-            let n = usize::from(monitor);
-            if self.pin_grip_click.second(monitor, f.now) {
-                self.does(Kind::Double);
-                self.pin_h[n] = None;
-            } else {
-                let base = self.pinned_heights(f.rect)[n].unwrap_or(PIN_H);
-                self.press = Press::PinGrip(PinGrip { monitor, at: p.y, base, before: self.pin_h[n] });
-            }
-        } else if place == headers::PIN_MASTER_LEVEL {
+        if place == headers::PIN_MASTER_LEVEL {
             // As the mixer's fader: a second press soon after the first is 0 dB.
             if self.pin_click.second(false, f.now) {
                 self.does(Kind::Double);
@@ -270,6 +241,9 @@ impl App {
         } else if place == headers::PIN_MASTER_FX {
             self.does(Kind::Click);
             self.toggle_fx_list(None, layout.master.and_then(|row| row.fx).unwrap_or(Rect::NOTHING));
+        } else if place == headers::PIN_MONITOR_MORE {
+            self.does(Kind::Click);
+            self.open_context_on(p, Target::Monitor);
         } else if place == headers::PIN_MONITOR_REF {
             self.does(Kind::Click);
             self.toggle_reference();
@@ -290,35 +264,7 @@ impl App {
     /// where there is no level.
     pub(super) fn pinned_level_at(&self, p: Pos2) -> Option<bool> {
         let layout = self.pinned_layout()?;
-        layout.rows().map(|(row, _)| row.level).find(|r| r.contains(p) && layout.grip_at(p).is_none()).map(|r| r.width() < 20.0)
-    }
-
-    /// Whether the upper edge of a pinned row is under `p`.
-    pub(super) fn on_pinned_grip(&self, p: Pos2) -> bool {
-        self.pinned_layout().is_some_and(|layout| layout.grip_at(p).is_some())
-    }
-
-    /// Follows a drag of a pinned row's upper edge: the row gets the height the pointer is
-    /// at, up to what the tracks and the other row leave it.
-    pub(super) fn drag_pinned_grip(&mut self, p: Pos2) {
-        let Press::PinGrip(held) = self.press else { return };
-        // It holds from the press: there is no distance to start it.
-        self.does(Kind::Drag);
-        if (p.y - held.at).abs() > 2.0 {
-            self.pin_grip_click.forget();
-        }
-        let n = usize::from(held.monitor);
-        let other = self.pinned_heights(self.window)[1 - n].unwrap_or(0.0);
-        let most = (self.pinned_room(self.window) - other).clamp(MIN_TRACK_H, MAX_TRACK_H);
-        let h = (held.base + held.at - p.y).round().clamp(MIN_TRACK_H, most);
-        // Near the height it has without one of its own it has none; near whole lines it
-        // lands on them, as a track's.
-        let own = match (h - self.pin_default()).abs() < 2.0 {
-            true => None,
-            false => Some(super::header::snapped(h).min(most)),
-        };
-        // Taken at the start of the next frame, as the headers' width is.
-        self.pin_h_dragged = Some((n, own));
+        layout.rows().map(|(row, _)| row.level).find(|r| r.contains(p)).map(|r| r.width() < 20.0)
     }
 
     /// The master's level as its block shows it: its automation's while that plays.
@@ -361,11 +307,6 @@ impl App {
 
     /// Escape on a pinned level held: the monitor's level has no preview to take back.
     pub(crate) fn pinned_escape(&mut self) -> bool {
-        if let Press::PinGrip(held) = self.press {
-            self.pin_h[usize::from(held.monitor)] = held.before;
-            (self.press, self.pin_h_dragged) = (Press::None, None);
-            return true;
-        }
         let Press::PinLevel(held) = self.press else { return false };
         if held.monitor {
             self.set_monitor(|m| m.level_db = held.orig, false);
@@ -378,40 +319,31 @@ impl App {
     /// A right click on a pinned row opens its menu: the Master menu, as on its strip, or the
     /// monitor's.
     pub(super) fn right_on_pinned(&mut self, p: Pos2) {
-        let Some(layout) = self.pinned_layout().filter(|_| p.x < self.lanes.left()) else { return };
-        let Some((_, monitor)) = layout.rows().find(|(row, _)| p.y <= row.rect.bottom() + 1.0) else { return };
+        let Some(layout) = self.pinned_layout() else { return };
         let place = self.pinned_place(&layout, p);
         self.did(place, Kind::Right);
         if place == headers::PIN_MONITOR_REF {
-            return self.toggle_lower(crate::panel::Lower::Reference);
+            self.toggle_lower(crate::panel::Lower::Reference);
+        } else if place != headers::PIN_EMPTY {
+            self.open_context_on(p, if p.x < self.lanes.left() { Target::Master } else { Target::Monitor });
         }
-        self.open_context_on(p, if monitor { Target::Monitor } else { Target::Master });
     }
 
-    /// The two rows, over whatever of the tracks reaches under them.
+    /// The line, over whatever of the tracks reaches under them.
     pub(super) fn draw_pinned(&self, painter: &egui::Painter, f: &Frame) {
         let t = &self.theme;
         let Some(layout) = self.pinned_layout() else { return };
         let painter = painter.with_clip_rect(Rect::from_min_max(layout.rect.min, f.rect.max));
-        // The lane side: ground alone, down to the timeline's end.
-        let lanes = Rect::from_min_max(pos2(self.lanes.left(), layout.rect.top()), f.rect.max);
-        painter.rect_filled(lanes, 0.0, t.bg);
+        // A hidden one leaves its side as ground alone.
+        painter.rect_filled(layout.rect, 0.0, t.bg);
         let pointer = f.below.filter(|_| matches!(self.press, Press::None));
         let state = |r: Rect| State::at(r, pointer, f.down);
         let section = self.monitor_section();
         for (row, monitor) in layout.rows() {
             painter.rect_filled(row.rect, 0.0, t.panel);
-            painter.rect_filled(row.lane, 0.0, t.lane.gamma_multiply(0.55));
-            // The line under the row, as under a track's.
-            let under = Rect::from_min_max(pos2(f.rect.left(), row.rect.bottom()), pos2(f.rect.right(), row.rect.bottom() + 1.0));
-            painter.rect_filled(under, 0.0, t.line);
             let clip = painter.with_clip_rect(row.rect);
             let name = if monitor { "Monitor" } else { "Master" };
             let ink = if monitor && section.mute { t.dim } else { t.text };
-            let mut job = egui::text::LayoutJob::simple_singleline(name.into(), kit::font::bold(12.0), ink);
-            job.wrap = egui::text::TextWrapping::truncate_at_width((row.name.width() - 6.0).max(0.0));
-            let galley = clip.layout_job(job);
-            clip.galley(pos2(row.name.left(), row.name.center().y - galley.size().y * 0.5), galley, ink);
             let held = matches!(self.press, Press::PinLevel(held) if held.monitor == monitor);
             let pointed = pointer.is_some_and(|p| row.level.contains(p));
             let level_state = match (held, pointed) {
@@ -419,6 +351,13 @@ impl App {
                 (false, true) => State::Hover,
                 _ => State::Rest,
             };
+            let written = held || pointed;
+            if !(monitor && written) {
+                let mut job = egui::text::LayoutJob::simple_singleline(name.into(), kit::font::bold(12.0), ink);
+                job.wrap = egui::text::TextWrapping::truncate_at_width((row.name.width() - 6.0).max(0.0));
+                let galley = clip.layout_job(job);
+                clip.galley(pos2(row.name.left(), row.name.center().y - galley.size().y * 0.5), galley, ink);
+            }
             // The monitor has no meter, as its strip: one empty rail under its level.
             let (volume, shown) = match monitor {
                 true => {
@@ -435,8 +374,8 @@ impl App {
                 }
             };
             level::draw(&clip, t, row.level, &level::Level { volume, ..shown }, level_state);
-            if let (Some(value), true) = (row.value, held || pointed) {
-                level::value(&clip, t, value.right_top(), volume, held);
+            if written {
+                level::value(&clip, t, row.value.right_top(), volume, held);
             }
             if let Some(r) = row.fx {
                 let chain = &self.session.project().props.master.fx;
@@ -468,6 +407,9 @@ impl App {
                 let font = egui::FontId::proportional(11.0);
                 clip.text(r.center(), egui::Align2::CENTER_CENTER, SWITCHES[n].0, font, look.ink);
             }
+            if let Some((r, n)) = row.more {
+                button::head_more(&clip, t, r, n, state(r));
+            }
             if let Some(r) = row.reference {
                 let look = match (self.reference_button().0, state(r)) {
                     (true, _) => Look::new(t.reference, egui::Color32::WHITE),
@@ -492,9 +434,11 @@ impl App {
                 clip.text(r.center(), egui::Align2::CENTER_CENTER, "Phones", egui::FontId::proportional(11.0), ink);
             }
         }
-        // The line the tracks scroll under.
-        let top = layout.rect.top();
-        painter.rect_filled(Rect::from_min_max(layout.rect.min, pos2(layout.rect.right(), top + 1.0)), 0.0, t.line);
+        // The line the tracks scroll under, and the one under this, as under a track's.
+        let (top, bottom) = (layout.rect.top(), layout.rect.bottom());
+        for y in [top, bottom - 1.0] {
+            painter.rect_filled(Rect::from_min_max(pos2(layout.rect.left(), y), pos2(layout.rect.right(), y + 1.0)), 0.0, t.line);
+        }
         // Between the headers and the lanes, as beside the tracks.
         let x = self.lanes.left() - 1.0;
         painter.rect_filled(Rect::from_min_max(pos2(x, top), pos2(x + 1.0, f.rect.bottom())), 0.0, t.line);
@@ -520,6 +464,9 @@ impl App {
             if let Some(r) = r {
                 self.tip_of(pointer, r, action);
             }
+        }
+        if let Some((r, _)) = monitor.more {
+            self.tip(pointer, r, "More of the monitor's switches", "");
         }
         if let Some(r) = monitor.reference {
             self.tip(pointer, r, self.reference_button().1, crate::referencewindow::TOGGLE);
