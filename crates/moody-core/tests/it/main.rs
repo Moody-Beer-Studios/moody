@@ -18,6 +18,7 @@ mod formats;
 mod free;
 mod freeze;
 mod gain_line;
+mod groove;
 mod groups;
 mod history_lines;
 mod inplace;
