@@ -4,13 +4,21 @@
 #   tools/ci-systems.sh <base> [<head>]   what a pull request of <head> (HEAD) onto <base> runs on
 #   tools/ci-systems.sh --all             every system
 #
-# Linux always. Windows takes twice as long and macOS runners are scarce, so a pull request gets
+# A change of the design, the site or the notes alone is not built: its Linux says `"docs":true`, and
+# the workflow then passes without running the check. Linux stays in the list because master's
+# ruleset waits for a check of that name.
+#
+# Any other change runs on Linux always. Windows takes twice as long and macOS runners are scarce, so a pull request gets
 # them only where the change can well behave differently there: a file of the lists below, or a
 # changed line within ten lines of code that names the system (a `cfg`, a windows-sys call).
 # That misses some: a path compared with its slashes, a character Windows has no font for. Every
 # push to master runs on all three, and finds those before a release does.
 
 cd "$(dirname "$0")/.." || exit 2
+
+# What neither the build nor tools/check.sh reads. CHANGELOG.md is not here: it is compiled in
+# (What's changed). A test that starts to read one of these takes it off the list.
+docs='^((docs|site)/|(README|CLAUDE|CONTRIBUTING|THOUGHTS)\.md$|\.github/(ISSUE_TEMPLATE/|pull_request_template\.md$))'
 
 # What every system builds or runs its own way: the dependencies, the plug-in hosts, the updater,
 # the devices, the line endings, and the check itself.
@@ -40,6 +48,12 @@ esac
 
 change="$1...${2:-HEAD}"
 files=$(git diff --name-only --no-renames "$change") || exit 2
+
+if [ -n "$files" ] && ! grep -qvE "$docs" <<<"$files"; then
+    echo "nothing to build: only the design, the site or the notes changed" >&2
+    echo '[{"name":"Linux","os":"ubuntu-24.04","docs":true}]'
+    exit
+fi
 
 # why <files> <code>: the first file of the change that asks for a system.
 why() {
