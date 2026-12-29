@@ -55,6 +55,7 @@ pub mod transients;
 pub mod versions;
 mod visibility;
 pub mod warp;
+pub mod whatchanged;
 pub mod zip;
 
 pub use actions::{ActionDef, Context, Run, retime};

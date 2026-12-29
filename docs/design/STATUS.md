@@ -78,6 +78,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [A show's files](details/show.md) | `#show` | Proposal; the engine's part and `moody render --count-in`, `--cues`, `--check` built | this PR | The window's part, once decided. |
 | [Prepare for sharing](details/sharing.md) | `#sharing` | Built: the copy, its check, the window and the printed tracks | this PR | Printing one track from its header's menu, if Beer wants it. |
 | [Undo history](details/history.md) | `#history` | Built | 99, 101, 110, 112, 446 | The window's foot shows the size in memory, not on disk.<br>Lines taken back alone are not kept after reopening.<br>Tried with Helix Native: does it drop out while loading a state? |
+| [What changed between two versions](details/whatchanged.md) | `#whatchanged` | Proposal; the comparison and `moody compare` built | this PR | The window, hearing either version, bringing back a section or a track, a name at ⌥⌘S, once decided. |
 | [Versions of the project](details/versions.md) | `#versions` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
 | [Every pointer gesture, by place](details/interactions.md) | `#interactions` | Built |  |  |
 | [How things answer the mouse](details/mouse.md) | `#mouse` | Built, a proposed part not |  | The five states and gestures on the rest of the controls (proposed). |
