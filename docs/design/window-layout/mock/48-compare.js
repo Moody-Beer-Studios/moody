@@ -1,66 +1,98 @@
-// The mock of the window, 48: an effect with and without, equally loud (proposal, #compare). A/B in an fx window's bar
-// opens a line under it: With | Without, and how much Without is turned up or down so that both are as loud. The
-// effect keeps running while you compare; both are measured over the same passage. B goes from one to the other.
+// The mock of the window, 48: two settings of an effect, and its level matched to what goes into it (proposal, #compare).
+// A | B in an fx window's bar: B begins as a copy of A, and the one you hear is the one in the song. Match, on the
+// effect's own level row (one is added where it has none), listens and sets the level so that the effect comes out as
+// loud as what goes in: then A, B and the bypass circle are all equally loud. The number stays until a setting changes.
 'use strict';
 
 document.head.insertAdjacentHTML('beforeend', `<style>
-.plugwin .pt .abb { width: auto; padding: 0 5px; font: 600 10px var(--f-mono); letter-spacing: .02em; color: var(--dim); }
-.plugwin .pt .abb.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.abline { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
-.abseg { flex: none; display: flex; background: var(--groove); border-radius: 5px; padding: 2px; }
-.abseg button { all: unset; box-sizing: border-box; height: 18px; padding: 0 7px; border-radius: 4px; font-size: 11px; color: var(--dim); cursor: pointer; }
-.abseg button.on { background: var(--accent); color: var(--bg); font-weight: 600; }
+.abseg { flex: none; display: flex; margin: 0 2px; background: var(--groove); border-radius: 5px; padding: 2px; }
+.win .plugwin .pt .abseg button { all: unset; box-sizing: border-box; width: 18px; height: 16px; border-radius: 4px; text-align: center; font: 600 10px/16px var(--f-mono); color: var(--dim); cursor: pointer; }
+.win .plugwin .pt .abseg button.none { color: var(--faint); font-weight: 400; }
+.win .plugwin .pt .abseg button:hover { color: var(--text); }
+.win .plugwin .pt .abseg button.on { background: var(--accent); color: var(--bg); }
 .abseg button:focus-visible { outline: 1px solid var(--accent); }
-.abmatch { margin-left: auto; white-space: nowrap; font: 10.5px var(--f-mono); color: var(--dim); }
-.abmatch.wait { color: var(--faint); font-family: inherit; }
-.abtag { flex: none; margin-left: auto; min-width: 13px; box-sizing: border-box; overflow: visible; text-align: center; border-radius: 3px; background: var(--accent); color: var(--bg); font: 600 9px/13px var(--f-mono); }
+.plugwin.abnarrow .pt .chip { font-size: 0; gap: 0; }
+.abfoot { padding: 5px 10px 6px; border-top: 1px solid var(--line); }
+.nxr .v.abwait { color: var(--accent); font-family: var(--f-ui); }
 </style>`);
 
-// what each effect makes of the loudness here, dB: made up, as the engine would measure it
-const AB_DB = { Compressor: 4.2, EQ: 1.6, Delay: .8, Gate: -.6, Saturator: 5.1, Reverb: 1.9, 'Helix Native': 6.3 };
-const AB = { shown: false, key: null, dry: false, heard: 0 }; // shown: only on its own card while it is a proposal; the fx compared, whether it is heard without, seconds heard
-const abFx = () => { if (!AB.key) return null; const [tid, v] = AB.key.split(':'); return byId(tid).fx[+v]; };
-const abReady = () => AB.heard >= 1.5;
-const abGain = () => { const f = abFx(), d = f ? AB_DB[f.n] ?? 1 : 0; return `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(1)} dB`; };
+const AB = { shown: false }; // only on its own card while it is a proposal
+const AB_SETTLE = 1.5; // seconds of sound Match listens for
+const abLevelRow = bar('lvl', 'Level', 'db', -24, 24, 0, { sw: 'Match' });
+const abFxOf = key => { const [tid, v] = key.split(':'); return v === 'inst' ? null : byId(tid).fx[+v]; };
+const abKey = f => f.n === 'Compressor' ? 'make' : f.n === 'Saturator' ? 'out' : 'lvl';
+const abVals = f => f.nx || (f.own = f.own || { lvl: 0 }); // a plug-in's settings are its own; its level is Moody's
+// what would make it as loud as what goes in, dB: made up from the settings here, measured in Moody
+function abNeeds(f) { const v = abVals(f);
+  if (f.n === 'Compressor') return Math.round(clamp(Math.max(0, -8 - v.thr) * (1 - 1 / v.ratio) * .56, 0, 24) * v.mix / 10) / 10;
+  if (f.n === 'Delay') return Math.round(-v.mix * .36) / 10;
+  return v.b ? -3.8 : -6.3; }
 const abCan = f => f && !['Tuner', 'Analyser', 'Loudness'].includes(f.n);
-function abSay() { const f = abFx(), t = byId(AB.key.split(':')[0]);
-  S.msg = AB.dry ? `${t.name} without ${f.n}${abReady() ? `, ${abGain()} to be as loud` : ''}` : `${t.name} with ${f.n}, as it is in the mix`; }
-function abOpen(key) { if (AB.key === key) { AB.key = null; S.msg = 'Compared: the effect is as it was'; } else { Object.assign(AB, { key, dry: false, heard: 0 }); S.msg = 'Play the passage: B goes between with and without'; } render(); }
-function abFlip(dry = !AB.dry) { AB.dry = dry; abSay(); render(); }
-Object.assign(ACT2, { abopen: v => { closeFloats(); if (!S.plugwins.some(p => p.key === v)) openPlug(v.split(':')[0], +v.split(':')[1]); abOpen(v); }, abside: v => abFlip(v === 'dry') });
 
-const abMatch = () => !abReady() ? `<span class="abmatch wait" ${tip('Both are measured once a second and a half of sound has played')}>${S.playing ? 'measuring…' : 'play to match'}</span>`
-  : `<span class="abmatch" ${tip(`Without it is turned ${abGain()[0] === '−' ? 'down' : 'up'} by this much, only while you compare`)}>${AB.dry ? '' : 'w/o '}${abGain()}</span>`;
+function abMatchCell(v, key, txt) { const wait = v.match && v.heard < AB_SETTLE;
+  return `<button class="nxsw ${v.match ? 'on' : ''}" data-act="abmatch" data-v="${key}" ${tip(v.match ? 'Match is on: after a change it listens again. A drag on the level turns it off' : 'Listen, and set this so that the effect comes out as loud as what goes in', '', 'fx.match_level')}>Match</button><span class="v ${wait ? 'abwait' : ''}">${wait ? (S.playing ? 'listening…' : 'play to match') : txt}`; }
+
 const drawPlugWinBeforeAb = drawPlugWin;
 drawPlugWin = p => { drawPlugWinBeforeAb(p); // eslint-disable-line no-func-assign
-  const f = p.v !== 'inst' && byId(p.t).fx[p.v]; if (!AB.shown || !abCan(f)) return;
+  const f = abFxOf(p.key); if (!AB.shown || !abCan(f)) return;
   const w = [...win.querySelectorAll('.plugwin')].find(d => d.dataset.pw === p.key); if (!w) return;
-  const on = AB.key === p.key;
-  w.querySelector('.pt .byp').insertAdjacentHTML('afterend', `<button class="b abb ${on ? 'on' : ''}" data-act="abopen" data-v="${p.key}" ${tip(on ? 'Stop comparing' : 'Compare with and without it, equally loud', '', 'fx.compare')}>A/B</button>`);
-  if (on) w.querySelector('.pt').insertAdjacentHTML('afterend', `<div class="abline"><span class="abseg"><button class="${AB.dry ? '' : 'on'}" data-act="abside" data-v="wet" ${tip('Hear it with the effect', 'B', 'fx.compare_flip')}>With</button><button class="${AB.dry ? 'on' : ''}" data-act="abside" data-v="dry" ${tip('Hear it without, equally loud', 'B', 'fx.compare_flip')}>Without</button></span>${abMatch()}</div>`);
+  const side = f.side || 'A', two = !!f.other;
+  if (!f.plug) { w.style.width = Math.max(parseFloat(w.style.width), 236) + 'px'; w.classList.add('abnarrow'); } // room for A | B beside the name
+  w.querySelector('.pt .byp').insertAdjacentHTML('afterend', `<span class="abseg" data-ab="${p.key}">${['A', 'B'].map(s => `<button class="${side === s ? 'on' : two || s === 'A' ? '' : 'none'}" data-act="abside" data-v="${p.key}:${s}" ${tip(s === side ? `Setting ${s}: the one in the song` : two || s === 'A' ? `Go to setting ${s}` : 'A second setting, to begin with a copy of this one', two ? 'B' : '', 'fx.other_setting')}>${s}</button>`).join('')}</span>`);
+  if (f.plug) { const v = abVals(f), at = nxPos(abLevelRow, v.lvl) * 100;
+    w.insertAdjacentHTML('beforeend', `<div class="abfoot"><div class="nxr"><div class="l"><span class="nm">Level</span>${abMatchCell(v, p.key, NXU.db(v.lvl))}</span></div><div class="g"><i style="left:0;width:${at}%"></i><u style="left:50%"></u></div></div></div>`); }
 };
-// wherever a chain is listed, the fx compared says so
-const renderBeforeAb = render;
-render = () => { renderBeforeAb(); if (!AB.key) return; // eslint-disable-line no-func-assign
-  if (!S.plugwins.some(p => p.key === AB.key)) { AB.key = null; return; } // its window closed: over
-  const [tid, v] = AB.key.split(':'); win.querySelectorAll(`.slot[data-t="${tid}"][data-v="${v}"], .irow[data-t="${tid}"][data-v="${v}"]`).forEach(s => s.insertAdjacentHTML('beforeend', `<span class="abtag">${AB.dry ? 'B' : 'A'}</span>`)); };
-// its line's menu has it too
-window.addEventListener('contextmenu', e => { if (!AB.shown || !win.contains(e.target)) return; const line = e.target.closest('.irow[data-act="plug"], .slot[data-act="plug"], .slot[data-act="params"]'); if (!line || line.dataset.v === undefined || line.dataset.v === 'inst') return;
-  const key = `${line.dataset.t}:${line.dataset.v}`; if (!abCan(byId(line.dataset.t).fx[+line.dataset.v])) return;
-  setTimeout(() => { const by = [...win.querySelectorAll('.menu .mi')].find(m => /^(Bypass|Turn on)/.test(m.textContent.trim())); if (!by) return;
-  by.insertAdjacentHTML('afterend', `<div class="mi" data-act="abopen" data-v="${key}">${AB.key === key ? 'Stop comparing' : 'Compare with and without it'}</div>`); }, 0); }, true); // after the line's own menu has opened
-win.addEventListener('keydown', e => { if (!AB.key || e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b') return; e.preventDefault(); e.stopImmediatePropagation(); abFlip(); }, true);
-{
-  const tickWas = extraTick;
-  extraTick = dt => { tickWas(dt); if (!AB.key || !S.playing || abReady()) return; AB.heard += dt; if (abReady()) { abSay(); render(); } }; // eslint-disable-line no-func-assign
-}
-{ const resetWas = resetExtras; resetExtras = () => { resetWas(); Object.assign(AB, { shown: false, key: null, dry: false, heard: 0 }); }; } // eslint-disable-line no-func-assign
+const builtinInnerBeforeAb = builtinInner;
+builtinInner = (t, i) => { const f = t.fx[i], html = builtinInnerBeforeAb(t, i); if (!AB.shown || !f || !f.nx) return html; // eslint-disable-line no-func-assign
+  return html.replace(/<button class="nxsw[^"]*" data-nxw="(?:make|out|lvl)Sw"[^>]*>[^<]*<\/button><span class="v">([^<]*)/, (_, txt) => abMatchCell(f.nx, `${t.id}:${i}`, txt)); };
 
-function abDemo(tid, v, heard, dry, msg) { calm(); AB.shown = true; S.sel = new Set([tid]); S.pathSel = new Set([tid]); openPlug(tid, v); Object.assign(S.plugwins[0], { x: 560, y: 150 });
-  Object.assign(AB, { key: `${tid}:${v}`, dry, heard }); if (msg) S.msg = msg; else abSay(); S.pos = 18.2; S.playFrom = 18.2; S.playing = true; }
+const abCopy = v => JSON.parse(JSON.stringify(v));
+function abGo(key, side) { const f = abFxOf(key), now = f.side || 'A'; if (side === now) return;
+  if (!f.other) { f.other = abCopy(abVals(f)); f.side = side; S.msg = `${f.n}: B begins as a copy of A. Change it, then press B on the keyboard to go between them`; }
+  else { const v = abCopy(abVals(f)); if (f.nx) f.nx = f.other; else f.own = f.other; f.other = v; f.side = side; S.msg = `${f.n}: setting ${side}, now the one in the song`; }
+  render(); }
+function abToggle(key) { const f = abFxOf(key), v = abVals(f); v.match = v.match ? 0 : 1; v.heard = 0; v.lit = null;
+  S.msg = v.match ? `${f.n} listens to what goes in and what comes out` : `${f.n}: the level stays where it is`; render(); }
+Object.assign(ACT2, { abside: v => { const at = v.lastIndexOf(':'); abGo(v.slice(0, at), v.slice(at + 1)); }, abmatch: abToggle });
+
+function abMenu(key, x, y) { const f = abFxOf(key), side = f.side || 'A', off = side === 'A' ? 'B' : 'A'; closeFloats(); hideTip();
+  const el = document.createElement('div'); el.className = 'pop nxlist';
+  el.innerHTML = f.other ? `<div class="r" data-do="copy">Copy ${side} to ${off}</div><div class="r" data-do="forget">Forget ${off}</div>` : '<div class="r" data-do="new">New setting B, a copy of this one</div>';
+  { const r = win.getBoundingClientRect(); placeFloat(el, x - r.left, y - r.top); }
+  el.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); const l = e.target.closest('.r'); if (!l) return; el.remove();
+    if (l.dataset.do === 'new') return abGo(key, 'B');
+    if (l.dataset.do === 'copy') { f.other = abCopy(abVals(f)); S.msg = `${f.n}: ${off} is now the same as ${side}`; } else { f.other = null; f.side = 'A'; S.msg = `${f.n}: one setting again, the one you heard`; }
+    render(); });
+  el.addEventListener('click', e => e.stopPropagation()); }
+window.addEventListener('contextmenu', e => { const s = AB.shown && e.target.closest && e.target.closest('.abseg'); if (!s) return; e.preventDefault(); e.stopImmediatePropagation(); abMenu(s.dataset.ab, e.clientX, e.clientY); }, true);
+win.addEventListener('keydown', e => { if (!AB.shown || e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b') return;
+  const p = S.plugwins[S.plugwins.length - 1], f = p && abFxOf(p.key); if (!f || !f.other) return; e.preventDefault(); e.stopImmediatePropagation(); abGo(p.key, f.side === 'B' ? 'A' : 'B'); }, true);
+
+{ // Match listens only while there is sound, sets the level once, and again after a setting changed
+  const tickWas = extraTick;
+  extraTick = dt => { tickWas(dt); if (!AB.shown || !S.playing) return; // eslint-disable-line no-func-assign
+    for (const p of S.plugwins) { const f = abFxOf(p.key); if (!abCan(f)) continue; const v = abVals(f), k = abKey(f); if (!v.match) continue;
+      const need = abNeeds(f), draw = () => f.plug ? render() : nxDraw(p.key);
+      if (v.lit && v[k] !== v.lit.level) { v.match = 0; setMsg(`${f.n}: the level is set by hand, Match is off`); draw(); continue; }
+      if (v.lit && v.lit.need === need) continue;
+      if (v.lit) { v.lit = null; v.heard = 0; draw(); }
+      if (!f.on) continue;
+      v.heard += dt; if (v.heard < AB_SETTLE) continue;
+      v[k] = need; v.lit = { need, level: need }; setMsg(`${f.n} comes out as loud as what goes in, at ${NXU.db(need)}`); draw(); } }; }
+{ const resetWas = resetExtras; resetExtras = () => { resetWas(); if (AB.shown) { AB.shown = false; NXFX.Delay = NXFX.Delay.filter(r => r.k !== 'lvl'); if (AB.was) { byId('vox').fx = AB.was; AB.was = null; } if (AB.gl) { byId('gl').fx = AB.gl; AB.gl = null; } } }; } // eslint-disable-line no-func-assign
+
+const abMatched = f => { const v = abVals(f), need = abNeeds(f); Object.assign(v, { match: 1, heard: AB_SETTLE, lit: { need, level: need }, [abKey(f)]: need }); return f; };
+function abDemo(msg, playing, ...wins) { calm(); AB.shown = true; AB.was = byId('vox').fx; AB.gl = byId('gl').fx;
+  NXFX.Delay = [...NXFX.Delay.filter(r => r.k !== 'lvl'), abLevelRow];
+  byId('vox').fx = [nxSlot('EQ'), nxSlot('Compressor', { thr: -24, ratio: 4, att: 12, rel: 140 }), nxSlot('Delay', { mix: 22 })];
+  byId('gl').fx = byId('gl').fx.map(f => ({ ...f }));
+  S.sel = new Set(['vox']); S.pathSel = new Set(['vox']); S.lower = false;
+  wins.forEach(([tid, v, x, y]) => { openPlug(tid, v); Object.assign(S.plugwins[S.plugwins.length - 1], { x, y }); });
+  S.pos = 18.2; S.playFrom = 18.2; S.playing = playing; S.msg = msg; }
+const abTwo = () => { const f = byId('vox').fx[1], a = abCopy(abMatched(f).nx); f.nx = Object.assign(abCopy(a), { thr: -34, ratio: 2, att: 30, lit: null }); abMatched(f); f.other = a; f.side = 'B'; return f; };
 Object.assign(DEMOS, {
-  abwith: () => abDemo('vox', 1, 2, false),
-  abwithout: () => abDemo('vox', 1, 2, true),
-  abstart: () => { abDemo('vox', 1, 0, false, 'Play the passage: B goes between with and without'); S.playing = false; },
-  abplug: () => abDemo('gl', 0, 2, true),
+  abtwo: () => { abDemo('Setting B: press B on the keyboard to go between the two. Both come out as loud as what goes in', true, ['vox', 1, 560, 90]); abTwo(); },
+  abmatch: () => { abDemo('Match was pressed: it listens, then sets the make-up. Drag the threshold and it listens again', true, ['vox', 1, 560, 90]); Object.assign(byId('vox').fx[1].nx, { match: 1, heard: 0, lit: null }); },
+  abbypass: () => { abDemo('Bypassed, and as loud as with it: the make-up is matched', true, ['vox', 1, 560, 90]); abTwo().on = false; },
+  abplug: () => { abDemo('An effect without a level of its own gets a Level row, a plug-in too', true, ['vox', 2, 430, 110], ['gl', 0, 700, 150]); abMatched(byId('vox').fx[2]); abMatched(byId('gl').fx[0]); },
 });
