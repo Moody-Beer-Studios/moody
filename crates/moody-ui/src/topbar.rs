@@ -312,7 +312,7 @@ impl App {
         let at = self.cursor();
         let beat = tempo.beat_at(at);
         let signature = tempo.signature_at_bar(tempo.bar_at(beat).0);
-        let bpm = format!("{:.0}", tempo.bpm_at(beat));
+        let bpm = format!("{:.0}", tempo.bpm_at(beat) * self.practice_speed());
         let sig = format!("{}/{}", signature.beats_per_bar, signature.beat_unit);
         let grid = self.snap_grid();
         let snap = if grid < signature.bar_beats() {
@@ -411,8 +411,19 @@ impl App {
         tip(self, l.voice, says, crate::voice::TOGGLE);
         // Loop, and pre-roll: lit while there are bars of it, red while it runs.
         let lit = self.looping.then_some(t.accent);
-        kit::button::icon(&painter, l.looping, Icon::Loop, t.icon_button(state(l.looping), lit));
-        tip(self, l.looping, "Loop", "transport.toggle_loop");
+        let mut look = t.icon_button(state(l.looping), lit);
+        if self.practising() {
+            look.ink = t.accent;
+        }
+        kit::button::icon(&painter, l.looping, Icon::Loop, look);
+        if self.practising() {
+            kit::practice::loop_edge(&painter, &t, l.looping);
+        }
+        tip(self, l.looping, "Loop — right click to practise the range", "transport.toggle_loop");
+        if right.is_some_and(|p| l.looping.contains(p)) {
+            self.did(places::LOOP, Kind::Right);
+            self.toggle_practice_card(l.looping);
+        }
         let bars = self.settings.num("pre_roll_bars");
         let lit = if self.pre_rolling() { Some(t.armed) } else { (bars > 0.0).then_some(t.accent) };
         kit::button::icon(&painter, l.pre_roll, Icon::PreRoll, t.icon_button(state(l.pre_roll), lit));
@@ -456,7 +467,9 @@ impl App {
             // Lifted while the pointer is on it, whether or not its button is down.
             let state = if pointer.over.is_some_and(|p| r.contains(p)) { State::Hover } else { State::Rest };
             let typed = r == l.signature && self.top.signature.is_some();
-            kit::value::labelled(&painter, &t, r, label, if typed { "" } else { value }, state);
+            // The tempo that plays while the section is practised is not the song's.
+            let ink = if r == l.tempo && self.practising() { t.accent } else { t.text };
+            kit::value::labelled(&painter, &t, r, label, (if typed { "" } else { value }, ink), state);
         }
         if let Some(field) = &self.top.signature {
             let font = FontId::monospace(kit::value::VALUE_FONT);
@@ -603,7 +616,14 @@ impl App {
         painter.rect_filled(r, 6.0, t.groove);
         let (bars, time) = position_texts(&self.tempo(), self.cursor());
         // During pre-roll it counts in the record colour.
-        let ink = if self.pre_rolling() { t.armed } else { t.text };
+        let counting = self.counting_in().map(|beat| format!("{beat:>7}"));
+        let ink = match counting {
+            Some(_) => t.accent,
+            None if self.pre_rolling() => t.armed,
+            None => t.text,
+        };
+        // Before a pass of what is practised the beat that is counted stands in the beat's place.
+        let bars = counting.clone().unwrap_or(bars);
         let (left, right) = (r.shrink2(vec2(12.0, 0.0)).left(), r.shrink2(vec2(12.0, 0.0)).right());
         let first = if self.top.time_first {
             [(false, time.as_str()), (true, bars.as_str())]
@@ -624,7 +644,11 @@ impl App {
             } else {
                 (FontId::monospace(SMALL), if hover { t.accent } else { t.dim })
             };
-            let label = if is_bars { "BAR" } else { "TIME" };
+            let label = match is_bars {
+                true if counting.is_some() => "COUNT-IN",
+                true => "BAR",
+                false => "TIME",
+            };
             painter.text(pos2(x, r.top() + 5.0 + LABEL + 1.0), label_align, label, FontId::proportional(LABEL), t.faint);
             let base = pos2(x, r.bottom() - 5.0);
             match self.top.edit.as_ref().filter(|e| e.bars == is_bars) {
