@@ -130,6 +130,10 @@ pub struct TrackProps {
     /// What plays in place of its items, polarity and fx while it is frozen (T-7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freeze: Option<Freeze>,
+    /// Its sound as audio that goes along with the song, for a computer without its plug-ins
+    /// (`#sharing`). Written only when there is one, so older documents read and write unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub print: Option<Print>,
     /// How many channels its bus carries (E-8). Not written for stereo, so documents from
     /// before it read and write unchanged.
     #[serde(default, skip_serializing_if = "ChannelFormat::is_stereo")]
@@ -201,6 +205,34 @@ impl Freeze {
     /// Every file of the freeze: its own, then its taps'.
     pub fn files(&self) -> impl Iterator<Item = SourceId> + '_ {
         std::iter::once(self.id).chain(self.taps.iter().map(|t| t.id))
+    }
+}
+
+/// A track printed to audio: what a freeze of it would play, kept in the project's folder
+/// (`prints/<id>.wav`) as a part of the song. Unlike a frozen track it can be edited: a print
+/// whose key no longer fits is an old one, and still plays.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Print {
+    /// Its files, a folder's with its taps; the key is `moody_engine::print::key`.
+    pub audio: Freeze,
+    #[serde(default, skip_serializing_if = "Plays::is_auto")]
+    pub plays: Plays,
+}
+
+/// What a printed track plays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Plays {
+    /// Live where its plug-ins can run, else its print.
+    #[default]
+    Auto,
+    Live,
+    Print,
+}
+
+impl Plays {
+    fn is_auto(&self) -> bool {
+        *self == Plays::Auto
     }
 }
 
@@ -866,6 +898,7 @@ impl Track {
                 sends: Vec::new(),
                 output: None,
                 freeze: None,
+                print: None,
                 format: ChannelFormat::Stereo,
                 midi_in: None,
                 midi_out: None,

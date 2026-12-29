@@ -7,7 +7,9 @@ use crate::actions::{ActionDef, GLOBAL, always, each_track, edit, has_tracks, to
 use crate::args::{Args, Param};
 use crate::session::Txn;
 use moody_dsp::fx::{BUILTINS, amp, builtin, builtin_at, cab, convolution, newest};
-use moody_model::{AutoOwner, AutoTarget, ChannelFormat, FxId, FxKind, FxSlot, Op, Output, Parent, Send, SendId, TrackId};
+use moody_model::{
+    AutoOwner, AutoTarget, ChannelFormat, FxId, FxKind, FxSlot, Op, Output, Parent, Plays, Print, Send, SendId, TrackId,
+};
 
 pub(crate) fn actions() -> Vec<ActionDef> {
     const TARGET: &str = "A track's id, or \"master\"; empty is the selected tracks";
@@ -64,6 +66,10 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         ),
         Param::text("track", TARGET, Some("")),
     ];
+    const PLAYS: &[Param] = &[
+        Param::text("plays", "\"live\", \"print\", or \"auto\": live where its plug-ins can run, else its print", None),
+        Param::text("track", TARGET, Some("")),
+    ];
     const FORMAT: &[Param] = &[
         Param::text("format", "\"mono\" or \"stereo\"", None),
         Param::text("track", "A track's id; empty is the selected tracks", Some("")),
@@ -74,6 +80,22 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             toggle_tracks(t, |p| &mut p.phase)
         }),
         edit("track.unfreeze", "Unfreeze tracks", GLOBAL, TRACK, any_frozen, unfreeze),
+        edit("track.set_print", "Choose what printed tracks play", GLOBAL, PLAYS, any_printed, |t, a| {
+            let plays = match a.text("plays") {
+                "auto" => Plays::Auto,
+                "live" => Plays::Live,
+                "print" => Plays::Print,
+                other => return Err(Error::Refused(format!("“{other}” is not auto, live or print"))),
+            };
+            each_print(t, a, |print| {
+                if let Some(print) = print {
+                    print.plays = plays
+                }
+            })
+        }),
+        edit("track.remove_print", "Remove printed audio", GLOBAL, TRACK, any_printed, |t, a| {
+            each_print(t, a, |print| *print = None)
+        }),
         edit("fx.add", "Add fx", GLOBAL, ADD, always, add_fx),
         edit("fx.remove", "Remove fx", GLOBAL, FX, always, |t, a| {
             let (chain, at) = find_fx(t, a.text("fx"))?;
@@ -125,6 +147,28 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 
 fn any_frozen(s: &crate::Session) -> bool {
     s.project().all_tracks().iter().any(|t| t.props.freeze.is_some())
+}
+
+fn any_printed(s: &crate::Session) -> bool {
+    s.project().all_tracks().iter().any(|t| t.props.print.is_some())
+}
+
+/// Changes the print of each track named that has one. Its file stays in the project's folder, so
+/// an undo has it back.
+fn each_print(t: &mut Txn, a: &Args, change: impl Fn(&mut Option<Print>)) -> Result<(), Error> {
+    let mut any = false;
+    for chain in chains(t, a.text("track"))? {
+        let Chain::Track(id) = chain else { continue };
+        let Some(track) = t.project().track(id).filter(|t| t.props.print.is_some()) else { continue };
+        let mut props = track.props.clone();
+        change(&mut props.print);
+        t.apply(Op::SetTrack { id, props })?;
+        any = true;
+    }
+    match any {
+        true => Ok(()),
+        false => Err(Error::Refused("none of these tracks has printed audio".into())),
+    }
 }
 
 /// Brings frozen tracks back to life (T-7): their items and fx play again, their plug-ins

@@ -16,10 +16,11 @@
 
 use crate::app::App;
 use crate::loader::Loaded;
+use crate::menu::MenuItem;
 use eframe::egui;
-use moody_engine::freeze;
 use moody_engine::render::Outcome;
-use moody_model::{Freeze, Op, Project, SourceId, TrackId, TrackProps};
+use moody_engine::{freeze, print};
+use moody_model::{Freeze, Op, Print, Project, SourceId, TrackId, TrackProps};
 use moody_plugins::RenderTask;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -30,6 +31,8 @@ pub(crate) struct Freezing {
     pub track: TrackId,
     /// What the track becomes: its files' names, and its key as it was when the freeze began.
     freeze: Freeze,
+    /// The key of the print it makes in place of a freeze (`moody_engine::print::key`).
+    print: Option<String>,
     /// While it renders; none once the file is being read.
     task: Option<RenderTask>,
 }
@@ -45,6 +48,21 @@ pub(crate) struct Freezes {
     /// Frozen tracks that play live, with why; the engine has the project without their
     /// freeze.
     pub live: BTreeMap<TrackId, String>,
+    /// Tracks that play their print, those that would (one may be lost), and those whose print
+    /// is from before their last change.
+    pub printed: Vec<TrackId>,
+    printing: Option<Vec<TrackId>>,
+    old: HashSet<TrackId>,
+}
+
+/// How a track's header shows its print.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrintState {
+    /// It plays, made from the track as it is, or as it was before a change.
+    Plays,
+    PlaysOld,
+    /// It is there, and the track plays live.
+    Waits,
 }
 
 /// How a track's header shows its freeze.
@@ -58,6 +76,17 @@ pub enum FreezeState {
     Thawed(String),
     /// Inside a frozen folder of this name: in its files, and unfrozen there.
     With(String),
+}
+
+/// Prints tracks again, which have printed audio (`#sharing`).
+pub(crate) const PRINT_AGAIN: &str = "track.print_again";
+
+impl Freezing {
+    /// Takes away the files it wrote.
+    fn forget(&self, store: &moody_core::Store) {
+        let dir = if self.print.is_some() { store.prints_dir() } else { store.freeze_dir() };
+        self.freeze.files().for_each(|id| _ = std::fs::remove_file(freeze::path(&dir, id)));
+    }
 }
 
 impl App {
@@ -85,7 +114,8 @@ impl App {
             return;
         }
         match id {
-            "track.freeze" => tracks.into_iter().for_each(|t| self.start_freeze(t)),
+            "track.freeze" => tracks.into_iter().for_each(|t| self.start_freeze(t, false)),
+            PRINT_AGAIN => tracks.into_iter().for_each(|t| self.start_freeze(t, true)),
             "freeze.cancel" => self.cancel_freezes(&tracks),
             _ => {
                 // The button: a render in place or a freeze under way stops, frozen tracks
@@ -99,7 +129,7 @@ impl App {
                 } else {
                     let thawed = |app: &App, t: &TrackId| !app.is_frozen(*t) || app.freezes.live.contains_key(t);
                     let todo: Vec<TrackId> = tracks.into_iter().filter(|t| thawed(self, t)).collect();
-                    todo.into_iter().for_each(|t| self.start_freeze(t));
+                    todo.into_iter().for_each(|t| self.start_freeze(t, false));
                 }
             }
         }
@@ -125,6 +155,10 @@ impl App {
         self.freezes.jobs.iter().find(|j| j.track == track)
     }
 
+    pub(crate) fn printing(&self, track: TrackId) -> bool {
+        self.freezing(track).is_some_and(|j| j.print.is_some())
+    }
+
     /// How the freeze button of `track` shows it.
     pub fn freeze_state(&self, track: TrackId) -> FreezeState {
         if let Some(job) = self.freezing(track) {
@@ -141,8 +175,9 @@ impl App {
     }
 
     /// Starts freezing `track` from the project as it is now, its plug-ins with the
-    /// settings they have now.
-    fn start_freeze(&mut self, track: TrackId) {
+    /// settings they have now. With `print` it is printed instead: the track stays as it is, and
+    /// the file goes with the song.
+    fn start_freeze(&mut self, track: TrackId, print: bool) {
         if self.freezing(track).is_some() {
             return;
         }
@@ -159,28 +194,30 @@ impl App {
         let project = self.session.project();
         let inside: Vec<TrackId> =
             project.track(track).map_or(Vec::new(), |t| freeze::within(t).iter().map(|(t, _)| t.id).collect());
-        for id in std::iter::once(track).chain(inside) {
+        for id in std::iter::once(track).chain(inside).filter(|_| !print) {
             self.disarm_selected(id);
         }
-        if let Some(why) = freeze::refusal(self.session.project(), track) {
+        self.store_plugin_states();
+        let mut heard = self.as_heard();
+        if print {
+            crate::sharing::disarm(&mut heard.tracks);
+        }
+        if let Some(why) = freeze::refusal(if print { &heard } else { self.session.project() }, track) {
             self.message = why;
             return;
         }
         let Some(store) = self.ensure_store() else { return };
-        self.store_plugin_states();
         let project = self.session.project();
         let Some(t) = project.track(track) else { return };
         let planned = freeze::planned(project, t);
         // The rate it plays at, so that it plays back without a resampler.
         let rate = self.engine.rate().or(project.record_rate).unwrap_or(48_000);
-        // As it is heard: a track inside frozen on its own plays its file, or live when
-        // that is lost.
-        let live: Vec<TrackId> = self.freezes.live.keys().copied().collect();
-        let heard = freeze::heard(project, &live);
-        match freeze::job_of(&heard, track, &planned, &store.freeze_dir(), rate, &self.media) {
+        let dir = if print { store.prints_dir() } else { store.freeze_dir() };
+        let print = print.then(|| print::key(project, t));
+        match freeze::job_of(&heard, track, &planned, &dir, rate, &self.media) {
             Ok(job) => {
                 let task = RenderTask::start(&self.plugins, job, true);
-                self.freezes.jobs.push(Freezing { track, freeze: planned, task: Some(task) });
+                self.freezes.jobs.push(Freezing { track, freeze: planned, print, task: Some(task) });
             }
             Err(why) => self.message = why,
         }
@@ -194,7 +231,7 @@ impl App {
                 // Written and being read: it is let go when it is in.
                 None => {
                     if let Some(store) = &store {
-                        job.freeze.files().for_each(|id| _ = std::fs::remove_file(freeze::path(&store.freeze_dir(), id)));
+                        job.forget(store);
                     }
                 }
             }
@@ -225,6 +262,8 @@ impl App {
         }
         for (n, outcome) in ended.into_iter().rev() {
             let name = self.track_name(self.freezes.jobs[n].track);
+            let (doing, done) =
+                if self.freezes.jobs[n].print.is_some() { ("Printing", "printed") } else { ("Freezing", "frozen") };
             match outcome {
                 Some((Outcome::Wrote, paths)) => {
                     let folder = self.store().map(|s| s.dir().to_path_buf());
@@ -237,11 +276,11 @@ impl App {
                 }
                 Some((Outcome::Failed(why), _)) => {
                     self.drop_freeze(n);
-                    self.message = format!("“{name}” is not frozen: {why}");
+                    self.message = format!("“{name}” is not {done}: {why}");
                 }
                 Some((Outcome::Cancelled, _)) | None => {
                     self.drop_freeze(n);
-                    self.message = format!("Freezing “{name}” cancelled");
+                    self.message = format!("{doing} “{name}” cancelled");
                 }
             }
         }
@@ -253,7 +292,7 @@ impl App {
     fn drop_freeze(&mut self, n: usize) {
         let job = self.freezes.jobs.remove(n);
         if let Some(store) = self.store() {
-            job.freeze.files().for_each(|id| _ = std::fs::remove_file(freeze::path(&store.freeze_dir(), id)));
+            job.forget(store);
         }
     }
 
@@ -303,25 +342,35 @@ impl App {
         let read = job.freeze.files().all(|id| self.media.get(id).is_some());
         let fits = read && now.is_some_and(|t| freeze::key(project, t) == job.freeze.key);
         let frozen = now.is_some_and(|t| t.props.freeze.is_some()) && !self.freezes.live.contains_key(&job.track);
+        let frozen = frozen && job.print.is_none();
         if !fits || frozen {
             if let Some(store) = self.store() {
-                job.freeze.files().for_each(|id| _ = std::fs::remove_file(freeze::path(&store.freeze_dir(), id)));
+                job.forget(store);
             }
             if now.is_some() && !fits {
-                self.message = format!("“{name}” changed while it was being frozen: it is not frozen");
+                let what = if job.print.is_some() { "printed" } else { "frozen" };
+                self.message = format!("“{name}” changed while it was being {what}: it is not {what}");
             }
             return;
         }
-        let props = TrackProps { freeze: Some(job.freeze), ..now.expect("checked").props.clone() };
-        let title = format!("Freeze “{name}”");
+        let was = now.expect("checked").props.clone();
+        let (props, title) = match job.print {
+            Some(key) => {
+                let plays = was.print.as_ref().map(|p| p.plays).unwrap_or_default();
+                let print = Print { audio: Freeze { key, ..job.freeze }, plays };
+                (TrackProps { print: Some(print), ..was }, format!("Print “{name}”"))
+            }
+            None => (TrackProps { freeze: Some(job.freeze), ..was }, format!("Freeze “{name}”")),
+        };
         if let Err(e) = self.session.edit(&title, |t| t.apply(Op::SetTrack { id: job.track, props })) {
             self.message = e.to_string();
         }
     }
 
     /// The project as the engine should play it: a frozen track whose file is lost or no
-    /// longer fits plays live. Starts reading the frozen files that are not in yet, and
-    /// says once which tracks play live and why.
+    /// longer fits plays live, and a printed one its print where it should (`moody_engine::print`).
+    /// Starts reading the files that are not in yet, and says once which tracks play live and
+    /// why, and which play their print.
     /// `other`: the song with a job's result on it, played in place of the document.
     pub(crate) fn heard_project(&mut self, other: Option<&Project>) -> Option<Project> {
         let project = other.unwrap_or(self.session.project());
@@ -332,8 +381,11 @@ impl App {
             .filter_map(|t| Some((t.id, t.props.freeze.as_ref()?)))
             .flat_map(|(t, f)| f.files().map(move |id| (t, id)))
             .collect();
-        if frozen.is_empty() {
+        let has_prints = project.all_tracks().iter().any(|t| t.props.print.is_some());
+        if frozen.is_empty() && !has_prints {
             self.freezes.live.clear();
+            self.freezes.printed.clear();
+            self.freezes.printing = None;
             return None;
         }
         let mut live: BTreeMap<TrackId, String> = freeze::stale(project).into_iter().collect();
@@ -342,24 +394,161 @@ impl App {
                 live.entry(*track).or_insert_with(|| format!("its frozen audio cannot be read ({why})"));
             }
         }
-        if let Some(dir) = self.store().map(|s| s.freeze_dir()) {
-            for (track, id) in &frozen {
-                let wanted = self.media.get(*id).is_none() && !self.freezes.lost.contains_key(id);
-                if wanted && !live.contains_key(track) && self.freezes.reading.insert(*id) {
-                    let folder = self.store().map(|s| s.dir().to_path_buf());
-                    self.loader.load(*id, freeze::path(&dir, *id), id.to_string(), folder.as_deref());
-                }
-            }
-        }
+        let ids: Vec<TrackId> = live.keys().copied().collect();
+        let heard = freeze::heard(project, &ids).into_owned();
+        let old = heard.all_tracks().into_iter().filter(|t| print::is_old(project, t)).map(|t| t.id).collect();
+        let wanted = self.prints_wanted(&heard);
+        let files =
+            |t: &TrackId| heard.track(*t).and_then(|t| t.props.print.as_ref()).map(|p| p.audio.files().collect::<Vec<_>>());
+        let lost = |t: &TrackId| files(t).unwrap_or_default().iter().find_map(|id| self.freezes.lost.get(id).cloned());
+        let (gone, printed): (Vec<TrackId>, Vec<TrackId>) = wanted.iter().partition(|t| lost(t).is_some());
+        let mut said: Vec<String> = Vec::new();
         for (track, why) in &live {
             if self.freezes.live.get(track) != Some(why) {
                 let name = self.track_name(*track);
-                self.message = format!("“{name}” is frozen, but {why}: it plays live until it is frozen again or unfrozen");
+                said.push(format!("“{name}” is frozen, but {why}: it plays live until it is frozen again or unfrozen"));
             }
         }
-        let ids: Vec<TrackId> = live.keys().copied().collect();
+        if self.freezes.printing.as_ref() != Some(&wanted) || self.freezes.printed != printed {
+            for track in &gone {
+                let why = lost(track).unwrap_or_default();
+                said.push(format!("the printed audio of “{}” cannot be read ({why}): it plays live", self.track_name(*track)));
+            }
+            said.extend(self.prints_say(&heard, &printed));
+        }
+        if let Some(store) = self.store().cloned() {
+            let frozen = frozen.into_iter().filter(|(t, _)| !live.contains_key(t)).map(|(_, id)| (id, store.freeze_dir()));
+            let prints = printed.iter().filter_map(files).flatten().map(|id| (id, store.prints_dir()));
+            for (id, dir) in frozen.chain(prints).collect::<Vec<_>>() {
+                let wanted = self.media.get(id).is_none() && !self.freezes.lost.contains_key(&id);
+                if wanted && self.freezes.reading.insert(id) {
+                    self.loader.load(id, freeze::path(&dir, id), id.to_string(), Some(store.dir()));
+                }
+            }
+        }
+        if let Some(last) = said.pop() {
+            self.message = last;
+        }
         self.freezes.live = live;
-        Some(freeze::heard(other.unwrap_or(self.session.project()), &ids).into_owned())
+        // One that can play live does so until its print is read; another is silent till then.
+        let in_yet = |t: &TrackId| files(t).unwrap_or_default().iter().all(|id| self.media.get(*id).is_some());
+        let ready: Vec<TrackId> = printed.iter().copied().filter(|t| in_yet(t) || !self.lacks_plugins(*t).is_empty()).collect();
+        let heard = print::laid(heard, &ready);
+        (self.freezes.printed, self.freezes.printing, self.freezes.old) = (printed, Some(wanted), old);
+        Some(heard)
+    }
+
+    /// The tracks of `heard` that should play their print, with the plug-ins as they are here.
+    fn prints_wanted(&self, heard: &Project) -> Vec<TrackId> {
+        print::playing(heard, &|slot| self.plugins.why_not_rendered(slot).is_some())
+    }
+
+    /// Whether a plug-in came or went since the engine was given the project, so that other
+    /// tracks should play their print. Free in a song without prints.
+    pub(crate) fn prints_changed(&self) -> bool {
+        let Some(printing) = &self.freezes.printing else { return false };
+        let live: Vec<TrackId> = self.freezes.live.keys().copied().collect();
+        self.prints_wanted(&freeze::heard(self.session.project(), &live)) != *printing
+    }
+
+    /// The document as it is heard: frozen tracks that play live, live, and printed ones that
+    /// play their print frozen to it. What a render is made from.
+    pub(crate) fn as_heard(&self) -> Project {
+        let live: Vec<TrackId> = self.freezes.live.keys().copied().collect();
+        print::laid(freeze::heard(self.session.project(), &live).into_owned(), &self.freezes.printed)
+    }
+
+    /// "3 tracks play printed audio: Surge XT and Helix Native cannot run here".
+    fn prints_say(&self, heard: &Project, printed: &[TrackId]) -> Option<String> {
+        let mut names: Vec<String> = Vec::new();
+        let mut tracks = 0;
+        for t in printed.iter().filter_map(|id| heard.track(*id)) {
+            let within = freeze::within(t).into_iter().map(|(t, _)| t);
+            let slots = std::iter::once(t).chain(within).flat_map(print::plugins);
+            let missing: Vec<_> = slots.filter(|s| self.plugins.why_not_rendered(s).is_some()).collect();
+            tracks += usize::from(!missing.is_empty());
+            for slot in missing {
+                if let moody_model::FxKind::Plugin { name, .. } = slot.kind
+                    && !names.contains(&name)
+                {
+                    names.push(name);
+                }
+            }
+        }
+        let last = names.pop()?;
+        let many = !names.is_empty();
+        let names = if many { format!("{} and {last}", names.join(", ")) } else { last };
+        let tracks = if tracks == 1 { "1 track plays".into() } else { format!("{tracks} tracks play") };
+        Some(format!("{tracks} printed audio: {names} {} not here", if many { "are" } else { "is" }))
+    }
+
+    /// How the header of `track` shows its print, where it has one; not while it is frozen.
+    pub fn print_state(&self, track: TrackId) -> Option<PrintState> {
+        let t = self.session.project().track(track).filter(|t| t.props.print.is_some())?;
+        if self.snowflake_of(t.id) || self.frozen_in(track).is_some() {
+            return None;
+        }
+        Some(match (self.freezes.printed.contains(&track), self.freezes.old.contains(&track)) {
+            (true, false) => PrintState::Plays,
+            (true, true) => PrintState::PlaysOld,
+            (false, _) => PrintState::Waits,
+        })
+    }
+
+    /// The plug-ins of `track` that cannot run here, by name.
+    fn lacks_plugins(&self, track: TrackId) -> Vec<String> {
+        let slots = self.session.project().track(track).map(print::plugins).unwrap_or_default();
+        let missing = slots.into_iter().filter(|s| self.plugins.why_not_rendered(s).is_some());
+        missing.filter_map(|s| if let moody_model::FxKind::Plugin { name, .. } = s.kind { Some(name) } else { None }).collect()
+    }
+
+    /// What the sign of `track`'s print says under the pointer.
+    pub(crate) fn print_tip(&self, track: TrackId, state: PrintState) -> String {
+        let lacks = self.lacks_plugins(track);
+        let without = if lacks.is_empty() { String::new() } else { format!(": {} is not here", lacks.join(", ")) };
+        let says = match state {
+            PrintState::Plays => format!("Plays its printed audio{without}"),
+            PrintState::PlaysOld => "Plays printed audio from before your last change: it does not have it".into(),
+            PrintState::Waits if lacks.is_empty() => "Plays live. Its printed audio is here too".into(),
+            PrintState::Waits => format!("Plays live, without {}", lacks.join(", ")),
+        };
+        format!("{says}. Click to choose")
+    }
+
+    /// The lines of the menu under that sign.
+    pub(crate) fn print_lines(&self, track: TrackId) -> Vec<(MenuItem, Value)> {
+        let lacks = self.lacks_plugins(track);
+        let plays = self.freezes.printed.contains(&track);
+        let tick = |on: bool, s: String| if on { format!("{}{s}", crate::context::TICK) } else { s };
+        let line = |id, title: String, enabled| MenuItem::Action { id, title, shortcut: None, enabled };
+        let live = if lacks.is_empty() { "Live".to_string() } else { format!("Live, without {}", lacks.join(", ")) };
+        let old = if self.freezes.old.contains(&track) { ", from before your change" } else { "" };
+        // What it would do by itself is left to itself, so that it is right on another computer too.
+        let (as_live, as_print) = if lacks.is_empty() { ("auto", "print") } else { ("live", "auto") };
+        let given = |plays: &str| serde_json::json!({ "track": track.to_string(), "plays": plays });
+        let of = || serde_json::json!({ "track": track.to_string() });
+        vec![
+            (line("track.set_print", tick(!plays, live), true), given(as_live)),
+            (line("track.set_print", tick(plays, format!("Its printed audio{old}")), true), given(as_print)),
+            (MenuItem::Separator, Value::Null),
+            (line(PRINT_AGAIN, "Print it again".into(), lacks.is_empty()), of()),
+            (line("track.remove_print", "Remove the printed audio".into(), true), of()),
+        ]
+    }
+
+    /// The sign of a print before the track's name: a waveform, in the accent while it plays,
+    /// in the record colour when it is an old one, faint while the track plays live.
+    pub(crate) fn draw_print_sign(&self, painter: &egui::Painter, rect: egui::Rect, print: PrintState, state: crate::kit::State) {
+        use crate::kit::{Look, State, button};
+        let t = &self.theme;
+        let lifted = matches!(state, State::Hover | State::Press);
+        let (fill, ink) = match print {
+            PrintState::Plays => (t.accent.gamma_multiply(0.16), t.accent),
+            PrintState::PlaysOld => (t.armed.gamma_multiply(0.14), t.armed),
+            PrintState::Waits => (t.button, t.faint),
+        };
+        let edge = if lifted { t.dim } else { egui::Color32::TRANSPARENT };
+        button::printed(painter, rect, Look { fill, ink: if lifted { t.text } else { ink }, edge });
     }
 }
 

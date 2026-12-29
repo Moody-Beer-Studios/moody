@@ -7,7 +7,7 @@
 use crate::store::{Store, StoreError, io, local_time};
 use crate::zip;
 use moody_analysis::content_hash;
-use moody_model::{Content, Project, SourceId, Track, TrackId};
+use moody_model::{Content, Freeze, Print, Project, SourceId, Track, TrackId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -49,6 +49,7 @@ pub struct Needed {
     pub on: Vec<String>,
 }
 
+#[derive(Clone)]
 struct Packed {
     from: PathBuf,
     /// Where it goes in the copy's folder, with forward slashes.
@@ -56,7 +57,15 @@ struct Packed {
     size: u64,
 }
 
+/// A track printed to audio for the copy: `files` are those of `audio`, in its order.
+pub struct Printed {
+    pub track: TrackId,
+    pub audio: Freeze,
+    pub files: Vec<PathBuf>,
+}
+
 /// What goes in, and what cannot.
+#[derive(Clone)]
 pub struct Pack {
     pub name: String,
     /// The document of the copy.
@@ -64,6 +73,8 @@ pub struct Pack {
     files: Vec<Packed>,
     pub recordings: Amount,
     pub fx: Amount,
+    /// The audio of printed tracks.
+    pub prints: Amount,
     /// Of both, those from outside the project's folder.
     pub outside: usize,
     /// Recordings of the project that nothing plays, whether they go in or not.
@@ -125,6 +136,7 @@ impl Pack {
             files: Vec::new(),
             recordings: Amount::default(),
             fx: Amount::default(),
+            prints: Amount::default(),
             outside: 0,
             spare: Amount::default(),
             lost: Vec::new(),
@@ -228,13 +240,66 @@ impl Pack {
             out.song += size;
             out.put(file, &to, size);
         }
+        // The prints it has already are a part of the song; one whose file is gone is not.
+        let (mut lost, mut there) = (Vec::new(), Vec::new());
+        for t in copy.all_tracks() {
+            let Some(print) = &t.props.print else { continue };
+            let files: Vec<PathBuf> = print.audio.files().map(|id| store.prints_dir().join(format!("{id}.wav"))).collect();
+            match files.iter().all(|f| f.is_file()) {
+                true => there.push(Printed { track: t.id, audio: print.audio.clone(), files }),
+                false => lost.push(t.id),
+            }
+        }
+        each_mut(&mut copy.tracks, &mut |t| t.props.print = t.props.print.take().filter(|_| !lost.contains(&t.id)));
         out.project = copy;
+        there.iter().for_each(|print| out.put_print(print));
         out
+    }
+
+    /// The same with the tracks of `made` printed, in place of the prints they have. What a
+    /// print goes by is its `key` in the copy, where files have other names; `project` is the
+    /// one the pack was made of, which says whether a print it has was up to date.
+    pub fn with_prints(mut self, project: &Project, made: &[Printed], key: &dyn Fn(&Project, &Track) -> String) -> Pack {
+        let mut own: HashMap<TrackId, Print> = HashMap::new();
+        for t in self.project.all_tracks() {
+            let now = key(&self.project, t);
+            if let Some(new) = made.iter().find(|m| m.track == t.id) {
+                own.insert(t.id, Print { audio: Freeze { key: now, ..new.audio.clone() }, plays: Default::default() });
+            } else if let Some(print) = &t.props.print {
+                let fits = project.track(t.id).is_some_and(|was| key(project, was) == print.audio.key);
+                let key = if fits { now } else { print.audio.key.clone() };
+                own.insert(t.id, Print { audio: Freeze { key, ..print.audio.clone() }, plays: print.plays });
+            }
+        }
+        for new in made {
+            let old =
+                self.project.track(new.track).and_then(|t| t.props.print.as_ref()).map(|p| p.audio.files().collect::<Vec<_>>());
+            for to in old.unwrap_or_default().into_iter().map(print_path) {
+                if let Some(at) = self.files.iter().position(|f| f.to == to) {
+                    let gone = self.files.remove(at);
+                    (self.prints.files, self.prints.bytes) = (self.prints.files - 1, self.prints.bytes - gone.size);
+                }
+                self.places.remove(&to);
+            }
+            self.put_print(new);
+        }
+        each_mut(&mut self.project.tracks, &mut |t| t.props.print = own.remove(&t.id));
+        self
+    }
+
+    fn put_print(&mut self, print: &Printed) {
+        let name = self.project.track(print.track).map(|t| t.props.name.clone()).unwrap_or_default();
+        for (id, from) in print.audio.files().zip(&print.files) {
+            let (to, size) = (print_path(id), size_of(from).unwrap_or(0));
+            self.prints.add(size);
+            self.places.insert(to.clone(), Lost { id, name: format!("The printed audio of {name}"), on: vec![name.clone()] });
+            self.put(from.clone(), &to, size);
+        }
     }
 
     /// Of all that goes in.
     pub fn bytes(&self) -> u64 {
-        self.song + self.recordings.bytes + self.fx.bytes + if self.with_spare { self.spare.bytes } else { 0 }
+        self.song + self.recordings.bytes + self.fx.bytes + self.prints.bytes + if self.with_spare { self.spare.bytes } else { 0 }
     }
 
     fn put(&mut self, from: PathBuf, to: &str, size: u64) {
@@ -314,13 +379,20 @@ impl Pack {
     }
 }
 
+/// Where the file `id` of a print is, from the project's folder.
+fn print_path(id: SourceId) -> String {
+    format!("prints/{id}.wav")
+}
+
 /// The files `project`, open in `store`, plays that are not in its own folder, or are not what
 /// it recorded: their paths.
 fn lacking(store: &Store, project: &Project) -> Vec<String> {
     let sources = project.sources.iter().map(|s| (s.path.clone(), s.hash.as_str()));
     let fx = project.fx_files().into_iter().map(|f| (f.path.to_string(), ""));
+    let tracks = project.all_tracks();
+    let prints = tracks.iter().filter_map(|t| Some(t.props.print.as_ref()?.audio.files().map(|id| (print_path(id), ""))));
     let mut lacks: Vec<String> = Vec::new();
-    for (path, hash) in sources.chain(fx) {
+    for (path, hash) in sources.chain(fx).chain(prints.flatten()) {
         let file = store.resolve(&path);
         let out = Path::new(&path).components().any(|c| !matches!(c, std::path::Component::Normal(_)));
         let whole = || hash.is_empty() || content_hash(&file).is_ok_and(|own| own == hash);
@@ -332,7 +404,8 @@ fn lacking(store: &Store, project: &Project) -> Vec<String> {
 }
 
 /// The list for the other: what the song needs that is not in the file.
-pub fn read_me(name: &str, plugins: &[Needed], lost: &[Lost]) -> String {
+/// `printed`: their tracks have their sound along as audio.
+pub fn read_me(name: &str, plugins: &[Needed], lost: &[Lost], printed: bool) -> String {
     let mut out = format!(
         "{name}\n\nA song made with Moody, https://moody-beer-studios.github.io\nUnpack this folder, then open {name}.moody in Moody.\n"
     );
@@ -346,7 +419,10 @@ pub fn read_me(name: &str, plugins: &[Needed], lost: &[Lost]) -> String {
         out += "\nIt needs no plug-ins but Moody's own.\n";
         return out;
     }
-    out += "\nTo hear these tracks as they were made you need these plug-ins:\n";
+    out += match printed {
+        true => "\nTracks play printed audio where these plug-ins are not installed. To change their sound you need:\n",
+        false => "\nTo hear these tracks as they were made you need these plug-ins:\n",
+    };
     for p in plugins {
         out += &format!("- {} ({}), on {}\n", p.name, p.version, p.on.join(", "));
     }
