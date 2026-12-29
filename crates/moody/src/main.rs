@@ -4,6 +4,7 @@
 //!   moody render PROJECT [options]
 //!   moody mcp PROJECT
 //!   moody import-reaper SONG.rpp [FOLDER]
+//!   moody compare OLDER NEWER
 //!   moody bench PROJECT [options]
 //!   moody help [COMMAND]
 //!
@@ -11,12 +12,14 @@
 //! becomes a track. With no project, a new idea is started. `render` renders a project to
 //! files with no window and no audio device (see `render.rs`); `mcp` serves it to an assistant
 //! outside over the Model Context Protocol (see `mcp.rs`); `import-reaper` makes a project
-//! from a Reaper one (see `reaper.rs`). `-h`, `--help` and `help` print what is in `USAGE`.
+//! from a Reaper one (see `reaper.rs`); `compare` says what two versions differ in (see
+//! `compare.rs`). `-h`, `--help` and `help` print what is in `USAGE`.
 
 // A window and no console on Windows; what is printed goes to the console it was run from.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod bench;
+mod compare;
 mod mcp;
 mod reaper;
 mod render;
@@ -35,6 +38,7 @@ Commands, which run without a window:
   render PROJECT [options]         render a project to files, as the Render panel would
   mcp PROJECT [options]            serve a project to an assistant over the Model Context Protocol
   import-reaper SONG.rpp [FOLDER]  make a Moody project from a Reaper project
+  compare OLDER NEWER              say what changed between two versions of a song
   bench PROJECT [options]          play a project on the simulated device and say how hard the
                                    audio callback worked
   help [COMMAND]                   this help, or a command's options
@@ -62,8 +66,13 @@ enum Asked {
     Unknown(String),
 }
 
-const COMMANDS: [(&str, Run); 4] =
-    [("render", render::main), ("mcp", mcp::main), ("import-reaper", reaper::main), ("bench", bench::main)];
+const COMMANDS: [(&str, Run); 5] = [
+    ("render", render::main),
+    ("mcp", mcp::main),
+    ("import-reaper", reaper::main),
+    ("compare", compare::main),
+    ("bench", bench::main),
+];
 
 fn command(name: &str) -> Option<Run> {
     COMMANDS.iter().find(|(n, _)| *n == name).map(|&(_, run)| run)

@@ -73,11 +73,7 @@ impl Store {
     /// the original is first copied to `<name>.v<format>.moody.bak` beside it (S-6); the
     /// next save writes the new format. One older than that is refused, and not touched.
     pub fn open(path: &Path) -> Result<(Store, Project), StoreError> {
-        let document = if path.is_dir() {
-            Self::find_document(&canonical(path).map_err(io(path))?)?
-        } else {
-            canonical_parent(path).map_err(io(path))?.join(path.file_name().unwrap_or_default())
-        };
+        let document = Self::document_at(path)?;
         let text = fs::read_to_string(&document).map_err(io(&document))?;
         let (project, old) =
             Project::from_json_reporting(&text).map_err(|e| StoreError(format!("{}: {e}", document.display())))?;
@@ -91,6 +87,22 @@ impl Store {
             }
         }
         Ok((Store { document }, project))
+    }
+
+    /// The project at `path`, for looking at only: nothing is written beside it, a copy of an
+    /// older format neither.
+    pub fn read(path: &Path) -> Result<(Store, Project), StoreError> {
+        let document = Self::document_at(path)?;
+        let text = fs::read_to_string(&document).map_err(io(&document))?;
+        let project = Project::from_json(&text).map_err(|e| StoreError(format!("{}: {e}", document.display())))?;
+        Ok((Store { document }, project))
+    }
+
+    fn document_at(path: &Path) -> Result<PathBuf, StoreError> {
+        if path.is_dir() {
+            return Self::find_document(&canonical(path).map_err(io(path))?);
+        }
+        Ok(canonical_parent(path).map_err(io(path))?.join(path.file_name().unwrap_or_default()))
     }
 
     /// Whether `path` looks like a project: a document, or a folder with one in it.
