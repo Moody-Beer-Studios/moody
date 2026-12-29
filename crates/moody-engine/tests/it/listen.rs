@@ -1791,6 +1791,46 @@ fn the_piano_repeats_a_note_and_rings_a_pedalled_chord() {
 }
 
 #[test]
+fn the_handpan_plays_a_groove_with_knocks_between_the_notes() {
+    // D Kurd at 90 bpm in sixteenths: the low D on each bar, the circle over it, knocks on the
+    // shell in between; then the same field soft to hard, and a chord left to ring.
+    let mut notes: Vec<(i64, u8, u8)> = Vec::new();
+    for (bar, line) in
+        [[50, 0, 57, 0, 62, 0, 65, 0, 0, 64, 0, 62, 57, 0, 60, 0], [50, 0, 58, 0, 62, 65, 0, 67, 69, 0, 67, 65, 62, 0, 57, 0]]
+            .iter()
+            .enumerate()
+    {
+        for (n, key) in line.iter().enumerate() {
+            let at = (bar * 16 + n) as i64;
+            match key {
+                0 if n % 2 == 1 => notes.push((at, 38, 45)),
+                0 => {}
+                key => notes.push((at, *key, if n == 0 { 108 } else { 84 + (n * 5 % 14) as u8 })),
+            }
+        }
+    }
+    notes.extend([30, 55, 80, 105, 125].iter().enumerate().map(|(n, v)| (32 + 3 * n as i64, 62, *v)));
+    notes.extend([50, 57, 62, 65, 69].map(|key| (48, key, 100)));
+    let six = PPQ / 4;
+    let secs = 13.0;
+    let mut s = moody_core::Session::new(Project::new());
+    s.run("track.add_instrument", serde_json::json!({ "kind": "handpan" })).unwrap();
+    let mut project = s.project().clone();
+    project.props.tempo = moody_model::TempoMap::constant(90.0, 4, 4).unwrap();
+    let clip = Clip::new(notes.iter().map(|&(at, key, vel)| Note::new(at * six, six - 10, key, vel)).collect(), vec![]);
+    let lane = project.tracks[0].lanes[0].id;
+    Op::InsertItem { lane, item: Item::new_midi(clip, 0.0, secs) }.apply(&mut project).unwrap();
+    let mut kernels = moody_engine::KernelCache::default();
+    let rack = &mut moody_engine::Rack::new(moody_engine::builtins());
+    let media = moody_engine::Media::new();
+    let plan = moody_engine::compile_in(&project, &media, RATE as f64, moody_engine::Quality::Offline, &mut kernels, rack);
+    let out = moody_engine::render(std::sync::Arc::new(plan), 0.0, secs);
+    hear("listen-instruments", "handpan", &out, RATE);
+    let peak = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    assert!(peak < 1.0 && rms_db(&mono(&out)) > -40.0, "peak {peak}");
+}
+
+#[test]
 fn the_drum_machine_plays_a_beat_on_the_moody_kit() {
     // Two bars at 100 bpm: kick, snare and clap, closed hats with an open one choked, a
     // fill on the toms, a crash over the next downbeat, a ride, the rim, cowbell and shaker.

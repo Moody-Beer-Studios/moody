@@ -1,9 +1,9 @@
-//! The Drum machine, the Sampler and the Piano, offline: notes in, sound out.
+//! The Drum machine, the Sampler, the Piano and the Handpan, offline: notes in, sound out.
 
 use moody_dsp::fx::drums::{self, DrumMachine, PadSpec, Sound, Voice};
-use moody_dsp::fx::piano;
 use moody_dsp::fx::sampler::{self, Sampler};
 use moody_dsp::fx::{Fx, builtin};
+use moody_dsp::fx::{handpan, piano};
 use moody_dsp::midi::MidiEvent;
 use std::f64::consts::TAU;
 
@@ -471,4 +471,167 @@ fn the_pianos_second_version_plays_the_same_after_a_reset() {
     fx.reset();
     let (b, _) = play_midi(&mut fx, &notes, 0.3);
     assert!(a == b);
+}
+
+// ---- Handpan --------------------------------------------------------------------------
+
+/// A Handpan with no room and every blow alike, and rows set.
+fn handpan(values: &[(u32, f64)]) -> handpan::Handpan {
+    let mut fx = handpan::Handpan::default();
+    fx.prepare(RATE, BLOCK);
+    for &(id, v) in [(handpan::ROOM, 0.0), (handpan::VARIATION, 0.0)].iter().chain(values) {
+        fx.set_param(id, v);
+    }
+    fx
+}
+
+/// How loud `hz` is in `x`, dB.
+fn at_hz(x: &[f32], hz: f64) -> f64 {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, v) in x.iter().enumerate() {
+        let w = 0.5 - 0.5 * (TAU * i as f64 / x.len() as f64).cos();
+        let p = TAU * hz * i as f64 / RATE;
+        re += w * *v as f64 * p.cos();
+        im += w * *v as f64 * p.sin();
+    }
+    20.0 * (4.0 * (re * re + im * im).sqrt() / x.len() as f64).max(1e-12).log10()
+}
+
+/// The part of `x` from `a` to `b` seconds.
+fn secs(x: &[f32], a: f64, b: f64) -> &[f32] {
+    &x[(a * RATE) as usize..(b * RATE) as usize]
+}
+
+#[test]
+fn the_handpan_plays_a_field_at_its_pitch_with_its_octave_and_twelfth() {
+    let mut fx = handpan(&[]);
+    let (l, r) = play_midi(&mut fx, &[(0.1, [0x90, 62, 100])], 1.5);
+    assert_eq!(peak(&l[..4000]), 0.0, "silent before");
+    let x = mono(&l, &r);
+    assert!((0.05..0.9).contains(&peak(&x)), "peak {}", peak(&x));
+    let d4 = 440.0 * 2f64.powf(-7.0 / 12.0);
+    let hz = peak_near(secs(&x, 0.3, 1.3), d4);
+    assert!((hz - d4).abs() < 1.0, "{hz} Hz");
+    let ring = secs(&x, 0.15, 0.45);
+    for n in [2.0, 3.0] {
+        let under = at_hz(ring, d4) - at_hz(ring, n * d4);
+        assert!((0.0..25.0).contains(&under), "partial {n} lies {under} dB under the note");
+        assert!(at_hz(ring, n * d4) > at_hz(ring, (n + 0.5) * d4) + 10.0, "and stands out");
+    }
+}
+
+#[test]
+fn a_harder_blow_on_the_handpan_is_louder_and_brighter() {
+    let heard = |velocity: u8| {
+        let (l, r) = play_midi(&mut handpan(&[]), &[(0.0, [0x90, 62, velocity])], 0.5);
+        let x = mono(&l, &r);
+        let high =
+            [2_300.0, 2_700.0, 3_100.0, 3_500.0].map(|hz| at_hz(secs(&x, 0.0, 0.1), hz)).into_iter().fold(-200.0, f64::max);
+        (20.0 * (rms(&x) as f64).log10(), high)
+    };
+    let (soft, hard) = (heard(40), heard(120));
+    assert!(hard.0 > soft.0 + 8.0, "{soft:?} {hard:?}");
+    assert!(hard.1 - soft.1 > hard.0 - soft.0 + 2.0, "the highs grow more: {soft:?} {hard:?}");
+}
+
+#[test]
+fn the_handpans_note_feeds_its_octave_while_it_rings_when_it_blooms() {
+    // In the middle of the field nothing of the octave is struck.
+    let octave = |bloom: f64| {
+        let mut fx = handpan(&[(handpan::PLACE, 0.0), (handpan::BLOOM, bloom), (handpan::SYMPATHETIC, 0.0)]);
+        let (l, r) = play_midi(&mut fx, &[(0.0, [0x90, 57, 120])], 0.6);
+        at_hz(secs(&mono(&l, &r), 0.2, 0.5), 440.0)
+    };
+    let (with, without) = (octave(100.0), octave(0.0));
+    assert!(with > without + 10.0, "{with} dB with, {without} without");
+}
+
+#[test]
+fn a_blow_on_one_field_of_the_handpan_sets_the_others_ringing() {
+    let f4 = 440.0 * 2f64.powf(-4.0 / 12.0);
+    let heard = |sympathetic: f64, scale: f64| {
+        let mut fx = handpan(&[(handpan::SYMPATHETIC, sympathetic), (handpan::SCALE, scale)]);
+        let (l, r) = play_midi(&mut fx, &[(0.0, [0x90, 62, 110])], 1.0);
+        at_hz(secs(&mono(&l, &r), 0.3, 0.9), f4)
+    };
+    let kurd = heard(100.0, 0.0);
+    assert!(kurd > heard(0.0, 0.0) + 15.0, "F4 rings along");
+    assert!(kurd > heard(100.0, 4.0) + 15.0, "the major scale has no F4 to ring");
+}
+
+#[test]
+fn a_handpan_rings_on_after_its_key_is_let_go_unless_it_is_muted() {
+    let late = |mute: f64| {
+        let mut fx = handpan(&[(handpan::MUTE, mute), (handpan::SYMPATHETIC, 0.0)]);
+        let (l, r) = play_midi(&mut fx, &[(0.0, [0x90, 62, 100]), (0.2, [0x80, 62, 0])], 0.8);
+        rms(secs(&mono(&l, &r), 0.5, 0.8))
+    };
+    assert!(late(1.0) < 0.1 * late(0.0), "{} {}", late(1.0), late(0.0));
+}
+
+#[test]
+fn the_handpan_stays_whole_however_hard_and_however_it_is_set() {
+    // Every field at full strength over and over, everything that feeds motion turned up.
+    let rows = [
+        (handpan::BLOOM, 200.0),
+        (handpan::SYMPATHETIC, 200.0),
+        (handpan::RING, 400.0),
+        (handpan::VARIATION, 200.0),
+        (handpan::PLACE, 60.0),
+        (handpan::TOUCH, 100.0),
+    ];
+    for rate in [RATE, 96_000.0] {
+        let mut fx = handpan(&rows);
+        fx.prepare(rate, BLOCK);
+        let events: Vec<_> = (0..240).map(|n| (n as f64 * 0.012, [0x90, 36 + (n * 7 % 61) as u8, 127])).collect();
+        let (l, r) = play_midi(&mut fx, &events, 5.0);
+        let (l, r) = (peak(&l), peak(&r));
+        assert!(l.is_finite() && r.is_finite() && l < 12.0 && r < 12.0, "{l} {r} at {rate}");
+    }
+}
+
+#[test]
+fn the_handpan_plays_the_same_after_a_reset_and_two_blows_differ() {
+    let mut fx = handpan(&[(handpan::VARIATION, 100.0), (handpan::ROOM, 30.0)]);
+    let events = [(0.0, [0x90, 62, 90]), (0.5, [0x90, 65, 90]), (0.7, [0x90, 38, 90])];
+    let first = play_midi(&mut fx, &events, 1.0);
+    fx.reset();
+    assert!(first == play_midi(&mut fx, &events, 1.0), "the same again");
+    let blow = |fx: &mut handpan::Handpan| play_midi(fx, &[(0.0, [0x90, 62, 90])], 9.0).0;
+    fx.reset();
+    let (a, b) = (blow(&mut fx), blow(&mut fx));
+    assert!(a.iter().zip(&b).any(|(a, b)| (a - b).abs() > 1e-3), "no two blows are alike");
+}
+
+#[test]
+fn blows_on_the_handpan_differ_in_their_attack_as_a_players_do() {
+    // How bright each of twelve blows alike in velocity starts, beside how loud it rings.
+    let spread = |variation: f64| {
+        let mut fx = handpan(&[(handpan::VARIATION, variation), (handpan::SYMPATHETIC, 0.0)]);
+        let bright: Vec<f64> = (0..12)
+            .map(|_| {
+                let (l, r) = play_midi(&mut fx, &[(0.0, [0x90, 69, 95]), (0.4, [0xB0, 120, 0])], 0.5);
+                let x = mono(&l, &r);
+                // Differences between neighbours: a rising weight that leaves the tick.
+                let edge: Vec<f32> = secs(&x, 0.0, 0.02).windows(3).map(|w| w[0] - 2.0 * w[1] + w[2]).collect();
+                20.0 * (rms(&edge) as f64 / rms(secs(&x, 0.1, 0.3)) as f64).log10()
+            })
+            .collect();
+        let mean = bright.iter().sum::<f64>() / 12.0;
+        (bright.iter().map(|b| (b - mean).powi(2)).sum::<f64>() / 11.0).sqrt()
+    };
+    let (alike, played) = (spread(0.0), spread(100.0));
+    assert!(played > 4.0 && alike < 0.7 * played, "{played} dB as played, {alike} with no variation");
+}
+
+#[test]
+fn a_palm_on_the_handpan_is_duller_than_a_fingertip() {
+    let high = |stroke: f64| {
+        let mut fx = handpan(&[(handpan::STROKE, stroke)]);
+        let (l, r) = play_midi(&mut fx, &[(0.0, [0x90, 62, 100])], 0.5);
+        let x = mono(&l, &r);
+        let d4 = 440.0 * 2f64.powf(-7.0 / 12.0);
+        at_hz(secs(&x, 0.05, 0.4), 3.0 * d4) - at_hz(secs(&x, 0.05, 0.4), d4)
+    };
+    assert!(high(1.0) > high(3.0) + 6.0, "{} {}", high(1.0), high(3.0));
 }

@@ -46,7 +46,7 @@ pub fn panel_width(name: &str) -> f32 {
         "chorus" | "flanger" | "phaser" | "vibrato" | "tremolo" | "overdrive" | "distortion" | "fuzz" | "cab" | "amp" => 220.0,
         "wah" | "octaver" | "synth" => 220.0,
         // Four pads across, each wide enough for its name.
-        "drums" | "sampler" | "piano" => 300.0,
+        "drums" | "sampler" | "piano" | "handpan" => 300.0,
         _ => 196.0,
     }
 }

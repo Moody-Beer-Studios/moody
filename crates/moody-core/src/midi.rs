@@ -469,7 +469,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 pub(crate) const ALSO: &[(&str, &str)] = &[
     (
         "track.add_instrument",
-        "synth, instrument, midi track, new track, software instrument, vsti, keys, drums, drum machine, sampler, piano, grand piano",
+        "synth, instrument, midi track, new track, software instrument, vsti, keys, drums, drum machine, sampler, piano, grand piano, handpan, hang",
     ),
     ("track.set_midi_input", "midi input, keyboard, controller, channel, midi port"),
     ("item.add_midi", "new midi item, empty item, pattern, part, region, clip"),
@@ -634,11 +634,12 @@ fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
         }
         _ => (kind == crate::drums::DRUMS).then_some(moody_dsp::fx::drums::Kit::Moody),
     };
-    if kit.is_some() || kind == crate::drums::SAMPLER || kind == crate::drums::PIANO {
+    if kit.is_some() || matches!(kind, crate::drums::SAMPLER | crate::drums::PIANO | crate::drums::HANDPAN) {
         let drums = kit.is_some();
         let mut track = Track::new(match a.text("name").trim() {
             "" if drums => "Drums",
             "" if kind == crate::drums::PIANO => "Piano",
+            "" if kind == crate::drums::HANDPAN => "Handpan",
             "" => "Sampler",
             name => name,
         });

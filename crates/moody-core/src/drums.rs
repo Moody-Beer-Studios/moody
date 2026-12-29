@@ -14,6 +14,8 @@ pub const DRUMS: &str = "drums";
 pub const SAMPLER: &str = "sampler";
 /// What `track.add_instrument` and the document call Moody's modelled Piano.
 pub const PIANO: &str = "piano";
+/// What `track.add_instrument` and the document call Moody's modelled Handpan.
+pub const HANDPAN: &str = "handpan";
 /// The name a Drum machine's track gives as its drum map: its pads are its rows.
 pub const KIT_MAP: &str = "Drum machine";
 

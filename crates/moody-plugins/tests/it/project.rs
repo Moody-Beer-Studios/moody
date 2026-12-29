@@ -372,6 +372,7 @@ fn adding_a_plugin_is_one_undo_step_and_unknown_ones_are_refused() {
         "drums",
         "sampler",
         "piano",
+        "handpan",
         "board",
         "utility",
         "tuner",

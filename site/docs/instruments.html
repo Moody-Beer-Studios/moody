@@ -31,9 +31,9 @@
 </nav>
 <main>
 <h1>The instruments</h1>
-<p class="lead">Four instruments come with Moody. The piano, the drum kits and the synth are made as they play, so there is no sample library to download.</p>
+<p class="lead">Five instruments come with Moody. The piano, the handpan, the drum kits and the synth are made as they play, so there is no sample library to download.</p>
 <p><em>Add instrument track</em>, in the Track menu, lists them beside your plug-ins. The track listens to your MIDI keyboard as soon as you select it; the <a href="midi.html">MIDI page</a> has recording and editing notes. The rows work as they do on <a href="effects.html">the effects</a>: drag, or click the number and type; double-click to put one back.</p>
-<nav class="index" aria-label="The instruments"><p><a href="#piano">Piano</a> <a href="#drums">Drum machine</a> <a href="#sampler">Sampler</a> <a href="#modular">Modular</a></p></nav>
+<nav class="index" aria-label="The instruments"><p><a href="#piano">Piano</a> <a href="#handpan">Handpan</a> <a href="#drums">Drum machine</a> <a href="#sampler">Sampler</a> <a href="#modular">Modular</a></p></nav>
 
 <section class="fx wide" id="piano">
 <h2>Piano</h2>
@@ -60,6 +60,39 @@
 <tr data-set="piano/stretch"><td>Stretch</td><td>How much a loud note starts sharp and settles.</td><td>0 to 200 %</td><td>100 %</td></tr>
 <tr data-set="piano/room"><td>Room</td><td>How much of the room you hear.</td><td>0 to 100 %</td><td>84 %</td></tr>
 <tr data-set="piano/level"><td>Level</td><td>The level of the whole.</td><td>−24 to 12 dB</td><td>0 dB</td></tr>
+</tbody>
+</table>
+</details>
+</div>
+</section>
+
+<section class="fx" id="handpan">
+<h2>Handpan</h2>
+<img src="../img/fx/handpan.png" alt="The Handpan’s window: rows for the hand, the shell and the room" width="300" height="430" loading="lazy">
+<div>
+<div class="hear">
+<audio controls preload="none" src="../audio/handpan.mp3" title="Hear it"></audio>
+</div>
+<p>A steel shell with a circle of tuned fields round a low one, played with the fingers. It is worked out as you play, like the Piano, with no recordings in it. A field gives its note, the octave and the twelfth, and a blow on one sets the others ringing. No two blows are the same: a fingertip or a thumb, firmer or softer, a little nearer the middle or the edge.</p>
+<p>Pick a scale and its lowest note, and those are the fields on the shell. Every other key from F2 up still plays, so you are not stuck in the scale; a note outside it just has no field of its own ringing along. Three keys under that are for the hand on the steel: C2 is the hole in the underside, D2 a knock between the fields and E2 a slap on the rim.</p>
+<p>A note rings until it is over, whether you hold the key or not. Turn on <em>Mute on release</em> to play it short.</p>
+<details>
+<summary>What each value does</summary>
+<table class="values">
+<thead><tr><th>Value</th><th>Does</th><th>From, to</th><th>Starts at</th></tr></thead>
+<tbody>
+<tr data-set="handpan/stroke"><td>Stroke</td><td>What of the hand lands. Mixed goes between fingertips and thumbs, as a player does.</td><td>Mixed, Fingertip, Thumb, Palm</td><td>Mixed</td></tr>
+<tr data-set="handpan/touch"><td>Touch</td><td>How hard the fingertip is: soft and round, or short and bright.</td><td>0 to 100 %</td><td>50 %</td></tr>
+<tr data-set="handpan/place"><td>Place</td><td>Where on the field it lands: the middle gives the plain note, further out more of the octave and the twelfth.</td><td>0 to 100 %</td><td>45 %</td></tr>
+<tr data-set="handpan/variation"><td>Variation</td><td>How much each blow differs from the last.</td><td>0 to 200 %</td><td>100 %</td></tr>
+<tr data-set="handpan/mute"><td>Mute on release</td><td>Letting go of a key lays a hand on its field. The sustain pedal holds it off.</td><td>on, off</td><td>off</td></tr>
+<tr data-set="handpan/scale"><td>Scale</td><td>Which fields are on the shell to ring along.</td><td>Kurd, Celtic minor, Hijaz, Pygmy, Major, High minor</td><td>Kurd</td></tr>
+<tr data-set="handpan/ding"><td>Lowest note</td><td>The low field in the middle, which the scale goes up from.</td><td>F2 to E4</td><td>D3</td></tr>
+<tr data-set="handpan/ring"><td>Ring</td><td>How long the steel rings.</td><td>25 to 400 %</td><td>100 %</td></tr>
+<tr data-set="handpan/bloom"><td>Bloom</td><td>How much the note feeds its octave and twelfth while it rings, most when played hard.</td><td>0 to 200 %</td><td>100 %</td></tr>
+<tr data-set="handpan/sympathetic"><td>Sympathetic</td><td>How much the other fields join in.</td><td>0 to 200 %</td><td>100 %</td></tr>
+<tr data-set="handpan/room"><td>Room</td><td>How much of the room you hear.</td><td>0 to 100 %</td><td>30 %</td></tr>
+<tr data-set="handpan/level"><td>Level</td><td>The level of the whole.</td><td>−24 to 12 dB</td><td>0 dB</td></tr>
 </tbody>
 </table>
 </details>

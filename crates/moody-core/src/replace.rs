@@ -28,20 +28,21 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     vec![edit("fx.replace", "Replace fx", GLOBAL, REPLACE, always, replace)]
 }
 
-/// Whether `slot` plays notes: an instrument plug-in, Moody's Piano, Drum machine or
+/// Whether `slot` plays notes: an instrument plug-in, Moody's Piano, Handpan, Drum machine or
 /// Sampler, or a Modular (a pedal board that takes notes).
 pub fn plays_notes(installed: &[InstalledPlugin], slot: &FxSlot) -> bool {
     match &slot.kind {
         FxKind::Plugin { format, id, .. } => installed.iter().any(|p| p.format == *format && p.id == *id && p.instrument),
         FxKind::Builtin { name, .. } => {
-            matches!(name.as_str(), crate::drums::DRUMS | crate::drums::SAMPLER | crate::drums::PIANO)
+            use crate::drums::{DRUMS, HANDPAN, PIANO, SAMPLER};
+            matches!(name.as_str(), DRUMS | SAMPLER | PIANO | HANDPAN)
                 || (crate::board::is_board(slot) && slot.board.as_ref().is_some_and(|b| b.takes_notes()))
         }
     }
 }
 
 /// The instruments `fx.replace` takes besides the installed ones, as `track.add_instrument`
-/// names them: the Piano, the Drum machine (with a kit: "drums:boom"), the Sampler and the
+/// names them: the Piano, the Handpan, the Drum machine (with a kit: "drums:boom"), the Sampler and the
 /// Modular.
 fn instrument_slot(t: &Txn, kind: &str) -> Result<FxSlot, Error> {
     if let Some(kit) = kind.split_once(':').filter(|(own, _)| *own == crate::drums::DRUMS).map(|(_, kit)| kit) {
@@ -50,7 +51,7 @@ fn instrument_slot(t: &Txn, kind: &str) -> Result<FxSlot, Error> {
     }
     match kind {
         crate::drums::DRUMS => Ok(crate::drums::drum_machine_with(moody_dsp::fx::drums::Kit::Moody)),
-        crate::drums::SAMPLER | crate::drums::PIANO => Ok(FxSlot::new(new_builtin(kind))),
+        crate::drums::SAMPLER | crate::drums::PIANO | crate::drums::HANDPAN => Ok(FxSlot::new(new_builtin(kind))),
         crate::board::MODULAR => Ok(FxSlot {
             board: Some(Box::new(crate::board::modular_patch())),
             ..FxSlot::new(new_builtin(moody_model::board::BOARD))
