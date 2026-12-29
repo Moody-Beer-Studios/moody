@@ -203,6 +203,11 @@ impl App {
         self.trackpad.pads().frame(secs, None, &contacts);
     }
 
+    /// For the tests: the system does not let Moody read the trackpad.
+    pub fn refuse_trackpad(&mut self, why: &str) {
+        self.trackpad.pads().refuse(why.into());
+    }
+
     /// For the tests: where the song is for a held finger's repeats, on the tests' times.
     pub fn trackpad_clock(&mut self, at: f64, beat: f64, per_sec: f64, step: f64) {
         self.trackpad.pads().clock = Clock { at, beat, per_sec, step };
@@ -214,8 +219,14 @@ impl App {
     /// Whether a click or a scroll now is the trackpad's.
     pub(crate) fn trackpad_frame(&mut self, focused: bool, now: f64) -> bool {
         let shown = self.trackpad_shown();
-        // Moody leaving the front gives the trackpad back.
-        if shown.is_some() && !focused && !self.editor.trackpad.setting {
+        // Moody leaving the front gives the trackpad back, unless it left for the system's
+        // question whether it may have it.
+        if shown.is_some() && !focused && !self.editor.trackpad.setting && !self.trackpad.asking() {
+            self.editor.trackpad.setting = true;
+        }
+        let refused = self.trackpad.pads().take_refused();
+        if let Some(why) = refused {
+            self.message = why;
             self.editor.trackpad.setting = true;
         }
         let plays = shown.as_ref().filter(|_| !self.editor.trackpad.setting);
@@ -231,6 +242,7 @@ impl App {
         }
         let hold = track.is_some() && self.settings.text("trackpad_hold_pointer") == "on";
         self.trackpad.hold_pointer(hold);
+        self.trackpad.play(track.is_some() && focused);
         let channel = plays.map_or(0, |(item, _, _)| self.writing_channel(*item).saturating_sub(1));
         let listen = self.settings.num("trackpad_listen_ms") / 1000.0;
         // The song's beat now, its tempo and the Editor's grid: where a held finger repeats.
@@ -424,6 +436,7 @@ impl App {
             return false;
         }
         self.editor.trackpad.setting = true;
+        self.trackpad.play(false);
         true
     }
 
@@ -695,6 +708,9 @@ impl App {
     /// The status line's words while the trackpad plays.
     pub(crate) fn trackpad_status(&self) -> Option<String> {
         let (item, _, _) = self.trackpad_shown().filter(|_| !self.editor.trackpad.setting)?;
+        if self.trackpad.waiting() {
+            return Some("The system asks whether Moody may read the trackpad".into());
+        }
         let name = self.session.project().item(item)?.track.props.name.clone();
         Some(format!("The trackpad plays {name} · Esc gives it back"))
     }

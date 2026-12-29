@@ -16,7 +16,7 @@ case "$arch" in
     *) echo "no package for $arch" >&2; exit 1 ;;
 esac
 
-cargo build --release --locked -p moody
+cargo build --release --locked -p moody -p moody-trackpad
 mkdir -p dist
 
 # One tree, as installed under /usr, for both packages.
@@ -34,10 +34,19 @@ done
 name="moody-$version-linux-$arch"
 mkdir -p "target/package/linux/$name"
 cp -r "$root/usr/." "target/package/linux/$name/"
+# The trackpad's helper is root's, so it cannot be unpacked into ~/.local: a script installs it.
+trackpad="target/package/linux/$name/share/moody/trackpad"
+install -Dm755 target/release/moody-trackpad "$trackpad/moody-trackpad"
+install -Dm755 packaging/linux/trackpad/install.sh "$trackpad/install.sh"
+install -Dm644 packaging/linux/trackpad/moody.trackpad.policy "$trackpad/moody.trackpad.policy"
 tar -C target/package/linux -czf "dist/$name.tar.gz" --owner=0 --group=0 "$name"
 
 # The .deb. ALSA is the one library the binary is linked to beyond glibc; the window's
 # (X11 or Wayland, Vulkan or GL) are opened at run time, from what the desktop has.
+install -Dm755 target/release/moody-trackpad "$root/usr/lib/moody/moody-trackpad"
+mkdir -p "$root/usr/share/polkit-1/actions"
+sed -e "s|@HELPER@|/usr/lib/moody/moody-trackpad|" -e "s|@ALLOW@|auth_self|" \
+    packaging/linux/trackpad/moody.trackpad.policy >"$root/usr/share/polkit-1/actions/moody.trackpad.policy"
 mkdir -p "$root/DEBIAN"
 size=$(du -sk "$root/usr" | cut -f1)
 cat > "$root/DEBIAN/control" <<CONTROL
@@ -47,7 +56,7 @@ Architecture: $deb_arch
 Maintainer: Moody <noreply@moody.invalid>
 Installed-Size: $size
 Depends: libc6 (>= 2.35), libasound2t64 | libasound2
-Recommends: libvulkan1 | libgl1
+Recommends: libvulkan1 | libgl1, pkexec | policykit-1
 Section: sound
 Priority: optional
 Homepage: https://github.com/Moody-Beer-Studios/moody

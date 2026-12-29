@@ -79,6 +79,21 @@ fn the_trackpad_view_draws_the_pads_beside_a_narrower_grid_and_a_finger_lights_i
 }
 
 #[test]
+fn a_trackpad_the_system_refuses_goes_to_set_pads_and_says_why_until_it_is_asked_for_again() {
+    let (mut rig, _) = drums("trackpad-refused");
+    rig.click(rig.editor().trackpad_button.unwrap().center(), NONE);
+    assert!(rig.app.trackpad_plays());
+    let why = "Moody's trackpad helper is not installed: see the docs, Playing on the trackpad";
+    rig.app.refuse_trackpad(why);
+    rig.frame(vec![], NONE);
+    assert!(!rig.app.trackpad_plays() && rig.editor().trackpad.is_some(), "the pointer is back, the view stays");
+    assert!(rig.status().iter().any(|s| s == why), "{:?}", rig.status());
+    rig.look("refused");
+    rig.click(rig.editor().trackpad_play.unwrap().center(), NONE);
+    assert!(rig.app.trackpad_plays(), "said once");
+}
+
+#[test]
 fn set_pads_gives_a_pad_a_drum_in_the_map_s_file_and_each_layout_keeps_its_own() {
     let test = "trackpad-set-pads";
     let (mut rig, _) = drums(test);

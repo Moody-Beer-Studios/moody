@@ -1,14 +1,17 @@
-//! Trackpad drums (the design page's `trackpad`): the Mac's trackpad cut into pads, each
+//! Trackpad drums (the design page's `trackpad`): the trackpad cut into pads, each
 //! playing a row of the drum map. Where a finger lands picks the pad; how far its contact
 //! spreads in the first milliseconds says how loud. A hit goes in as a note on the MIDI
 //! port "Trackpad" (`moody_engine::TrackpadIn`), so the instrument, recording and step
 //! input take it as they take a keyboard's.
 //!
 //! The fingers come from Apple's private MultitouchSupport framework (`mac.rs`), about 100
-//! frames a second, on a thread of its own. Here is everything after that, testable
+//! frames a second, or on Linux from a helper the system lets read them (`linux.rs`), each on a
+//! thread of its own. Here is everything after that, testable
 //! anywhere: `Pads::frame` takes a frame of contacts and makes the hits. The window's side
 //! (the view, the pads it draws, the commands) is `editor/trackpad.rs`.
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
 
@@ -223,6 +226,10 @@ pub struct Pads {
     repaint: Option<eframe::egui::Context>,
     /// What went wrong reading the trackpad, once.
     pub trouble: Option<String>,
+    /// It went wrong just now, and the window has not said so yet.
+    refused: bool,
+    /// The desktop hears nothing of the trackpad while it plays (Linux): a click is a mouse's.
+    taken: bool,
     /// Every message sent, for the tests.
     #[cfg(test)]
     sent: Vec<[u8; 3]>,
@@ -248,6 +255,8 @@ impl Default for Pads {
             epoch: Instant::now(),
             repaint: None,
             trouble: None,
+            refused: false,
+            taken: false,
             #[cfg(test)]
             sent: Vec::new(),
         }
@@ -494,7 +503,21 @@ impl Pads {
     /// A finger is down, or one lifted a moment ago: a click or a scroll now is the
     /// trackpad's, not the pointer's.
     pub fn busy(&self) -> bool {
-        self.playing && (!self.fingers.is_empty() || self.lifted.is_some_and(|t| t.elapsed() < AFTER_LIFT))
+        self.playing && !self.taken && (!self.fingers.is_empty() || self.lifted.is_some_and(|t| t.elapsed() < AFTER_LIFT))
+    }
+
+    /// The trackpad cannot play: the window says why, and goes to Set pads.
+    pub fn refuse(&mut self, why: String) {
+        self.trouble = Some(why);
+        self.refused = true;
+        if let Some(ctx) = &self.repaint {
+            ctx.request_repaint();
+        }
+    }
+
+    /// Why the trackpad cannot play, once each time it is asked for.
+    pub fn take_refused(&mut self) -> Option<String> {
+        std::mem::take(&mut self.refused).then(|| self.trouble.clone()).flatten()
     }
 
     pub fn take_hits(&mut self) -> Vec<Hit> {
@@ -511,6 +534,8 @@ pub struct Trackpad {
     started: bool,
     /// The pointer is held still.
     held: bool,
+    #[cfg(target_os = "linux")]
+    helper: linux::Helper,
 }
 
 impl Trackpad {
@@ -528,9 +553,15 @@ impl Trackpad {
         self.pads().sink = Some(sink);
     }
 
-    /// Starts reading the trackpad, the first time it plays, in the real window only.
+    /// Starts reading the trackpad, the first time it plays, in the real window only. On Linux
+    /// the system asks the person first, and again the next time after a no.
     pub fn start(&mut self) {
-        if self.started || self.window.is_none() {
+        if self.window.is_none() {
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        self.helper.listen(&self.pads);
+        if self.started {
             return;
         }
         self.started = true;
@@ -538,13 +569,39 @@ impl Trackpad {
         if let Err(why) = mac::listen(self.pads.clone()) {
             self.pads().trouble = Some(why);
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
-            self.pads().trouble = Some("the trackpad's fingers are read on a Mac only".into());
+            self.pads().trouble = Some("the trackpad's fingers are read on macOS and Linux only".into());
         }
     }
 
-    /// Holds the pointer still while the trackpad plays (the setting), in the real window.
+    /// The system is asking whether Moody may read the trackpad, or did a moment ago: its
+    /// question has the keyboard, which is not Moody leaving the front.
+    pub fn asking(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        return self.helper.asking();
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
+    /// The system's question has no answer yet.
+    pub fn waiting(&self) -> bool {
+        self.asking() && !self.pads().taken
+    }
+
+    /// Each frame: whether the trackpad plays now. On Linux it is taken from the desktop for
+    /// as long, so nothing there taps, scrolls or swipes.
+    pub fn play(&mut self, plays: bool) {
+        #[cfg(target_os = "linux")]
+        if let Some(ctx) = &self.window {
+            self.helper.play(plays, ctx);
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = plays;
+    }
+
+    /// Holds the pointer still while the trackpad plays (the setting), in the real window. On
+    /// Linux `play` always does.
     pub fn hold_pointer(&mut self, hold: bool) {
         if hold == self.held || self.window.is_none() {
             return;
