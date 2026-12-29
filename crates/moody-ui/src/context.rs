@@ -71,6 +71,8 @@ pub(crate) enum Target {
     Plugin(FxId),
     /// A pedal board: also the values shown on its face.
     Board(FxId),
+    /// *A | B* in the bar of an fx's window (`App::two_settings_lines`).
+    Settings(FxId),
     /// A value of a built-in, by its key: its row, its big button, its place in a picture; of
     /// a pedal board also a node's light.
     Value(FxId, &'static str),
@@ -419,7 +421,8 @@ const MONITOR: &[&str] = &[
 ];
 /// On the master and the monitor: hides or shows the row of that one under the tracks.
 const TOGGLE_HIDDEN: &str = "track.toggle_hidden";
-const FX: &[&str] = &[crate::mixer::OPEN_WINDOW, "fx.replace", "-", "fx.toggle_bypass", "-", "fx.remove"];
+const FX: &[&str] =
+    &[crate::mixer::OPEN_WINDOW, "fx.replace", "-", "fx.toggle_bypass", "fx.other_setting", "fx.match_level", "-", "fx.remove"];
 const BOARD: &[&str] = &[
     crate::mixer::OPEN_WINDOW,
     "fx.replace",
@@ -428,6 +431,8 @@ const BOARD: &[&str] = &[
     "board.rename_exposed",
     "-",
     "fx.toggle_bypass",
+    "fx.other_setting",
+    "fx.match_level",
     "-",
     "fx.remove",
 ];
@@ -446,7 +451,8 @@ const DRUM_PAD: &[&str] = &[
     "-",
     "drums.set_kit",
 ];
-const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
+const PLUGIN: &[&str] =
+    &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "fx.other_setting", "fx.match_level", "-", "fx.remove"];
 /// What a selected note's menu does, the Editor menu's lines for notes.
 const NOTES: &[&str] = &[
     "note.cut",
@@ -551,7 +557,7 @@ impl Target {
             Target::Fx(_) => FX,
             Target::Plugin(_) => PLUGIN,
             Target::Board(_) => BOARD,
-            Target::Value(..) | Target::Printed(_) => &[],
+            Target::Value(..) | Target::Printed(_) | Target::Settings(_) => &[],
             Target::Pad(..) => DRUM_PAD,
             Target::Send(_) => SEND,
             Target::Automation(_) => AUTOMATION,
@@ -604,7 +610,7 @@ impl Target {
             Target::Monitor => json!({ "track": "monitor", "only": false }),
             Target::Value(id, key) => json!({ "fx": id.to_string(), "key": key }),
             Target::Pad(id, pad) => json!({ "fx": id.to_string(), "pad": pad + 1 }),
-            Target::Fx(id) | Target::Plugin(id) | Target::Board(id) => json!({ "fx": id.to_string() }),
+            Target::Fx(id) | Target::Plugin(id) | Target::Board(id) | Target::Settings(id) => json!({ "fx": id.to_string() }),
             Target::Send(id) => json!({ "send": id.to_string() }),
             Target::Automation(id) => json!({ "lane": id.to_string() }),
             _ => Value::Null,
@@ -702,7 +708,7 @@ impl App {
             Target::Printed(id) => format!("{} plays", track(id)?),
             Target::Master => "Master".into(),
             Target::Monitor => "Monitor".into(),
-            Target::Fx(id) | Target::Plugin(id) | Target::Board(id) => {
+            Target::Fx(id) | Target::Plugin(id) | Target::Board(id) | Target::Settings(id) => {
                 let (chain, _) = self.find_fx(id)?;
                 format!("{} · {}", crate::mixer::fx_title(self, id)?, self.fx_place_name(chain, id))
             }
@@ -796,6 +802,7 @@ impl App {
             Target::Loading => lines = self.loading_lines(),
             Target::Costs => lines = self.cost_lines(),
             Target::Value(fx, key) => lines = self.value_lines(fx, key),
+            Target::Settings(fx) => lines = self.two_settings_lines(fx),
             Target::Printed(track) => lines = self.print_lines(track),
             _ => {}
         }
@@ -811,6 +818,13 @@ impl App {
             }
             // The linked items' lines only on one of them.
             if LINKED.contains(&id) && self.linked_count() == 0 {
+                return Vec::new();
+            }
+            // Not of what only measures, nor of an instrument, which nothing goes into.
+            if let Target::Fx(fx) | Target::Plugin(fx) | Target::Board(fx) = menu.target
+                && (id == "fx.other_setting" && self.settings_of(fx).is_none()
+                    || id == "fx.match_level" && !self.session.can_match(fx))
+            {
                 return Vec::new();
             }
             // The stretching's versions, a line each, where there is more than one.

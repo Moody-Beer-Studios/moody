@@ -38,6 +38,7 @@ const D: Zone = Zone::MixerDetail;
 pub(crate) const PANEL_HEAD: Place = Place(D, "Head and frame of the panel");
 pub(crate) const WINDOW_BAR: Place = Place(D, "Bar of a built-in's window");
 pub(crate) const WINDOW_BYPASS: Place = Place(D, "Bypass switch in a window's bar");
+pub(crate) const WINDOW_SETTINGS: Place = Place(D, "A and B in a window's bar");
 pub(crate) const WINDOW_NAME: Place = Place(D, "Name of the fx in a window's bar");
 pub(crate) const VERSION: Place =
     Place(D, "Version of a built-in, after its name in a window's bar, the column's head or by a board's node");
@@ -52,7 +53,7 @@ pub(crate) const PARAM_VALUE: Place = Place(D, "Value in a built-in's row");
 pub(crate) const TOGGLE_ROW: Place = Place(D, "Row of a switch");
 pub(crate) const CHOICE_ROW: Place = Place(D, "Row of a choice that opens a list");
 pub(crate) const CHOICE_SIDE: Place = Place(D, "One of a choice's buttons, side by side");
-pub(crate) const ROW_SWITCH: Place = Place(D, "Switch in a row: Auto, a head, an Invert");
+pub(crate) const ROW_SWITCH: Place = Place(D, "Switch in a row: Match, Auto, a head, an Invert");
 pub(crate) const BIG_SWITCH: Place = Place(D, "Freeze or Hold, under the picture");
 pub(crate) const TIME_SWITCH: Place = Place(D, "Buttons of a time's row: a note, or its own");
 pub(crate) const CUTS_END: Place = Place(D, "End of a bar with two");
@@ -130,6 +131,7 @@ const AT_ONCE: &[Place] = &[
     BOARD_LIGHT,
     BOARD_BUTTON,
     WINDOW_BYPASS,
+    WINDOW_SETTINGS,
     WINDOW_NAME,
     VERSION,
     WINDOW_CLOSE,
@@ -281,6 +283,7 @@ const OVER: &[Place] = &[
     BOARD_HELP,
     BOARD_MIDI_CABLE,
     WINDOW_BYPASS,
+    WINDOW_SETTINGS,
     WINDOW_NAME,
     VERSION,
     WINDOW_CLOSE,
@@ -355,6 +358,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[WINDOW_BAR], Click, ANY, "Brings the window to the front, as every press in it does."),
     on(&[WINDOW_BAR], Escape, ANY, "Leaves the window where it is: Escape does what it does with no button down."),
     on(&[WINDOW_BYPASS], Click, ANY, "Toggles the bypass of the window's fx, on the press."),
+    on(&[WINDOW_SETTINGS], Click, ANY, "Goes to that setting of the fx, on the press; a first press on B makes it, a copy of A. On the one that is heard, nothing.")
+        .when("Not on what only measures, nor on the monitor's fx"),
+    on(&[WINDOW_SETTINGS], Right, ANY, "Opens the menu of the two settings: copies the one heard to the other, forgets the other, or makes a second."),
     on(&[WINDOW_NAME], Click, ANY, "Opens the field under the name that asks what replaces the fx where it stands, *Replace Delay with…*, and what it finds under it; pressed again, lets it go. A pedal board in a window of its own asks in the palette. On the press.")
         .when("Its arrow after the name says it opens a list"),
     on(&[VERSION], Click, ANY, "Opens the list of its versions, newest first, each with what is different to hear; pressed again, closes it. On the press.")
@@ -474,7 +480,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The 72 × 20 points at the right of the row"),
     on(&[TOGGLE_ROW], Click, ANY, "Flips the switch, on the press.")
         .when("Anywhere in the row"),
-    on(&[ROW_SWITCH], Click, ANY, "Flips it, one undo step, on the press. Of a Tape echo's heads one plays at least."),
+    on(&[ROW_SWITCH], Click, ANY, "Flips it, one undo step, on the press. *Match* listens for a second and a half and sets the level so that the effect comes out as loud as what goes in; *Auto* gives way to it. Of a Tape echo's heads one plays at least."),
     on(&[BIG_SWITCH], Click, ANY, "Freezes the reverb's tail or holds the Stutter, on the press; pressed again, lets it go. One undo step."),
     on(&[CHOICE_ROW], Click, ANY, "Opens the list of the choices under its button, the one chosen ticked, on the press; pressed again, closes it, as it was.")
         .when("Anywhere in the row. For more than four choices, or long ones; the lengths of notes are a grid"),

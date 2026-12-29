@@ -509,7 +509,10 @@ fn an_fx_is_removed_and_bypassed_from_its_context_menu() {
     let (mut rig, a, b) = two_utilities("mixer-fx-menu");
     let row = rig.strip(0).fx[1].1;
     rig.right_click(row.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.replace", "fx.toggle_bypass", "fx.remove"]);
+    assert_eq!(
+        rig.menu_ids(),
+        ["fx.open_window", "fx.replace", "fx.toggle_bypass", "fx.other_setting", "fx.match_level", "fx.remove"]
+    );
     rig.choose("Open its window");
     assert_eq!(rig.app.fx_windows(), [b]);
     rig.right_click(row.center(), NONE);
@@ -967,11 +970,11 @@ fn a_double_click_on_a_built_in_opens_its_window_which_is_the_columns_panel_and_
     // It says whose it is, and its rows are the column's: dragged, they set the value.
     let window = rig.app.fx_window(comp).unwrap();
     let said = rig.texts_in(window.rect);
-    assert!(said.contains(&"fx-window-vocal".to_string()) && said.contains(&"Compressor".to_string()), "{said:?}");
+    assert!(said.contains(&"Compressor".to_string()), "{said:?}");
     rig.look_at("windows", window.rect.union(rig.app.fx_window(eq).unwrap().rect).expand(8.0));
-    // Its bar: the switch, the fx's name, and the track as a chip at the right, before the cross.
+    // Its bar: the switch, its two settings, the fx's name, and the track's dot at the right, before the cross.
     let on_bar = rig.texts_in(window.bar);
-    assert_eq!(on_bar, ["Compressor", "fx-window-vocal"], "{on_bar:?}");
+    assert_eq!(on_bar, ["A", "B", "Compressor"], "{on_bar:?}");
     rig.look_at("bar", window.bar.expand(4.0));
     // The EQ's lies over it: a press on the compressor's brings it to the front.
     let (name, row) = window.params.rows[0];

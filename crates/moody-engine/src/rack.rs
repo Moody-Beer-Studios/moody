@@ -311,6 +311,8 @@ struct Instance {
     cell: FxCell,
     /// How far it is switched in (`PlanFx::wet`).
     wet: Arc<Reached<1>>,
+    /// Where its level has got to (`PlanFx::level`).
+    levelled: Arc<Reached<1>>,
     /// The notes the plans started on it (`PlanFx::held`).
     held: Arc<Held>,
     latency: usize,
@@ -345,6 +347,7 @@ fn layout(channels: usize, can: [bool; 2]) -> usize {
 pub(crate) struct Made {
     pub cell: FxCell,
     pub wet: Arc<Reached<1>>,
+    pub levelled: Arc<Reached<1>>,
     pub held: Arc<Held>,
     pub latency: usize,
     pub params: Vec<(u32, f64)>,
@@ -370,8 +373,8 @@ pub struct Rack {
     known: HashMap<FxId, Layout>,
     /// The monitor fx (X-8), which only the engine's plans run.
     pub(crate) listen: Vec<FxSlot>,
-    /// The fx compared with its bypassed signal, which only the engine's plans have.
-    pub(crate) comparing: crate::compare::Comparing,
+    /// The fx whose level is being matched, which only the engine's plans have.
+    pub(crate) listening: crate::listening::Listening,
 }
 
 impl Default for Rack {
@@ -394,7 +397,7 @@ impl Rack {
             lent: HashMap::new(),
             known: HashMap::new(),
             listen: Vec::new(),
-            comparing: Default::default(),
+            listening: Default::default(),
         }
     }
 
@@ -545,10 +548,10 @@ impl Rack {
             self.delays.clear();
             self.held.clear();
             self.lent.clear();
-            self.comparing.forget_cells();
+            self.listening.forget_cells();
             self.rate = rate;
         }
-        self.comparing.begin();
+        self.listening.begin();
         self.used_fx.clear();
         self.used_delays.clear();
     }
@@ -605,8 +608,9 @@ impl Rack {
             }
             instance.relayout = None;
             let (cell, wet, held) = (instance.cell.clone(), instance.wet.clone(), instance.held.clone());
+            let levelled = instance.levelled.clone();
             let (latency, notes, meter) = (instance.latency, instance.notes, instance.meter);
-            return Some(Made { cell, wet, held, latency, params, notes, meter });
+            return Some(Made { cell, wet, levelled, held, latency, params, notes, meter });
         }
         let whole = slot.whole_paths(&self.folder);
         let mut fx = match &whole.board {
@@ -637,6 +641,7 @@ impl Rack {
         let nodes = fx.node_readouts();
         let (notes, meter) = (fx.takes_notes(), fx.only_measures());
         let (cell, wet, held) = (Arc::new(Rt::new(fx)), Arc::new(Reached::default()), Arc::new(Held::default()));
+        let levelled: Arc<Reached<1>> = Arc::default();
         if !twice {
             let (kind, cell, wet, held) = (slot.kind.clone(), cell.clone(), wet.clone(), held.clone());
             let file = slot.file.clone();
@@ -646,6 +651,7 @@ impl Rack {
                 pads: slot.pads.clone(),
                 cell,
                 wet,
+                levelled: levelled.clone(),
                 held,
                 latency,
                 readout,
@@ -659,7 +665,7 @@ impl Rack {
             };
             self.fx.insert(slot.id, instance);
         }
-        Some(Made { cell, wet, held, latency, params, notes, meter })
+        Some(Made { cell, wet, levelled, held, latency, params, notes, meter })
     }
 
     /// The delay line on `edge`, long enough for `frames`; none when nothing is delayed.

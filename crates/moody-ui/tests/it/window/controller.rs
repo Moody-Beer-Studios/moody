@@ -22,8 +22,10 @@ fn open(test: &str, kind: &str) -> (Rig, FxId) {
     // Side by side: neither window lies over the other.
     let bar = window(&rig).left_top() + vec2(200.0, 12.0);
     rig.drag(bar, bar + vec2(-window(&rig).left() + 10.0, 60.0), NONE);
-    let there = rig.app.fx_window(fx).unwrap().rect;
-    let bar = there.left_top() + vec2(there.width() / 2.0, 6.0);
+    let fx_window = rig.app.fx_window(fx).unwrap();
+    let there = fx_window.rect;
+    // Between its name and the MIDI button.
+    let bar = fx_window.name.right_center() + vec2(4.0, 0.0);
     rig.drag(bar, bar + vec2(1420.0 - there.right(), 0.0), NONE);
     rig.frame(vec![], NONE);
     (rig, fx)

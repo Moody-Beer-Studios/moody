@@ -9,15 +9,12 @@ use serde_json::{Value, json};
 fn with_plugin(big: &str) -> (Session, TrackId, FxId) {
     let mut s = Session::new(Project::new());
     let mut track = Track::new("Guitar");
-    let fx = FxSlot {
-        id: FxId::new(),
-        kind: FxKind::Plugin { format: PluginFormat::Clap, id: "test.amp".into(), name: "Amp".into(), state: Some(big.into()) },
-        bypass: false,
-        file: None,
-        board: None,
-        pads: Vec::new(),
-        ties: Vec::new(),
-    };
+    let fx = FxSlot::new(FxKind::Plugin {
+        format: PluginFormat::Clap,
+        id: "test.amp".into(),
+        name: "Amp".into(),
+        state: Some(big.into()),
+    });
     let (id, slot) = (track.id, fx.id);
     track.props.fx.push(fx);
     s.edit("Set up", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 0 }, track })).unwrap();

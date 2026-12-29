@@ -521,6 +521,9 @@ impl App {
                 self.does_live(Kind::Drag, SHIFT);
                 // Along the unit's law: a frequency moves by octaves, a time by doublings.
                 let value = if d.x == 0.0 { orig } else { desc.value_at(desc.position(orig) + (d.x / span) as f64) };
+                if desc.name == compare::LEVEL.name {
+                    return self.drag_fx_level(fx, value);
+                }
                 let target = AutoTarget::Param { fx, param: desc.name.to_string() };
                 if !self.automate(self.fx_owner(fx), &target, value) {
                     self.preview("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": value }));
@@ -748,6 +751,7 @@ impl App {
             }
             // A click on a value, not a drag: it is typed in place.
             MixPress::Param { fx, desc, on_value: true, .. } if !self.session.previewing() => {
+                let level = (desc.name == compare::LEVEL.name).then(|| ("", self.fx_level(fx)));
                 let value = self.find_fx(fx).and_then(|(_, slot)| match moody_core::board::is_board(&slot) {
                     // A node's value is shown as its own built-in shows it.
                     true => {
@@ -766,7 +770,7 @@ impl App {
                         slot_params(&slot).map(|(descs, values)| (name, value_of(descs, values)(desc.id)))
                     }
                 });
-                if let Some((name, value)) = value {
+                if let Some((name, value)) = level.or(value) {
                     self.does(Kind::Click);
                     let text = desc.text(name, value).replace('−', "-");
                     let track = self.find_fx(fx).and_then(|(track, _)| track);

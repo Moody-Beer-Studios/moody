@@ -364,6 +364,33 @@ pub const BUILTINS: &[Builtin] = &[
     },
 ];
 
+/// The value of the built-in `name` that is its level, after all it does: what is turned to have
+/// it come out as loud as what goes in (design page `#compare`).
+pub fn own_level(name: &str) -> Option<&'static str> {
+    match name {
+        "compressor" => Some("makeup"),
+        "saturator" | "amp" => Some("output"),
+        "overdrive" | "distortion" | "fuzz" | "synth" => Some("level"),
+        "board" => Some("out_level"),
+        "utility" => Some("gain"),
+        _ => None,
+    }
+}
+
+/// The switch by which the built-in `name` works its level out from its settings.
+pub fn own_auto(name: &str) -> Option<&'static str> {
+    match name {
+        "compressor" => Some("auto_makeup"),
+        "saturator" => Some("auto_gain"),
+        _ => None,
+    }
+}
+
+/// Whether the built-in `name` only measures or shows (`Fx::only_measures`, and the tuner).
+pub fn only_measures(name: &str) -> bool {
+    matches!(name, "tuner" | "analyser" | "loudness")
+}
+
 /// The built-in called `name`, at its newest version.
 pub fn builtin(name: &str) -> Option<&'static Builtin> {
     #[cfg(feature = "testing")]

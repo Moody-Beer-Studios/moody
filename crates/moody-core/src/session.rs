@@ -367,6 +367,7 @@ impl Txn<'_> {
         {
             item.stretch_version = moody_model::stretching::newest();
         }
+        crate::twosettings::fit(self.project, &mut op);
         let forward = op.clone();
         self.inverses.push(op.apply(self.project)?);
         self.forwards.push(forward);
@@ -756,7 +757,7 @@ impl Session {
         let set = |fx: &mut Vec<moody_model::FxSlot>| {
             let mut changed = None;
             for slot in fx.iter_mut() {
-                slot.plugins_mut(|of, stored| {
+                slot.states_mut(|of, stored| {
                     if of == id && *stored != state {
                         *stored = state.clone();
                         changed = Some(());
@@ -776,13 +777,49 @@ impl Session {
         if set(&mut props.master.fx).is_some() {
             op = Some(Op::SetProject { props });
         }
-        let Some(op) = op else { return false };
+        op.is_some_and(|op| self.write_op(title, op))
+    }
+
+    /// Makes an edit the session makes by itself: no step of the history, and the crash journal
+    /// gets it.
+    pub(crate) fn write_op(&mut self, title: &str, op: Op) -> bool {
         if op.clone().apply(&mut self.project).is_err() {
             return false;
         }
         self.changes.push(Change { title: title.into(), ops: vec![op] });
         self.revision += 1;
         true
+    }
+
+    /// The title of the last step, and the edits that would take it back.
+    pub(crate) fn last_ops(&self) -> Option<(&str, &[Op])> {
+        self.undo.last().map(|s| (s.title.as_str(), s.ops.as_slice()))
+    }
+
+    /// Forgets the last `n` steps, which together did nothing.
+    pub(crate) fn forget_steps(&mut self, n: usize) {
+        let gone = self.undo.split_off(self.undo.len().saturating_sub(n));
+        if gone.iter().any(|s| Some(s.id) == self.saved_step) {
+            self.saved_step = None;
+        }
+    }
+
+    /// After the settings of `fx` changed places: the last step has the plug-ins' states as they
+    /// were `before`, and the running ones load theirs.
+    pub(crate) fn states_went(&mut self, fx: FxId, before: Vec<(FxId, Option<String>)>) {
+        let now = plugin_states(&self.project);
+        let running: Vec<FxId> = self.slot(fx).map(|s| s.plugins().into_iter().map(|(id, _)| id).collect()).unwrap_or_default();
+        for (id, was) in before {
+            let Some(is) = now.get(&id).filter(|is| **is != was) else { continue };
+            let was = was.map(|state| self.states.put(&state));
+            if let Some(step) = self.undo.last_mut() {
+                step.states.push((id, was));
+            }
+            if running.contains(&id) {
+                self.loads.push((id, is.clone()));
+            }
+        }
+        self.fit_history();
     }
 
     /// The project's folder: none until it has one.
@@ -1191,7 +1228,15 @@ impl Session {
         }
         ops.reverse();
         leave_out_states(&self.project, &mut ops);
-        let states = step.states.into_iter().map(|(fx, state)| (fx, self.cross_settings(&step.title, fx, state))).collect();
+        let own = ops.is_empty();
+        let mut states = Vec::with_capacity(step.states.len());
+        for (fx, state) in step.states {
+            states.push((fx, self.cross_settings(&step.title, fx, state)));
+            // A step of the plug-in's own: with others the slot's level goes as well.
+            if own {
+                self.plugin_changed(fx);
+            }
+        }
         let selection = std::mem::replace(&mut self.view.selection, step.selection);
         self.prune_selection();
         self.revision += 1;
@@ -1252,13 +1297,13 @@ fn chains_of(ops: &mut [Op]) -> impl Iterator<Item = &mut moody_model::FxSlot> {
             Op::SetProject { props } => props.master.fx.iter_mut(),
             _ => [].iter_mut(),
         })
-        .filter(|slot| !slot.plugins().is_empty())
+        .filter(|slot| !slot.states().is_empty())
 }
 
 /// The state of every plug-in slot the project has, by the slot's id.
 fn plugin_states(project: &Project) -> HashMap<moody_model::FxId, Option<String>> {
     let slots = project.tracks_flat().into_iter().flat_map(|(t, _)| t.props.fx.iter()).chain(project.props.master.fx.iter());
-    slots.flat_map(|slot| slot.plugins().into_iter().map(|(id, state)| (id, state.clone()))).collect()
+    slots.flat_map(|slot| slot.states()).collect()
 }
 
 /// Leaves out of a step the state of every plug-in whose slot the project still has: undo
@@ -1270,7 +1315,7 @@ fn leave_out_states(project: &Project, ops: &mut [Op]) {
     let mut ids: Option<BTreeSet<moody_model::FxId>> = None;
     for slot in chains_of(ops) {
         let ids = ids.get_or_insert_with(|| plugin_states(project).into_keys().collect());
-        slot.plugins_mut(|id, state| {
+        slot.states_mut(|id, state| {
             if ids.contains(&id) {
                 *state = None;
             }
@@ -1288,7 +1333,7 @@ pub(crate) fn put_back_states(project: &Project, ops: &mut [Op]) {
     let mut known = plugin_states(project);
     for op in ops.iter_mut() {
         for slot in chains_of(std::slice::from_mut(op)) {
-            slot.plugins_mut(|id, state| match known.get(&id) {
+            slot.states_mut(|id, state| match known.get(&id) {
                 Some(now) => *state = now.clone(),
                 None => {
                     known.insert(id, state.clone());

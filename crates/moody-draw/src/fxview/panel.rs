@@ -121,8 +121,10 @@ pub struct Row<'a> {
     pub hover: Option<Pos2>,
     /// Whether its list is open.
     pub open: bool,
-    /// It is all there is in its row: no switch beside its bar (a pedal board's).
-    pub alone: bool,
+    /// The switch beside its bar, if it has one.
+    pub beside: Option<rows::Switches>,
+    /// Said in the place of its value: that it is listened to.
+    pub says: Option<&'a str>,
     /// What plays it by MIDI.
     pub tags: &'a [Tag],
 }
@@ -140,7 +142,7 @@ impl Row<'_> {
             _ => rect.right() - figures_w(&text()),
         };
         let after = rect.left() + kit::pick::about_width(self.title, kit::param::NAME_FONT);
-        let after = match rows::switches(self.builtin, self.desc).filter(|s| s.beside && !self.alone) {
+        let after = match self.beside {
             Some(s) => s.rects(rect)[0].right(),
             None => after,
         };
@@ -186,12 +188,15 @@ fn bare_row(painter: &Painter, t: &Theme, rect: Rect, row: &Row, title: &str, te
     }
     let param = kit::param::Param {
         name: title,
-        value: (!row.typing).then_some(text),
+        value: (!row.typing && row.says.is_none()).then_some(text),
         at: desc.position(value) as f32,
         home: desc.position(desc.default) as f32,
         steps: None,
     };
     kit::param::row(painter, t, rect, &param, state);
+    if let Some(says) = row.says {
+        kit::twosettings::says(painter, t, rect, says);
+    }
 }
 
 /// A row of two values: a time, or a bar with two ends.
@@ -464,7 +469,8 @@ impl Panel<'_> {
                 typing: false,
                 hover: self.hover,
                 open: self.open == Some(*name),
-                alone: false,
+                beside: switches,
+                says: None,
                 tags: &[],
             };
             row(&clipped, t, *at, &look);

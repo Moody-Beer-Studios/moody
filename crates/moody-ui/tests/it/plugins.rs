@@ -398,7 +398,7 @@ fn a_plugin_with_many_parameters_scrolls_and_is_filtered_by_name_or_module() {
     assert_eq!(rig.app.param_filter(), Some("band 12 q"));
     let found = rig.mixer().params.unwrap();
     assert_eq!(found.plugin_rows.len(), 1, "{:?}", rig.texts_in(found.list));
-    assert_eq!(rig.texts_in(found.list), ["EQ / Band 12", "Q", "0.70"], "the name, then its value at the right");
+    assert_eq!(rig.texts_in(found.list)[..3], ["EQ / Band 12", "Q", "0.70"], "the name, then its value at the right");
     rig.key(Key::Escape, NONE);
     assert_eq!(rig.app.param_filter(), None, "Escape leaves the field");
     assert_eq!(rig.app.open_fx(), Some(fx), "and only a second one closes the panel");
@@ -445,7 +445,7 @@ fn a_missing_plugin_is_marked_and_its_panel_says_why_and_it_can_still_be_bypasse
     rig.click(moody_ui::bypass_switch(row).center(), NONE);
     assert!(rig.tracks()[0].props.fx[0].bypass);
     rig.right_click(row.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["fx.open_editor", "fx.toggle_bypass", "fx.remove"]);
+    assert_eq!(rig.menu_ids(), ["fx.open_editor", "fx.toggle_bypass", "fx.other_setting", "fx.match_level", "fx.remove"]);
     rig.choose("Remove fx");
     assert!(rig.tracks()[0].props.fx.iter().all(|s| s.id != id));
 }
@@ -478,7 +478,7 @@ fn the_plugins_editor_is_asked_for_from_its_row_its_panel_and_its_menu() {
     assert_eq!(rig.app.open_fx(), Some(fx));
     assert_eq!(rig.app.message(), said);
     rig.right_click(row.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["fx.open_editor", "fx.toggle_bypass", "fx.remove"]);
+    assert_eq!(rig.menu_ids(), ["fx.open_editor", "fx.toggle_bypass", "fx.other_setting", "fx.match_level", "fx.remove"]);
     rig.choose("Open plug-in editor");
     assert_eq!(rig.app.message(), said);
     assert!(rig.app.palette().is_none(), "it asks for nothing");

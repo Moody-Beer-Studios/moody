@@ -7,7 +7,7 @@ use crate::kit::{self, State};
 
 /// The bar's height, and the most a window is tall with it: its rows scroll beyond that.
 pub const BAR_H: f32 = 22.0;
-pub const MOST_H: f32 = 440.0;
+pub const MOST_H: f32 = 468.0;
 /// Room before the name inside its button, and for the arrow after it.
 pub const NAME_PAD: f32 = 4.0;
 pub const ARROW_W: f32 = 16.0;
@@ -33,6 +33,8 @@ pub struct Title<'a> {
     /// The track it is on, and its colour.
     pub owner: &'a str,
     pub colour: Option<Color32>,
+    /// The track by its colour alone: the bar has *A | B* as well.
+    pub narrow: bool,
     /// How wide the version's button after the name is, if there is one.
     pub version_w: f32,
     /// Whether the button that learns MIDI stands before the track's chip.
@@ -54,10 +56,12 @@ pub fn draw_title(painter: &Painter, t: &Theme, bar: Rect, left: f32, end: f32, 
     let room = end - left - taken;
     // With the button there, one that has no room for its name keeps its colour alone.
     let least = if title.learns && title.colour.is_some() { CHIP_DOT } else { CHIP_LEAST };
-    let chip_w = if room < CHIP_LEAST { chip_w.min(least) } else { chip_w.min(room) };
+    let least = if title.narrow && title.colour.is_some() { CHIP_DOT } else { least };
+    let chip_w = if room < CHIP_LEAST || (title.narrow && room < chip_w) { chip_w.min(least) } else { chip_w.min(room) };
     let chip_h = kit::button::TRACK_CHIP_H.min(bar.height() - 2.0);
     let chip = Rect::from_min_size(pos2(end - chip_w, bar.center().y - chip_h * 0.5), vec2(chip_w, chip_h));
-    kit::button::track_chip(painter, t, chip, title.owner, title.colour);
+    let owner = if chip_w <= CHIP_DOT { "" } else { title.owner };
+    kit::button::track_chip(painter, t, chip, owner, title.colour);
     let room = chip.left() - 6.0 - left - title.version_w - learn_w;
     let galley = crate::scroll::fitted(painter, title.title.to_string(), font, t.text, room - ARROW_W);
     let name_w = NAME_PAD + galley.size().x + ARROW_W;
@@ -83,9 +87,15 @@ pub fn name_rect(bar: Rect, left: f32, w: f32) -> Rect {
     Rect::from_min_max(pos2(left, bar.top() + 2.0), pos2(left + w, bar.bottom() - 2.0))
 }
 
-/// Where the name's button begins after the switch.
-pub fn name_left(bypass: Rect) -> f32 {
-    bypass.right() + 4.0 - NAME_PAD
+/// Where the name's button begins: after the switch, or after *A | B*.
+pub fn name_left(bypass: Rect, settings: Option<Rect>) -> f32 {
+    settings.unwrap_or(bypass).right() + 4.0 - NAME_PAD
+}
+
+/// Where *A | B* are in `bar`, after the switch.
+pub fn settings_rect(bar: Rect, bypass: Rect) -> Rect {
+    let size = kit::twosettings::SIZE;
+    Rect::from_min_size(pos2(bypass.right() + 3.0, bar.center().y - size.y * 0.5), size)
 }
 
 /// The bar's ground, drawn over the panel's top.
@@ -100,7 +110,7 @@ pub fn draw_bar(painter: &Painter, t: &Theme, bar: Rect, works: bool, title: &Ti
     draw_bar_ground(painter, t, bar);
     kit::button::bypass(painter, t, bypass.center(), kit::button::Bypass::Window, works);
     let end = if close.is_some() { cross.left() } else { bar.right() } - 4.0;
-    let (w, _) = draw_title(painter, t, bar, name_left(bypass), end, title);
+    let (w, _) = draw_title(painter, t, bar, name_left(bypass, None), end, title);
     if let Some(state) = close {
         kit::button::close(painter, t, cross, state);
     }

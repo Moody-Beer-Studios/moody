@@ -145,15 +145,12 @@ fn a_step_on_the_redo_side_cannot_go_alone() {
 #[test]
 fn a_plugins_settings_taken_back_alone_come_back_as_they_were_and_leave_a_later_pan() {
     let (mut s, id) = panned();
-    let slot = FxSlot {
-        id: FxId::new(),
-        kind: FxKind::Plugin { format: PluginFormat::Clap, id: "test.amp".into(), name: "Amp".into(), state: Some("one".into()) },
-        bypass: false,
-        file: None,
-        board: None,
-        pads: Vec::new(),
-        ties: Vec::new(),
-    };
+    let slot = FxSlot::new(FxKind::Plugin {
+        format: PluginFormat::Clap,
+        id: "test.amp".into(),
+        name: "Amp".into(),
+        state: Some("one".into()),
+    });
     let fx = slot.id;
     let mut props = s.project().track(id).unwrap().props.clone();
     props.fx.push(slot);

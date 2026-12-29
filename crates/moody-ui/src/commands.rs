@@ -1017,6 +1017,11 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("monitor.toggle_mute", "Mute the monitors or unmute them", "monitor section, cut, silence speakers"),
     with("monitor.set_level", "Set the monitor level", "monitor section, volume, speakers, headphones", MONITOR_LEVEL_PARAMS),
     command(
+        crate::mixer::GO_BETWEEN,
+        "Go between A and B of the effect in front",
+        "a/b, ab, compare settings, second setting, setting b, alternate, other setting",
+    ),
+    command(
         crate::referencewindow::TOGGLE,
         "Hear the reference or the mix",
         "reference track, a/b, ab, compare with a record, commercial track, mastering, match loudness, metric ab",

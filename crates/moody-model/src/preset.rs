@@ -6,7 +6,8 @@
 //! or the switches of the moment (mute, solo, arm, freeze): those belong to the song.
 
 use crate::{
-    ChannelFormat, Colour, FxId, FxKind, FxSlot, Input, MidiIn, MidiOut, Output, Project, Send, SendId, Track, TrackProps,
+    ChannelFormat, Colour, FxId, FxKind, FxSlot, Input, Match, MidiIn, MidiOut, Output, Project, Send, SendId, Setting, Track,
+    TrackProps,
 };
 use serde::{Deserialize, Serialize};
 
@@ -56,6 +57,14 @@ pub struct PresetFx {
     pub pads: Vec<crate::Pad>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ties: Vec<crate::board::Tie>,
+    #[serde(default, skip_serializing_if = "crate::mix::is_unity")]
+    pub level_db: f64,
+    #[serde(default, skip_serializing_if = "Match::is_off")]
+    pub matched: Match,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<Box<Setting>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_b: bool,
 }
 
 /// A send of a preset, to a track by its name: ids are a project's own.
@@ -110,6 +119,10 @@ impl TrackPreset {
                     board: s.board.clone(),
                     pads: s.pads.clone(),
                     ties: s.ties.clone(),
+                    level_db: s.level_db,
+                    matched: s.matched,
+                    other: s.other.clone(),
+                    on_b: s.on_b,
                 })
                 .collect(),
             sends: sends.collect(),
@@ -148,6 +161,10 @@ impl TrackPreset {
                 board: f.board.clone(),
                 pads: f.pads.clone(),
                 ties: f.ties.clone(),
+                level_db: f.level_db,
+                matched: f.matched,
+                other: f.other.clone(),
+                on_b: f.on_b,
             })
             .collect();
         let props = TrackProps {

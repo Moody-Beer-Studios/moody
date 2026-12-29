@@ -93,4 +93,9 @@ impl FxId {
         let mix = (node as u128 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15_F39C_C060_5CED_C835);
         FxId(Uuid::from_u128(self.0.as_u128() ^ mix))
     }
+
+    /// The id the fx's other setting goes by, where its plug-ins' stored settings are named.
+    pub fn of_other(self) -> FxId {
+        FxId(Uuid::from_u128(self.0.as_u128() ^ 0xA5B1_7C3D_92E4_680F_5D21_CE97_04BA_F36B))
+    }
 }

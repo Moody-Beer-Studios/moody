@@ -9,6 +9,7 @@ use crate::fxview::rows;
 use crate::gestures::mixer as places;
 use crate::gestures::{Kind, Place};
 use crate::kit::tag::{self, Tag};
+use crate::kit::twosettings::FOOT_H;
 use crate::kit::{State, button, pick, span};
 use moody_dsp::fx::{drums, tuner};
 use moody_model::PadSound;
@@ -73,11 +74,17 @@ impl App {
             eq: None,
             open_board: None,
             version: None,
+            foot: None,
+            auto_level: self.auto_level(fx),
             pad_tools: Vec::new(),
             pad_picture: None,
             pedals: Vec::new(),
             presets: Vec::new(),
         };
+        let foot = slot.as_ref().is_some_and(|s| self.has_foot(s));
+        let whole = rect;
+        let rect = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - if foot { FOOT_H } else { 0.0 }));
+        layout.rect = rect;
         if windowed && let Some(slot) = slot.as_ref().filter(|s| moody_core::board::is_board(s)) {
             layout.board = Some(self.board_layout(slot, rect));
             layout.node = self.board_node(fx);
@@ -90,6 +97,13 @@ impl App {
         } else if let Some(slot) = &slot {
             self.builtin_layout(&mut layout, slot, scroll, windowed);
         }
+        layout.rect = whole;
+        // Right under the rows, or at the panel's foot where they do not all fit.
+        layout.foot = foot.then(|| {
+            let full = layout.board.is_some() || layout.list == Rect::NOTHING;
+            let end = if full { rect.bottom() } else { (layout.list.top() + layout.list_h).min(layout.list.bottom()) + 4.0 };
+            self.foot_at(whole, end)
+        });
         layout.version = self.version_in(&layout, windowed);
         layout
     }
@@ -689,6 +703,9 @@ impl App {
         if self.picks_values(params.fx) && self.goal_at(params, p).is_some() {
             return places::LEARN_VALUE;
         }
+        if let Some(place) = self.foot_place(params, p) {
+            return place;
+        }
         if params.to_window.is_some_and(|r| r.contains(p)) {
             return places::COLUMN_WINDOW;
         }
@@ -825,6 +842,9 @@ impl App {
             }
             return self.goal_pressed(params.fx, goal);
         }
+        if let Some(foot) = params.foot.filter(|f| f.row.contains(p)) {
+            return self.press_foot(params, foot, p, now);
+        }
         if params.to_window.is_some_and(|r| r.contains(p)) {
             self.does(Kind::Click);
             self.open_params(None);
@@ -927,6 +947,9 @@ impl App {
         if let Some(switches) = params.switches_of(kind, &desc) {
             if let Some(n) = switches.rects(*row).iter().position(|r| r.contains(p)) {
                 self.does(Kind::Click);
+                if switches.beside && params.auto_level.is_some() {
+                    return self.press_match(params.fx);
+                }
                 let set = rows::pressed(kind, desc.name, n, &self.values_of(params.fx, descs));
                 match set {
                     Some((name, value)) => self.set_fx_value(params.fx, name, value),
@@ -1347,6 +1370,7 @@ impl App {
             painter.galley(pos2(x, head.y - galley.size().y * 0.5), galley, ink);
             x += w + 8.0;
         }
+        self.draw_foot(painter, params);
         if is_plugin(&slot) {
             return self.draw_plugin_params(painter, params, &slot);
         }
@@ -1458,8 +1482,10 @@ impl App {
                 self.draw_knobs(&list, params, descs, desc, *row);
                 continue;
             }
-            let switches =
-                params.switches_of(name, desc).map(|s| (s, rows::lit(name, desc.name, &self.values_of(params.fx, descs))));
+            let switches = params.switches_of(name, desc).map(|s| match params.auto_level.filter(|_| s.beside) {
+                Some(auto) => (s, vec![auto || self.is_matched(params.fx)]),
+                None => (s, rows::lit(name, desc.name, &self.values_of(params.fx, descs))),
+            });
             if let Some((s, lit)) = switches.as_ref().filter(|(s, _)| !s.beside) {
                 pick::several(&list, t, *row, s.title, s.names, lit, pointer);
                 for (at, tag) in placed.iter().zip(&tags) {
@@ -1485,7 +1511,13 @@ impl App {
                 typing: typed.is_some() || waits.is_some(),
                 hover: pointer,
                 open: self.choice_list_of(params.fx, desc.name),
-                alone: !params.pairs(),
+                beside: switches.as_ref().map(|(s, _)| *s),
+                says: self.match_says(params.fx).filter(|_| {
+                    typed.is_none()
+                        && waits.is_none()
+                        && params.auto_level.is_some()
+                        && switches.as_ref().is_some_and(|(s, _)| s.beside)
+                }),
                 tags: &tags,
             };
             panel::row(&list, t, *row, &look);
@@ -1861,7 +1893,7 @@ pub(super) fn panel_params<'a>(slot: &'a FxSlot, layout: &ParamsLayout) -> Optio
 }
 
 /// The value typed in `row`, in its field.
-fn typed_over(painter: &Painter, t: &crate::theme::Theme, row: Rect, edit: &LevelEdit) {
+pub(super) fn typed_over(painter: &Painter, t: &crate::theme::Theme, row: Rect, edit: &LevelEdit) {
     let field = value_rect(row).shrink2(vec2(0.0, 1.0));
     let at = pos2(field.left() + 4.0, field.center().y);
     crate::kit::value::typing(painter, t, field, &edit.text, at, FontId::monospace(11.0));

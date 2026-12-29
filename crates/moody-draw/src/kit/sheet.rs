@@ -11,7 +11,7 @@ use super::state::{Look, State};
 use super::status::{self, Part};
 use super::{
     Icon, comment, control, icon, level, menu, meter, pad, param, pick, practice, reference, span, spoken, swatch, tag, trackpad,
-    value, voice,
+    twosettings, value, voice,
 };
 use crate::field::TextField;
 use crate::meter::MeterReading;
@@ -20,7 +20,7 @@ use egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points: two columns, since a texture is no taller than 8192 pixels. No
 /// taller than its rows need, or a slow software renderer (Windows on CI) times out on it.
-pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2690.0);
+pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2730.0);
 const COLUMN: f32 = 1060.0;
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
@@ -1177,6 +1177,23 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         let bar = practice::Bar { what: "bars 11–14", speed: "70%", bpm: "84 bpm", passes, next, held };
         let laid = practice::lay_bar(p, &bar, at.x + 260.0, at.y + practice::BAR_H + n as f32 * 50.0);
         practice::bar(p, &t, &laid, &bar, None);
+    }
+    // An effect's two settings: one, two with A heard, B heard; a level that is matched.
+    let at = rows.row("twosettings::letters, says", "kit/twosettings.rs", 40.0);
+    for (n, (on_b, two, state)) in
+        [(false, false, State::Rest), (false, true, State::Hover), (true, true, State::Rest)].into_iter().enumerate()
+    {
+        let rect = Rect::from_min_size(at + vec2(n as f32 * 60.0, 0.0), twosettings::SIZE);
+        twosettings::letters(p, &t, rect, on_b, two, [State::Rest, state]);
+    }
+    for (n, waits) in [None, Some("listening…"), Some("play to match")].into_iter().enumerate() {
+        let row = Rect::from_min_size(at + vec2(200.0 + n as f32 * 190.0, 0.0), vec2(176.0, param::HEIGHT));
+        let value = if waits.is_none() { Some("+4.2 dB") } else { None };
+        param::row(p, &t, row, &param::Param { name: "Make-up", value, at: 0.3, home: 0.0, steps: None }, State::Rest);
+        twosettings::switch(p, &t, param::switch_rect(row, "Make-up", "Match"), "Match", State::Rest, true);
+        if let Some(waits) = waits {
+            twosettings::says(p, &t, row, waits);
+        }
     }
     // The trackpad's pads: still; one lit by a hit, one empty; chosen in Set pads.
     let at = rows.row("trackpad::pads", "kit/trackpad.rs", 164.0);

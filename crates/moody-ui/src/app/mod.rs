@@ -1109,6 +1109,9 @@ impl App {
         } else {
             args
         };
+        if id == "fx.other_setting" {
+            self.keep_whole(args["fx"].as_str().unwrap_or_default());
+        }
         self.store_plugin_states();
         if id == "automation.add" || id == "automation.set_target" {
             self.describe_plugins();
@@ -1428,6 +1431,7 @@ impl App {
         }
         self.tick_references(ctx);
         self.tick_plugins(ctx);
+        self.tick_matching();
         for loaded in self.loader.take() {
             let Err(loaded) = self.take_frozen(loaded) else { continue };
             let Err(loaded) = self.take_rendered(loaded) else { continue };

@@ -3,7 +3,7 @@
 //! board. Each is a path in the slot, written as a source's is: relative to the project's
 //! folder with forward slashes when it is inside it, whole otherwise.
 
-use crate::{FxId, FxSlot, Op, PadSound, Project, SourceId, TrackId};
+use crate::{Board, FxId, FxSlot, Op, Pad, PadSound, Project, SourceId, TrackId};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -40,28 +40,55 @@ impl PadSound {
     }
 }
 
+/// The files of one setting of an fx, its nodes' and pads' too; `one` makes the use of a path.
+fn files<'a>(
+    file: &'a Option<String>,
+    board: &'a Option<Box<Board>>,
+    pads: &'a [Pad],
+    one: impl Fn(&'a str) -> FxFile<'a>,
+) -> Vec<FxFile<'a>> {
+    let own = file.iter().map(|f| one(f.as_str()));
+    let nodes = board.iter().flat_map(|b| &b.nodes);
+    let nodes = nodes.filter_map(|n| Some(FxFile { node: Some(n.id), ..one(n.file.as_deref()?) }));
+    let pads = pads.iter().enumerate().filter_map(|(n, p)| {
+        let sound = p.sound.as_ref()?;
+        let until = if let PadSound::Slice { to, .. } = sound { *to } else { 0 };
+        Some(FxFile { pad: Some(n), until, ..one(sound.file()?) })
+    });
+    own.chain(nodes).chain(pads).collect()
+}
+
+fn each_file(
+    (file, board, pads): (&mut Option<String>, &mut Option<Box<Board>>, &mut [Pad]),
+    visit: &mut impl FnMut(&mut String),
+) {
+    file.iter_mut().for_each(&mut *visit);
+    if let Some(board) = board {
+        board.nodes.iter_mut().filter_map(|n| n.file.as_mut()).for_each(&mut *visit);
+    }
+    pads.iter_mut().filter_map(|p| p.sound.as_mut()?.file_mut()).for_each(visit);
+}
+
 impl FxSlot {
-    /// Every file it plays from, its nodes' and pads' too.
+    /// Every file it plays from, its nodes' and pads' too: those of the setting heard.
     pub fn files(&self, track: Option<TrackId>) -> Vec<FxFile<'_>> {
         let one = |path| FxFile { path, track, fx: self.id, node: None, pad: None, until: 0 };
-        let own = self.file.iter().map(|f| one(f.as_str()));
-        let nodes = self.board.iter().flat_map(|b| &b.nodes);
-        let nodes = nodes.filter_map(|n| Some(FxFile { node: Some(n.id), ..one(n.file.as_deref()?) }));
-        let pads = self.pads.iter().enumerate().filter_map(|(n, p)| {
-            let sound = p.sound.as_ref()?;
-            let until = if let PadSound::Slice { to, .. } = sound { *to } else { 0 };
-            Some(FxFile { pad: Some(n), until, ..one(sound.file()?) })
-        });
-        own.chain(nodes).chain(pads).collect()
+        files(&self.file, &self.board, &self.pads, one)
     }
 
-    /// Visits every path it plays from.
+    /// As `files`, with those of its other setting.
+    pub fn all_files(&self, track: Option<TrackId>) -> Vec<FxFile<'_>> {
+        let one = |path| FxFile { path, track, fx: self.id, node: None, pad: None, until: 0 };
+        let other = self.other.iter().flat_map(|o| files(&o.file, &o.board, &o.pads, one));
+        self.files(track).into_iter().chain(other).collect()
+    }
+
+    /// Visits every path either of its settings plays from.
     pub fn each_file_mut(&mut self, visit: &mut impl FnMut(&mut String)) {
-        self.file.iter_mut().for_each(&mut *visit);
-        if let Some(board) = &mut self.board {
-            board.nodes.iter_mut().filter_map(|n| n.file.as_mut()).for_each(&mut *visit);
+        each_file((&mut self.file, &mut self.board, &mut self.pads), visit);
+        if let Some(o) = &mut self.other {
+            each_file((&mut o.file, &mut o.board, &mut o.pads), visit);
         }
-        self.pads.iter_mut().filter_map(|p| p.sound.as_mut()?.file_mut()).for_each(visit);
     }
 
     /// With the paths inside the project made whole, `folder` being the project's: as what
@@ -85,8 +112,8 @@ impl Project {
     /// Every use of a file by an fx, the tracks' in the order of the document, then the
     /// master's.
     pub fn fx_files(&self) -> Vec<FxFile<'_>> {
-        let tracks = self.all_tracks().into_iter().flat_map(|t| t.props.fx.iter().flat_map(|s| s.files(Some(t.id))));
-        tracks.chain(self.props.master.fx.iter().flat_map(|s| s.files(None))).collect()
+        let tracks = self.all_tracks().into_iter().flat_map(|t| t.props.fx.iter().flat_map(|s| s.all_files(Some(t.id))));
+        tracks.chain(self.props.master.fx.iter().flat_map(|s| s.all_files(None))).collect()
     }
 
     /// The edits that put the paths `moved` has in place of the fx's: every use of each.
@@ -132,7 +159,7 @@ impl SourceId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Board, FxKind, Node, Pad, Track};
+    use crate::{FxKind, Node, Track};
 
     fn builtin(name: &str) -> FxKind {
         FxKind::Builtin { name: name.into(), version: 1, params: Default::default() }

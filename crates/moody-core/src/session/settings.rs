@@ -20,6 +20,7 @@ impl Session {
         if !known || before == after {
             return false;
         }
+        self.plugin_changed(fx);
         let before = before.map(|state| self.states.put(&state));
         self.undo.push(Step {
             title: title.into(),
