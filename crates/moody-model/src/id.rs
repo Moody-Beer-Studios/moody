@@ -53,6 +53,7 @@ id!(ItemId);
 id!(SectionId);
 id!(FxId);
 id!(SendId);
+id!(CueId);
 id!(AutoId);
 id!(SetId);
 id!(GroupId);

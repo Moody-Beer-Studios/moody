@@ -117,6 +117,7 @@ impl Op {
                 crate::arrangement::check(&props.arrangements)?;
                 crate::visibility::check(&props.sets)?;
                 crate::groups::check(&props.groups)?;
+                crate::cue::check(&props.cues)?;
                 Ok(Op::SetProject { props: std::mem::replace(&mut project.props, props) })
             }
             Op::InsertTrack { slot, track } => {

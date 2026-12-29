@@ -11,17 +11,17 @@ fn devices() -> Vec<SimSpec> {
 }
 
 /// A project of tracks that each play a constant: a track at 0.5, one at 0.25.
-struct Doc {
-    project: Project,
-    media: Media,
+pub(crate) struct Doc {
+    pub project: Project,
+    pub media: Media,
 }
 
 impl Doc {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self { project: Project::new(), media: Media::new() }
     }
 
-    fn track(&mut self, level: f32, change: impl FnOnce(&mut TrackProps)) -> TrackId {
+    pub fn track(&mut self, level: f32, change: impl FnOnce(&mut TrackProps)) -> TrackId {
         let source = SourceId::new();
         let samples = vec![level; 4 * RATE as usize];
         let frames = samples.len() as u64;
@@ -39,13 +39,13 @@ impl Doc {
         id
     }
 
-    fn master(&mut self, change: impl FnOnce(&mut Master)) {
+    pub fn master(&mut self, change: impl FnOnce(&mut Master)) {
         let mut props = self.project.props.clone();
         change(&mut props.master);
         Op::SetProject { props }.apply(&mut self.project).unwrap();
     }
 
-    fn engine(&self, output: &str) -> Engine {
+    pub fn engine(&self, output: &str) -> Engine {
         let mut engine = Engine::simulated_with(Drive::Stepped, devices());
         engine.set_project(&self.project, &self.media);
         engine.choose(moody_engine::Choice { output: Some(output.into()), ..Default::default() }).unwrap();
@@ -56,7 +56,7 @@ impl Doc {
 
 /// The peak of each channel of an interleaved block, past the first 10 ms (the items'
 /// anti-click ramps).
-fn peaks(heard: &[f32], channels: usize) -> Vec<f32> {
+pub(crate) fn peaks(heard: &[f32], channels: usize) -> Vec<f32> {
     let skip = RATE as usize / 100 * channels;
     let mut out = vec![0.0f32; channels];
     for frame in heard[skip..].chunks_exact(channels) {
@@ -67,7 +67,7 @@ fn peaks(heard: &[f32], channels: usize) -> Vec<f32> {
     out
 }
 
-fn near(a: f32, b: f32) -> bool {
+pub(crate) fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-4
 }
 

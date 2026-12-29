@@ -24,7 +24,7 @@ use crate::reference::{Reference, Referred, Referring};
 use crate::sim::{self, Drive, SimDevice, SimSpec};
 use moody_dsp::fx::Fx;
 use moody_dsp::resample::Quality;
-use moody_model::{FxId, FxSlot, ItemId, LaneId, Project, StretchMode, TrackId};
+use moody_model::{CueId, FxId, FxSlot, ItemId, LaneId, Project, StretchMode, TrackId};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -153,6 +153,8 @@ pub struct Engine {
     input_fallback: Option<String>,
     /// The monitor section (X-8).
     listen: Listen,
+    /// The headphone mix heard in the main mix's place (`hear_cue`).
+    cue: Option<CueId>,
     /// What the mix is held against, and whether it is heard (`reference.rs`).
     referring: Referring,
     last_poll: Instant,
@@ -291,6 +293,7 @@ impl Engine {
             fallback: None,
             input_fallback: None,
             listen: Listen::default(),
+            cue: None,
             referring: Referring::default(),
             last_poll: Instant::now(),
             told_broken: false,
@@ -964,6 +967,19 @@ impl Engine {
         if listen != self.listen && self.control.send(Cmd::Listen(listen)) {
             self.listen = listen;
         }
+    }
+
+    /// Hears a headphone mix on the master's outputs in the main mix's place, through the
+    /// monitor section; the mixes' own outputs and the master's meter stay as they are.
+    pub fn hear_cue(&mut self, cue: Option<CueId>) {
+        if cue != self.cue && self.control.send(Cmd::HearCue(cue)) {
+            self.cue = cue;
+        }
+    }
+
+    /// The headphone mix heard in the main mix's place.
+    pub fn heard_cue(&self) -> Option<CueId> {
+        self.cue
     }
 
     /// How long to wait before trying a device again: a second, or not at all on a stepped
