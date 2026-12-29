@@ -518,6 +518,13 @@ impl App {
         }
     }
 
+    /// Where the strip or what is said to Moody lies over the foot of the lanes, the higher.
+    pub(crate) fn words_at_foot(&self) -> Option<Rect> {
+        let spoken = self.spoken_layout().map(|(r, ..)| *r);
+        let strip = self.voice.strip.map(|(r, _)| r);
+        spoken.into_iter().chain(strip).reduce(|a, b| a.union(b))
+    }
+
     /// The microphone's level, 0 to 1 as the sign draws it.
     pub(crate) fn voice_level(&self) -> f32 {
         let db = 20.0 * self.voice.level.max(1e-6).log10();

@@ -1,8 +1,8 @@
 //! The master and the monitor on one line pinned under the tracks, as their strips stand at
 //! the end of the mixer: the tracks scroll beneath it. The master is a header in the tracks'
 //! columns: its name, its fx and the level block (its meter and gain). The monitor stands
-//! beside it, under the lanes: its level, which has no meter, Mute, Dim, Mono, Swap and
-//! Phones. They are not tracks: not selected, moved or dropped on. Each is hidden and shown
+//! beside it, under the lanes: its level, which has no meter, Mute, Dim, Mono, Swap, Ref
+//! and Phones. They are not tracks: not selected, moved or dropped on. Each is hidden and shown
 //! on its own (`track.toggle_hidden`), and the line is as low as a row goes, whatever the
 //! tracks' height: it takes room from them.
 
@@ -57,6 +57,8 @@ pub struct PinnedRow {
     pub words: [Option<Rect>; 3],
     /// How many gave way, behind a button that opens the monitor's menu, which has them.
     pub more: Option<(Rect, usize)>,
+    /// *Ref*, which hears the reference in the mix's place.
+    pub reference: Option<Rect>,
     /// *Phones*, which opens the headphone mixes.
     pub phones: Option<Rect>,
 }
@@ -105,6 +107,7 @@ fn master_row(left: f32, split: f32, y: f32) -> PinnedRow {
         mute: None,
         words: [None; 3],
         more: None,
+        reference: None,
         phones: None,
     }
 }
@@ -145,8 +148,8 @@ impl App {
         let block = Rect::from_min_size(pos2(name.right(), top + 1.0), egui::vec2(level::MID, level::H));
         let mute = Rect::from_min_size(pos2(block.right() + AFTER_BLOCK, top), LETTER);
         let width = |word: &str| button::head_word_width(word) + 4.0;
-        let phones = width("Phones");
-        let room = right - NAME - phones - APART - (mute.right() + button::HEAD_GAP);
+        let (reference, phones) = (width("Ref"), width("Phones"));
+        let room = right - NAME - phones - button::HEAD_GAP - reference - APART - (mute.right() + button::HEAD_GAP);
         let mut shown = [true; 3];
         let takes = |shown: &[bool; 3]| {
             let words = (0..3).filter(|n| shown[*n]).map(|n| width(SWITCHES[n].0) + button::HEAD_GAP).sum::<f32>();
@@ -166,7 +169,7 @@ impl App {
         let words = [0, 1, 2].map(|n| shown[n].then(|| next(width(SWITCHES[n].0))));
         let gone = shown.iter().filter(|shown| !**shown).count();
         let more = (gone > 0).then(|| (next(button::HEAD_W), gone));
-        let phones = next(phones).translate(egui::vec2(APART - button::HEAD_GAP, 0.0));
+        let [reference, phones] = [reference, phones].map(|w| next(w).translate(egui::vec2(APART - button::HEAD_GAP, 0.0)));
         PinnedRow {
             rect: Rect::from_min_max(pos2(left, y), pos2(right, y + PIN_H - 1.0)),
             name,
@@ -176,6 +179,7 @@ impl App {
             mute: Some(mute),
             words,
             more,
+            reference: Some(reference).filter(|r| r.right() <= right),
             phones: Some(phones).filter(|r| r.right() <= right),
         }
     }
@@ -189,6 +193,7 @@ impl App {
             Some(row) if monitor => match () {
                 () if row.level.contains(p) => headers::PIN_MONITOR_LEVEL,
                 () if on(row.more.map(|(r, _)| r)) => headers::PIN_MONITOR_MORE,
+                () if on(row.reference) => headers::PIN_MONITOR_REF,
                 () if on(row.mute) || on(row.phones) || row.words.iter().any(|r| on(*r)) => headers::PIN_MONITOR_BUTTON,
                 () => headers::PIN_MONITOR,
             },
@@ -239,6 +244,9 @@ impl App {
         } else if place == headers::PIN_MONITOR_MORE {
             self.does(Kind::Click);
             self.open_context_on(p, Target::Monitor);
+        } else if place == headers::PIN_MONITOR_REF {
+            self.does(Kind::Click);
+            self.toggle_reference();
         } else if place == headers::PIN_MONITOR_BUTTON {
             let rects = layout.monitor.map_or([None; 4], |row| [row.words[0], row.words[1], row.words[2], row.mute]);
             if let Some(n) = rects.iter().position(|r| r.is_some_and(|r| r.contains(p))) {
@@ -314,7 +322,9 @@ impl App {
         let Some(layout) = self.pinned_layout() else { return };
         let place = self.pinned_place(&layout, p);
         self.did(place, Kind::Right);
-        if place != headers::PIN_EMPTY {
+        if place == headers::PIN_MONITOR_REF {
+            self.toggle_lower(crate::panel::Lower::Reference);
+        } else if place != headers::PIN_EMPTY {
             self.open_context_on(p, if p.x < self.lanes.left() { Target::Master } else { Target::Monitor });
         }
     }
@@ -400,6 +410,15 @@ impl App {
             if let Some((r, n)) = row.more {
                 button::head_more(&clip, t, r, n, state(r));
             }
+            if let Some(r) = row.reference {
+                let look = match (self.reference_button().0, state(r)) {
+                    (true, _) => Look::new(t.reference, egui::Color32::WHITE),
+                    (false, State::Rest | State::NotNow) => t.head_group(false),
+                    (false, state) => t.head_button(state, false, true),
+                };
+                button::head_ground(&clip, r, look);
+                clip.text(r.center(), egui::Align2::CENTER_CENTER, "Ref", egui::FontId::proportional(11.0), look.ink);
+            }
             if let Some(r) = row.phones {
                 let (heard, gone, _) = self.phones_button();
                 let look = match (heard, state(r)) {
@@ -448,6 +467,9 @@ impl App {
         }
         if let Some((r, _)) = monitor.more {
             self.tip(pointer, r, "More of the monitor's switches", "");
+        }
+        if let Some(r) = monitor.reference {
+            self.tip(pointer, r, self.reference_button().1, crate::referencewindow::TOGGLE);
         }
         if let Some(r) = monitor.phones {
             self.tip(pointer, r, self.phones_button().2, crate::cuewindow::TOGGLE);

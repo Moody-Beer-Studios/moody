@@ -71,6 +71,9 @@ pub(crate) struct ViewState {
     pub comment_filter: String,
     pub comments_hidden: bool,
     pub comments_read: BTreeMap<ConversationId, EventId>,
+    /// The recordings the mix is held against, and which of them is chosen.
+    pub references: Vec<KeptReference>,
+    pub reference: usize,
     /// The built-ins' windows open inside the main window, bottom first, and where; and the
     /// plug-ins' editors open, and where on the screen.
     pub fx_windows: Vec<FxPlace>,
@@ -88,6 +91,27 @@ pub(crate) struct FxPlace {
     /// A pedal board's window of its own: where it is on the screen, if that is known, and
     /// how big. `pos` is where a built-in's is inside the main window.
     pub own: Option<OwnPlace>,
+}
+
+/// A recording of the list the mix is held against: its file, by its place in the project's
+/// folder when it lies there, the passage that repeats, seconds, and how loud that is, LUFS.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct KeptReference {
+    pub file: String,
+    pub passage: Option<(f64, f64)>,
+    pub lufs: Option<f64>,
+}
+
+impl KeptReference {
+    fn read(value: &Value) -> Option<Self> {
+        let file = value.get("file")?.as_str().filter(|f| !f.is_empty())?.to_string();
+        let passage = pair(value, "passage").filter(|(from, to)| *from >= 0.0 && from < to);
+        Some(Self { file, passage, lufs: passage.and(value.get("lufs")).and_then(Value::as_f64) })
+    }
+
+    fn json(&self) -> Value {
+        json!({ "file": self.file, "passage": self.passage.map(|(a, b)| [a, b]), "lufs": self.lufs })
+    }
 }
 
 /// The two numbers under `key`.
@@ -295,6 +319,12 @@ impl ViewState {
                 .unwrap_or_default(),
             // Missing in files from before fx windows were kept: none open.
             fx_windows: places(&value, "fx_windows"),
+            references: value
+                .get("references")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(KeptReference::read).collect())
+                .unwrap_or_default(),
+            reference: value.get("reference").and_then(Value::as_u64).unwrap_or(0) as usize,
             editors: places(&value, "editors"),
         };
         view.in_range().then_some(view)
@@ -335,6 +365,7 @@ impl ViewState {
             "no_channel_ghosts": self.no_channel_ghosts,
             "comment_filter": self.comment_filter, "comments_hidden": self.comments_hidden,
             "comments_read": self.comments_read.iter().map(|(c, e)| (c.to_string(), e.to_string())).collect::<BTreeMap<_, _>>(),
+            "references": self.references.iter().map(KeptReference::json).collect::<Vec<_>>(), "reference": self.reference,
             "fx_windows": self.fx_windows.iter().map(FxPlace::json).collect::<Vec<_>>(),
             "editors": self.editors.iter().map(FxPlace::json).collect::<Vec<_>>(),
         });
@@ -407,6 +438,11 @@ mod tests {
             comment_filter: "all".into(),
             comments_hidden: true,
             comments_read: [(ConversationId::new(), EventId::new())].into(),
+            references: vec![
+                KeptReference { file: "/records/One.wav".into(), passage: Some((61.5, 90.0)), lufs: Some(-9.1) },
+                KeptReference { file: "Two.wav".into(), passage: None, lufs: None },
+            ],
+            reference: 1,
             fx_windows: vec![FxPlace {
                 fx: FxId::new(),
                 pos: Some((40.0, 60.0)),

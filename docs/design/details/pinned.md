@@ -14,7 +14,7 @@ with a height of its own once its upper edge was dragged (2026-12-16 and 2026-12
   sets `master.set_gain` as one undo step, written to its lane while its automation writes. The fx button opens the fx
   list of its chain. A right click opens the Master menu.
 - **The monitor** stands beside it, from the lanes' left edge: 12 in, its name (56), its level block (40; one empty rail, for
-  it has no meter), *M*, *Dim*, *Mono*, *Swap*, a gap of 8, *Phones*. It is this machine's, never an undo step.
+  it has no meter), *M*, *Dim*, *Mono*, *Swap*, a gap of 8, *Ref* (`details/reference.md`), *Phones*. It is this machine's, never an undo step.
 - **In a narrow lane side** *Swap*, *Mono* and *Dim* give way in that order, one that is on after those that are off, to a
   *+n* that opens the monitor's menu, which has them all.
 - **The value** in dB is written while a block is pointed at or held: left of the master's fx, and in the place of the

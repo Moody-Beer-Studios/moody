@@ -41,6 +41,7 @@ pub(crate) const PIN_MASTER_FX: Place = Place(Z, "Fx button of the master's pinn
 pub(crate) const PIN_MONITOR: Place = Place(Z, "Name and background of the monitor's pinned row");
 pub(crate) const PIN_MONITOR_LEVEL: Place = Place(Z, "Level block of the monitor's pinned row");
 pub(crate) const PIN_MONITOR_BUTTON: Place = Place(Z, "Mute, Dim, Mono, Swap and Phones of the monitor's pinned row");
+pub(crate) const PIN_MONITOR_REF: Place = Place(Z, "Ref of the monitor's pinned row");
 pub(crate) const PIN_MONITOR_MORE: Place = Place(Z, "+n of the monitor's pinned row");
 pub(crate) const PIN_EMPTY: Place = Place(Z, "Side of the pinned line whose row is hidden");
 
@@ -49,7 +50,7 @@ const PIN_DEAD: &[Place] = &[PIN_MASTER, PIN_MONITOR, PIN_EMPTY];
 /// Where the right button opens the monitor's menu, or the master's.
 const PIN_MENUS: &[Place] =
     &[PIN_MASTER, PIN_MASTER_LEVEL, PIN_MASTER_FX, PIN_MONITOR, PIN_MONITOR_LEVEL, PIN_MONITOR_BUTTON, PIN_MONITOR_MORE];
-const PIN_BUTTONS: &[Place] = &[PIN_MASTER_FX, PIN_MONITOR_BUTTON, PIN_MONITOR_MORE];
+const PIN_BUTTONS: &[Place] = &[PIN_MASTER_FX, PIN_MONITOR_BUTTON, PIN_MONITOR_REF, PIN_MONITOR_MORE];
 const PIN_LEVELS: &[Place] = &[PIN_MASTER_LEVEL, PIN_MONITOR_LEVEL];
 
 /// What a drag moves the track by.
@@ -194,6 +195,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeHorizontal; ResizeVertical on the thin meter"),
     on(&[PIN_MASTER_FX], Click, Keys::ANY, "Opens the list of the master's fx under the button, or closes it when it is open: the list a track's fx button opens, without the chain's switch. On the press."),
     on(&[PIN_MONITOR_BUTTON], Click, Keys::ANY, "Toggles mute, dim, mono or swap of the monitor, or shows or hides the headphone mixes (Phones), on the press."),
+    on(&[PIN_MONITOR_REF], Click, Keys::ANY, "Hears the reference in the mix's place, or the mix again, as ⇧B does; with no recording on the project's list it opens the Reference window. On the press.")
+        .when("Filled while the reference is heard"),
+    on(&[PIN_MONITOR_REF], Right, Keys::ANY, "Opens the Reference window, or closes it."),
     on(&[PIN_MONITOR_MORE], Click, Keys::ANY, "Opens the monitor's menu, which has the switches there was no room for. On the press.")
         .when("In a narrow window Swap, Mono and Dim give way in that order, one that is on last"),
     nothing(PIN_BUTTONS, Drag, Keys::ANY, "a button acts at the press and is not dragged"),
