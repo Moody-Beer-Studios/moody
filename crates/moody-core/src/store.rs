@@ -279,6 +279,29 @@ pub fn canonical_parent(file: &Path) -> std::io::Result<PathBuf> {
     canonical(&file.parent().unwrap_or(file).join("."))
 }
 
+/// A file in `dir` named as `file` is, with a number added when that is taken.
+pub fn free_name(dir: &Path, file: &Path) -> PathBuf {
+    let name = file.file_name().map_or_else(|| "sound.wav".into(), |n| n.to_string_lossy().to_string());
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) => (stem.to_string(), format!(".{ext}")),
+        None => (name.clone(), String::new()),
+    };
+    let named = |n: usize| if n == 1 { dir.join(&name) } else { dir.join(format!("{stem} ({n}){ext}")) };
+    (1..).map(named).find(|p| !p.exists()).unwrap_or_default()
+}
+
+/// Brings `file` into the folder `dir`, made if it is not there, under a free name: a hard
+/// link where the disk has them, else a copy. Says where it is now.
+pub fn bring(dir: &Path, file: &Path) -> std::io::Result<PathBuf> {
+    fs::create_dir_all(dir)?;
+    let to = free_name(dir, file);
+    if fs::hard_link(file, &to).is_err() {
+        // Half a copy, on a full disk, is not left behind.
+        fs::copy(file, &to).inspect_err(|_| _ = fs::remove_file(&to))?;
+    }
+    Ok(to)
+}
+
 /// What `Store::copy_to_sibling` did with the audio of the project.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Copied {
