@@ -115,7 +115,9 @@ output and how long it took (CI's `verbose` input, for a manual run).
 CI (`.github/workflows/ci.yml`) runs that on every push to master, on Linux, Windows and macOS,
 and on every pull request, on Linux. A pull request also gets Windows or macOS where its change
 can well behave differently there: `tools/ci-systems.sh origin/master` says which, and holds the
-lists. Only Linux has to pass to merge, but wait for the others where they run: they were asked
+lists. One that changes only `docs/`, `site/` or the notes at the top is not built: its Linux check
+passes at once. That script's `docs` list says which files; a test or a build that starts to read one
+takes it off the list. Only Linux has to pass to merge, but wait for the others where they run: they were asked
 for with reason. When a change may differ there in a way the script cannot see (paths and their
 slashes, a new symbol character, which Windows may have no font for), start all three by hand:
 `gh workflow run ci.yml --ref <branch>`, or where only `gh api` works, `gh api -X POST
