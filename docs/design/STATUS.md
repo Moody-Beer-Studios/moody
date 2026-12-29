@@ -17,6 +17,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Status line](details/status.md) | `#status` | Built | 366 |  |
 | [Top bar](details/top.md) | `#top` | Built | 71, this PR: loop without a range loops the whole song |  |
 | [Track headers](details/headers.md) | `#headers` | Built, then replaced | 34 | Replaced on 2026-12-15 by the header of `#strips` (see its row): the Mix header's volume, sends chip and output are gone with it, and the three sets were retired on the same day. |
+| [Master and Monitor on one line](details/pinned.md) | `#pinned` | Proposed |  | All of it, once decided. |
 | [What a new install shows](details/defaults.md) | `#defaults` | Not built |  | A deliberate first-run state, with a test on a fresh settings folder. |
 | [Every effect's settings, easier to use](details/fxpanels.md) | `#fxpanels` | Built, waiting for Beer to try it | 390, 391: rows by mode and their order, Freeze and Hold, the pictures that are dragged, Clean |  |
 | [Play an effect's settings by MIDI](details/midilearn.md) | `#midilearn` | Built, waiting for Beer to try it with a controller | PR 392: any built-in's values, learnt row after row, both ends of a bar, catch, pads, the panel of a tag. PR 393: knobs that turn without end | Plug-ins, faders (the page's open question) |
