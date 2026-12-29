@@ -137,7 +137,7 @@ fn key(midi: f64) -> u8 {
 }
 
 /// The level heard between two places of the source, dB: the loudest 50 ms, its gain line in it.
-fn level(analysis: &Analysis, item: &Item, from: f64, to: f64) -> f64 {
+pub(crate) fn level(analysis: &Analysis, item: &Item, from: f64, to: f64) -> f64 {
     let step = analysis.levels.step as f64 / analysis.rate.max(1) as f64;
     let energies = &analysis.levels.energies;
     let first = ((from / step).floor().max(0.0) as usize).min(energies.len());
@@ -156,9 +156,13 @@ fn level(analysis: &Analysis, item: &Item, from: f64, to: f64) -> f64 {
 fn set_velocities(notes: &mut [(f64, f64, Note)], levels: &[f64], even: bool) {
     let loudest = levels.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     for ((_, _, note), level) in notes.iter_mut().zip(levels) {
-        let vel = (LOUDEST - (loudest - level) * (LOUDEST - SOFTEST) / QUIET_DB).clamp(SOFTEST, LOUDEST);
-        note.vel = if even { EVEN } else { vel.round() as u8 };
+        note.vel = if even { EVEN } else { velocity(*level, loudest).round() as u8 };
     }
+}
+
+/// The velocity of a level among levels of which `loudest` is the highest, dB.
+pub(crate) fn velocity(level: f64, loudest: f64) -> f64 {
+    (LOUDEST - (loudest - level) * (LOUDEST - SOFTEST) / QUIET_DB).clamp(SOFTEST, LOUDEST)
 }
 
 impl Known<'_> {
