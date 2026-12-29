@@ -1,7 +1,7 @@
 # What tools/check.sh runs before every commit (rustfmt, the tests, clippy), on Linux, Windows
-# and macOS. Every push to master runs on all three. A pull request always runs on Linux, and on
-# Windows and macOS only where its change can well behave differently there, which
-# tools/ci-systems.sh says. By hand (`gh workflow run ci.yml --ref <branch>`) it runs on all three.
+# and macOS. Every push to master runs on all three. A pull request runs on Linux, and on Windows
+# and macOS only where its change can well behave differently there; one that changes only the
+# design, the site or the notes is not built at all. tools/ci-systems.sh says which. By hand (`gh workflow run ci.yml --ref <branch>`) it runs on all three.
 #
 # A failed run keeps its logs and what the rig drew and wrote (target/tmp/look, target/tmp/listen)
 # as an artifact: how Windows draws a test's window, without a Windows machine.
@@ -67,17 +67,25 @@ jobs:
       run:
         shell: bash
     steps:
+      # The job still runs, and passes: were it skipped, its name would never become "Linux", and
+      # the pull request would wait for that check for ever.
+      - name: Nothing to build
+        if: matrix.docs
+        run: echo "Only the design, the site or the notes changed (tools/ci-systems.sh)."
+
       - uses: actions/checkout@v7.0.1
+        if: ${{ !matrix.docs }}
 
       # ALSA for cpal and midir; Mesa's software Vulkan (lavapipe) for the rig's offscreen
       # frames. Windows draws through WARP, which every Windows has.
       - name: Linux libraries
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.docs
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q libasound2-dev mesa-vulkan-drivers
 
       - name: Rust
+        if: ${{ !matrix.docs }}
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
@@ -87,6 +95,7 @@ jobs:
 
       # cargo-deny for check.sh's licences, as a built binary: building it took two minutes.
       - uses: taiki-e/install-action@v2
+        if: ${{ !matrix.docs }}
         with:
           tool: cargo-deny@0.22.1
 
@@ -97,7 +106,7 @@ jobs:
       # lower crates, and it is untried on GitHub's macOS, so those keep rust-cache. Every
       # merge also adds 0.4 GB per system to the 10 GB GitHub gives a repository's caches.
       - name: Cache (mr-boxington)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.docs
         uses: jdx/mr-boxington-action@07f898513763cc2e72480bbaf7f85ba651ebfc95 # v1.9.0
         with:
           version: 2.5.1
@@ -123,6 +132,7 @@ jobs:
           cache-on-failure: true
 
       - name: tools/check.sh
+        if: ${{ !matrix.docs }}
         env:
           CHECK_CARGO: ${{ runner.os == 'Linux' && 'mbx' || 'cargo' }}
         run: tools/check.sh ${{ inputs.debug && '--debug' || '' }} ${{ inputs.verbose && '--verbose' || '' }}
