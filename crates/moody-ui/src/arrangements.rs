@@ -80,6 +80,9 @@ impl App {
     /// that comes first) with the engine's short fade of a jump; stopped, the playhead goes
     /// to that entry's section.
     pub(crate) fn step_entry(&mut self, by: i64) {
+        if self.practising() {
+            return self.message = "Not while practising: stop that first".into();
+        }
         let Some(a) = self.arrangement() else {
             return self.message = "no arrangement plays: choose one to step through".into();
         };
@@ -146,6 +149,9 @@ impl App {
         };
         if !self.playing {
             return self.act("cursor.set", json!({ "seconds": to.start }));
+        }
+        if self.practising() {
+            return self.message = "Not while practising: stop that first".into();
         }
         if self.arrangement().is_some() {
             return self.message = "an arrangement plays: step through its entries instead".into();
@@ -248,7 +254,7 @@ impl App {
     /// plays which of its sections it is in, as "Live · 2 of 5".
     pub(crate) fn arrangement_status(&self) -> Option<String> {
         // Round a loop, and while a take is made, the timeline plays as it lies.
-        let a = self.arrangement().filter(|_| !self.loop_on() && !self.recording())?;
+        let a = self.arrangement().filter(|_| !self.loop_on() && !self.recording() && !self.practising())?;
         let count = a.played(&self.session.project().props.sections).len();
         Some(match self.entry_now.filter(|n| self.playing && *n < count) {
             Some(n) => format!("{} · {} of {count}", a.name, n + 1),

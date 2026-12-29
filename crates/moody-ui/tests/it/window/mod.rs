@@ -49,6 +49,7 @@ mod pencil;
 mod pinned;
 mod place;
 mod pointer;
+mod practice;
 mod presets;
 mod project;
 mod properties;

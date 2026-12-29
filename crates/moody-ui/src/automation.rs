@@ -268,7 +268,7 @@ impl App {
         let (id, playing_points) = (lane.id, !lane.points.is_empty());
         if self.playing && mode.writes() {
             let value = lane.clamp(value);
-            let at = self.engine.pos();
+            let at = self.song_pos();
             // A stretch begins where the lane was when the control was taken.
             let was = self.curve_at(id, at).map(|v| vec![AutoPoint::new(at, v)]).unwrap_or_default();
             match self.autos.passes.iter_mut().find(|p| p.lane == id) {
@@ -320,7 +320,7 @@ impl App {
     /// The control of `target` on `owner` is let go: in touch its lane goes back to its curve.
     pub(crate) fn let_go(&mut self, owner: AutoOwner, target: &AutoTarget) {
         let Some(id) = self.lane_for(owner, target).map(|l| l.id) else { return };
-        let at = self.engine.pos();
+        let at = self.song_pos();
         let Some(pass) = self.autos.passes.iter_mut().find(|p| p.lane == id && p.held && p.mode == AutoMode::Touch) else {
             return;
         };
@@ -381,17 +381,24 @@ impl App {
             self.finish_passes();
             return;
         }
-        let at = self.engine.pos();
+        let at = self.song_pos();
         let held: Vec<AutoId> = self.autos.passes.iter().filter(|p| p.held).map(|p| p.lane).collect();
         for id in held {
             self.write_now(id, at);
         }
     }
 
+    /// Ends the passes now, before where the transport was in the song is no longer known.
+    pub(crate) fn end_automation_passes(&mut self) {
+        if !self.autos.passes.is_empty() {
+            self.finish_passes();
+        }
+    }
+
     /// The transport stopped: latched lanes end where it stopped, and everything the pass
     /// wrote becomes one undo step.
     fn finish_passes(&mut self) {
-        let at = self.engine.pos();
+        let at = self.song_pos();
         let latched: Vec<AutoId> = self.autos.passes.iter().filter(|p| p.held).map(|p| p.lane).collect();
         for id in latched {
             self.write_now(id, at);
