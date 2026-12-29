@@ -257,3 +257,28 @@ fn a_file_that_is_no_recording_does_not_stay_on_the_list_and_one_gone_is_said_to
     rig.key(Key::B, SHIFT);
     assert!(!rig.app.reference_heard());
 }
+
+#[test]
+fn practising_goes_back_to_the_mix_and_the_reference_ends_the_practice() {
+    let mut rig = with_record("reference-practice");
+    rig.app.session_mut().view_mut().cursor = 1.0;
+    rig.app.session_mut().view_mut().range = Some((2.0, 4.0));
+    rig.key(Key::B, SHIFT);
+    assert!(rig.app.reference_heard(), "{}", rig.app.message());
+    rig.key(Key::L, SHIFT);
+    assert!(rig.app.practising() && !rig.app.reference_heard(), "{}", rig.app.message());
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while rig.app.counting_in().is_none() {
+        assert!(std::time::Instant::now() < until, "it never began: {}", rig.app.message());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.wait(0.01);
+    }
+    rig.wait(0.5);
+    rig.key(Key::B, SHIFT);
+    assert!(!rig.app.practising() && rig.app.reference_heard(), "{}", rig.app.message());
+    // The song is itself again, and stands where the practice began.
+    rig.key(Key::B, SHIFT);
+    rig.wait(0.2);
+    assert!(!rig.app.practising() && !rig.app.reference_heard() && !rig.app.playing());
+    assert_eq!(rig.cursor(), 1.0);
+}

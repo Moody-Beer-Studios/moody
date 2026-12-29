@@ -1863,8 +1863,8 @@ impl App {
                 });
         }
         self.voice_ui(ui);
-        self.practice_bar_ui(ui);
         self.reference_notice_ui(ui);
+        self.practice_bar_ui(ui);
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| {
             self.timeline(ui);
             self.show_tip(ui);
