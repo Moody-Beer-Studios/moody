@@ -173,7 +173,7 @@ fn a_macro_that_fails_puts_a_plugins_state_back() {
 
 mod kept {
     use super::*;
-    use moody_core::{Kept, Store, load_history, save_history};
+    use moody_core::{Kept, Store, forget_history, load_history, save_history};
     use std::path::{Path, PathBuf};
 
     fn scratch(test: &str) -> PathBuf {
@@ -247,6 +247,108 @@ mod kept {
         assert_eq!(state_of(&again, slot).as_deref(), Some("clean"));
         assert!(again.redo());
         assert_eq!(state_of(&again, slot).as_deref(), Some("crunch"));
+    }
+
+    #[test]
+    fn a_deleted_item_whose_recording_nothing_else_uses_comes_back_after_opening_again() {
+        let dir = scratch("history_media");
+        let store = Store::create(&dir.join("Song")).unwrap();
+        let mut s = Session::new(Project::new());
+        let source = Source {
+            id: SourceId::new(),
+            path: "audio/take.wav".into(),
+            hash: "h".into(),
+            rate: 48_000,
+            channels: 1,
+            frames: 96_000,
+        };
+        let item = Item::new(source.id, 0.0, 2.0, 0.0);
+        let id = item.id;
+        let mut track = Track::new("Guitar");
+        track.lanes[0].items.push(item);
+        s.edit("Import", |t| {
+            t.apply(Op::AddSource(source.clone()))?;
+            t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 0 }, track })
+        })
+        .unwrap();
+        s.view_mut().selection.items.insert(id);
+        s.run("item.delete", json!({})).unwrap();
+        store.save(s.project()).unwrap();
+        save_history(&store, &mut s).unwrap();
+
+        let mut again = reopen(&store);
+        assert_eq!(load_history(&store, &mut again).unwrap(), Kept::Steps(2));
+        assert!(again.project().item(id).is_none());
+        assert!(again.undo());
+        assert!(again.project().item(id).is_some());
+        assert_eq!(again.project().source(source.id), Some(&source));
+        // Before the import, saved there and opened again: redo brings item and source back.
+        assert!(again.undo());
+        assert!(again.project().sources.is_empty());
+        store.save(again.project()).unwrap();
+        save_history(&store, &mut again).unwrap();
+        let mut third = reopen(&store);
+        assert_eq!(load_history(&store, &mut third).unwrap(), Kept::Steps(2));
+        assert!(third.redo());
+        assert!(third.project().item(id).is_some() && third.project().source(source.id).is_some());
+    }
+
+    #[test]
+    fn a_cleared_history_is_gone_after_opening_again_and_the_song_is_not() {
+        let dir = scratch("history_cleared");
+        let store = Store::create(&dir.join("Song")).unwrap();
+        let (mut s, id, _) = with_plugin("clean");
+        select(&mut s, id);
+        s.run("track.set_pan", json!({ "pan": 0.5 })).unwrap();
+        s.run("track.set_gain", json!({ "db": -3.0 })).unwrap();
+        s.undo();
+        store.save(s.project()).unwrap();
+        s.mark_saved();
+        save_history(&store, &mut s).unwrap();
+        let song = s.project().clone();
+        assert_eq!(s.clear_history(), 3);
+        forget_history(&store).unwrap();
+        forget_history(&store).expect("nothing left to remove is no error");
+        assert!(!s.dirty() && !s.undo() && !s.redo());
+        assert_eq!((s.project(), s.history_len(), s.history_saved().map(|(n, _)| n)), (&song, (0, 0), Some(0)));
+        assert_eq!(s.history_state_bytes(), 0);
+        let mut again = reopen(&store);
+        assert_eq!(load_history(&store, &mut again).unwrap(), Kept::None);
+        assert_eq!(*again.project(), song);
+        // What is done from here on is kept as before.
+        s.run("track.set_pan", json!({ "pan": 0.1 })).unwrap();
+        store.save(s.project()).unwrap();
+        save_history(&store, &mut s).unwrap();
+        assert_eq!(load_history(&store, &mut reopen(&store)).unwrap(), Kept::Steps(1));
+    }
+
+    #[test]
+    fn a_history_of_another_format_or_a_broken_one_is_dropped_and_the_song_opens() {
+        let dir = scratch("history_format");
+        let store = Store::create(&dir.join("Song")).unwrap();
+        let (mut s, id, _) = with_plugin("clean");
+        select(&mut s, id);
+        s.run("track.set_pan", json!({ "pan": 0.5 })).unwrap();
+        store.save(s.project()).unwrap();
+        // The document as an older Moody wrote it, with the history that belongs to it.
+        let text = std::fs::read_to_string(store.document()).unwrap();
+        let old = text.replacen(&format!("\"format\": {FORMAT}"), &format!("\"format\": {}", FORMAT - 1), 1);
+        assert_ne!(old, text);
+        std::fs::write(store.document(), old).unwrap();
+        save_history(&store, &mut s).unwrap();
+        let mut again = reopen(&store);
+        assert_eq!(load_history(&store, &mut again).unwrap(), Kept::Stale);
+        assert!(again.undo_titles().is_empty() && again.project().track(id).is_some());
+
+        store.save(s.project()).unwrap();
+        let file = store.dir().join(".moody").join("history");
+        std::fs::write(&file, b"not a history").unwrap();
+        let mut again = reopen(&store);
+        assert!(load_history(&store, &mut again).is_err());
+        assert!(again.undo_titles().is_empty() && again.project().track(id).is_some());
+        // The next save puts a good one in its place.
+        save_history(&store, &mut s).unwrap();
+        assert_eq!(load_history(&store, &mut again).unwrap(), Kept::Steps(2));
     }
 
     #[test]

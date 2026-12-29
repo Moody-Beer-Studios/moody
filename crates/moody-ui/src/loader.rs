@@ -5,6 +5,7 @@
 use moody_analysis::{PeakCache, Peaks};
 use moody_engine::{Audio, AudioCache};
 use moody_model::SourceId;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -31,6 +32,8 @@ pub(crate) struct Loader {
     done: mpsc::Receiver<Loaded>,
     /// Files handed over and not yet back.
     pub waiting: usize,
+    /// Every file asked for, whatever came of it, since the project was opened.
+    asked: HashSet<SourceId>,
 }
 
 impl Loader {
@@ -56,16 +59,26 @@ impl Loader {
                 }
             });
         }
-        Self { jobs, done, waiting: 0 }
+        Self { jobs, done, waiting: 0, asked: HashSet::new() }
     }
 
     /// Queues a file. `hash` is its content hash, the key of the peaks cache; `folder` the
     /// open project's, where the files Moody alone writes lie.
     pub fn load(&mut self, id: SourceId, file: PathBuf, hash: String, folder: Option<&Path>) {
+        self.asked.insert(id);
         let own = folder.is_some_and(|folder| own_file(folder, &file));
         if self.jobs.send(Job { id, file, hash, own }).is_ok() {
             self.waiting += 1;
         }
+    }
+
+    pub fn asked(&self, id: SourceId) -> bool {
+        self.asked.contains(&id)
+    }
+
+    /// Another project is opened: nothing of it has been asked for.
+    pub fn forget(&mut self) {
+        self.asked.clear();
     }
 
     /// The files that have finished since the last call.

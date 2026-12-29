@@ -81,6 +81,26 @@ impl Session {
         (self.opened, self.kept)
     }
 
+    /// When the history was last cleared in this session.
+    pub fn history_cleared(&self) -> Option<u64> {
+        self.cleared
+    }
+
+    /// Forgets every step, undo's and redo's, and the plug-ins' states they refer to. The
+    /// project stays as it is, and so does whether it is saved. Returns how many went.
+    pub fn clear_history(&mut self) -> usize {
+        self.commit_preview();
+        let n = self.history_len().0;
+        self.undo.clear();
+        self.redo.clear();
+        self.step_bytes.clear();
+        self.forget_unused_states();
+        self.saved_step = (!self.dirty()).then_some(0);
+        (self.kept, self.let_go) = (false, 0);
+        self.cleared = Some(super::now_secs());
+        n
+    }
+
     /// Goes to the state after the first `n` steps, back or forward: each step between is
     /// undone or redone, so that undo and redo agree with where it went. Going is not a step
     /// itself. Returns whether anything changed.
