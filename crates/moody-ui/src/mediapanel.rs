@@ -71,6 +71,8 @@ pub(crate) struct MediaPanel {
     auto: bool,
     /// Whether the look on opening has been made for this project.
     looked: bool,
+    /// The revision of the project last looked through for files redo brought back.
+    returned: Option<u64>,
     /// What finds offered and is not yet relinked: every file that fits, best first.
     offers: Vec<Found>,
     /// The files of the project's folder that the collect running names from there.
@@ -106,6 +108,7 @@ impl Default for MediaPanel {
             task: None,
             auto: false,
             looked: false,
+            returned: None,
             offers: Vec::new(),
             loose: Vec::new(),
             looked_for: Vec::new(),
@@ -132,6 +135,7 @@ impl MediaPanel {
         self.task = None;
         self.auto = false;
         self.looked = false;
+        self.returned = None;
         self.offers.clear();
         self.chosen = None;
         self.shown = None;
@@ -399,12 +403,29 @@ impl App {
         }
     }
 
+    /// Reads the files redo put back in the project that were not in it when it was opened
+    /// (an import undone before closing): nothing else has asked for them.
+    fn load_returned(&mut self) {
+        let revision = self.session.revision();
+        if self.files.returned == Some(revision) {
+            return;
+        }
+        let Some(store) = self.store().cloned() else { return };
+        self.files.returned = Some(revision);
+        let sources = &self.session.project().sources;
+        let new: Vec<_> = sources.iter().filter(|s| !self.loader.asked(s.id)).cloned().collect();
+        for source in new {
+            self.loader.load(source.id, store.resolve(&source.path), source.hash, Some(store.dir()));
+        }
+    }
+
     /// Each frame: what the chooser chose, how the job is doing, and, once all files are
     /// read, how many are offline, said once.
     pub(crate) fn tick_media(&mut self, ctx: &egui::Context) {
         if self.files.ctx.is_none() {
             self.files.ctx = Some(ctx.clone());
         }
+        self.load_returned();
         self.gather_fx_files();
         let picked = self.files.picked.borrow_mut().take();
         if let Some(path) = picked {

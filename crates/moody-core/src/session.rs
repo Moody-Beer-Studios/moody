@@ -226,6 +226,8 @@ pub struct Session {
     saved_secs: u64,
     /// When the session began, and whether the history was kept from an earlier one.
     opened: u64,
+    /// When the history was cleared in this session, if it was.
+    cleared: Option<u64>,
     kept: bool,
     /// How many bytes the history may take in memory, what each step takes by its id,
     /// and how many of the oldest steps were let go to stay under it.
@@ -557,6 +559,7 @@ impl Session {
             saved_step: Some(0),
             saved_secs: 0,
             opened: now_secs(),
+            cleared: None,
             kept: false,
             history_limit: HISTORY_BYTES,
             step_bytes: HashMap::new(),

@@ -141,6 +141,7 @@ impl App {
             "arrangement.panel" => self.toggle_lower(crate::panel::Lower::Arrangement),
             crate::controller::TOGGLE => self.toggle_lower(crate::panel::Lower::Controller),
             id if id.starts_with("controller.") => self.controller_command(id, &args),
+            crate::historywindow::CLEAR => self.clear_history(),
             crate::historywindow::TOGGLE => self.toggle_lower(crate::panel::Lower::History),
             crate::arrangements::NEXT => self.step_entry(1),
             crate::arrangements::PREVIOUS => self.step_entry(-1),

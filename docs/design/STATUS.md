@@ -47,6 +47,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [What went wrong with a take](details/takemarks.md) | `#takemarks` | Built in part | PR 435: the status line says where a take clipped or dropped out, and how its round trip is known | The marks on the take and the list (the page's proposal) |
 | [Settings › Audio, laid out again](details/audioset.md) | `#audioset` | Built | 349 (design), this PR | Built as drawn (2026-12-22), with the differences in the details. Left: the MIDI ports move to Settings › MIDI with `#velocity`. |
 | [Drop the take, record again](details/retry.md) | `#retry` | Built | 405 |  |
+| [Practise a section on repeat](details/practice.md) | `#practice` | Proposed; the engine's part built | PR 445 | ⇧L, the settings on the loop button, the bar over the lanes, the count in the position. |
 | [Record with your voice](details/voice.md) | `#voice` | Built, waiting for Beer to try it | 407 | Not tried with a real microphone. |
 | [Ruler and global lanes](details/ruler.md) | `#ruler` | Built | 214, 333, 366 |  |
 | [Take lanes and comps](details/takes.md) | `#takes` | Built |  |  |
@@ -72,7 +73,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Render: dry stems, normalize, the file you made](details/renders.md) | `#renders` | Built: speed, stem fx, normalize, waveforms that draw in as the progress, clips, the speed readout | 229, 230, this PR | Nothing; not tried on a Mac yet. |
 | [Render says what is missing](details/rendermissing.md) | `#rendermissing` | Built | 438, this PR | |
 | [Prepare for sharing](details/sharing.md) | `#sharing` | Built: the copy, its check, the window and the printed tracks | this PR | Printing one track from its header's menu, if Beer wants it. |
-| [Undo history](details/history.md) | `#history` | Built | 99, 101, 110, 112 | The window's foot shows the size in memory, not on disk.<br>Lines taken back alone are not kept after reopening.<br>Tried with Helix Native: does it drop out while loading a state? |
+| [Undo history](details/history.md) | `#history` | Built | 99, 101, 110, 112, 446 | The window's foot shows the size in memory, not on disk.<br>Lines taken back alone are not kept after reopening.<br>Tried with Helix Native: does it drop out while loading a state? |
 | [Versions of the project](details/versions.md) | `#versions` | Not built |  | All of it, once Beer decides (proposal 2026-12-11). |
 | [Every pointer gesture, by place](details/interactions.md) | `#interactions` | Built |  |  |
 | [How things answer the mouse](details/mouse.md) | `#mouse` | Built, a proposed part not |  | The five states and gestures on the rest of the controls (proposed). |

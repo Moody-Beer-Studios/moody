@@ -165,7 +165,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 crate::properties::SELECT_ITEMS,
                 crate::properties::REVEAL,
             ],
-            &["project.set_rate", "project.keep_history"],
+            &["project.set_rate", "project.keep_history", crate::historywindow::CLEAR],
             &["drum_maps.open_file"],
         ],
     ),

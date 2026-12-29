@@ -387,7 +387,11 @@ fn move_section(t: &mut Txn, section: &Section, to: f64, copy: bool, hold: &[Sec
 
 /// What lies from `a` to `b`, as a clip.
 pub fn take(t: &Txn, a: f64, b: f64) -> RangeClip {
-    let project = t.project();
+    take_of(t.project(), a, b)
+}
+
+/// `take`, of a project that no transaction has open.
+pub(crate) fn take_of(project: &moody_model::Project, a: f64, b: f64) -> RangeClip {
     let tempo = &project.props.tempo;
     let slice = tempo.slice(tempo.beat_at(a), tempo.beat_at(b));
     let inside = |s: &Section| match s.is_marker() {

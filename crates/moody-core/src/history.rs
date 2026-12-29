@@ -10,6 +10,7 @@ use crate::store::{Store, StoreError, io};
 use flate2::Compression;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
+use moody_model::FORMAT;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
@@ -29,15 +30,12 @@ fn path(store: &Store) -> PathBuf {
 /// `Store::save` succeeded. Written aside and renamed into place, so that a crash leaves
 /// the old history or the new one.
 pub fn save_history(store: &Store, session: &mut Session) -> Result<(), StoreError> {
-    let path = path(store);
     let steps = kept_steps(session);
     if steps == 0 {
         // Not kept: what was kept before goes.
-        return match fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io(&path)(e)),
-            _ => Ok(()),
-        };
+        return forget_history(store);
     }
+    let path = path(store);
     let (len, hash) = fingerprint(&store.document())?;
     let mut history = session.history_json(steps);
     history["history"] = json!(VERSION);
@@ -53,6 +51,15 @@ pub fn save_history(store: &Store, session: &mut Session) -> Result<(), StoreErr
     fs::rename(&scratch, &path).map_err(io(&path))
 }
 
+/// Removes the history kept with the project, if there is one.
+pub fn forget_history(store: &Store) -> Result<(), StoreError> {
+    let path = path(store);
+    match fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io(&path)(e)),
+        _ => Ok(()),
+    }
+}
+
 /// How many steps the project keeps, as its setting says (Settings › Project).
 pub fn kept_steps(session: &Session) -> usize {
     session.project().props.keep_history.map_or(KEPT_STEPS, |n| n as usize)
@@ -63,7 +70,7 @@ pub fn kept_steps(session: &Session) -> usize {
 pub enum Kept {
     /// There was none.
     None,
-    /// It was for another version of the document, and was dropped.
+    /// It was for another version of the document, or one in an older format, and was dropped.
     Stale,
     /// This many steps were put back.
     Steps(usize),
@@ -93,5 +100,18 @@ pub fn load_history(store: &Store, session: &mut Session) -> Result<Kept, StoreE
     if history["len"].as_u64() != Some(len) || history["hash"].as_str() != Some(hash.as_str()) {
         return Ok(Kept::Stale);
     }
+    // The document was migrated as it was opened, but the steps' edits are still in the old
+    // format: they would read as something else, or put back what the migration changed.
+    if document_format(store)? != Some(FORMAT as u64) {
+        return Ok(Kept::Stale);
+    }
     session.restore_history(&history).map(Kept::Steps).map_err(bad)
+}
+
+/// The format of the document as it is on disk.
+fn document_format(store: &Store) -> Result<Option<u64>, StoreError> {
+    let path = store.document();
+    let text = fs::read(&path).map_err(io(&path))?;
+    let document: Value = serde_json::from_slice(&text).map_err(|e| StoreError(format!("{}: {e}", path.display())))?;
+    Ok(document["format"].as_u64())
 }

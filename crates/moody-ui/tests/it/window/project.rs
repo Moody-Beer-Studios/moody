@@ -47,6 +47,30 @@ fn an_idea_saves_itself_and_opens_again_with_its_waveforms() {
 }
 
 #[test]
+fn a_file_whose_import_was_undone_before_closing_sounds_again_once_redone() {
+    let mut rig = Rig::new("redo-reopened");
+    let first = rig.app.session().project().sources.len();
+    rig.key(eframe::egui::Key::Z, CMD);
+    let left = rig.app.session().project().sources.len();
+    assert!(left < first, "the undo takes the file out of the project");
+    rig.app.write();
+    let store = rig.app.store().unwrap().clone();
+
+    let mut reopened = Rig::open("redo-reopened", vec![store.dir().to_path_buf()]);
+    let before = reopened.vertices;
+    reopened.key(eframe::egui::Key::Z, CMD | SHIFT);
+    assert_eq!(reopened.app.session().project().sources.len(), first);
+    for _ in 0..500 {
+        reopened.frame(vec![], NONE);
+        if reopened.app.loading() == 0 && reopened.vertices > before {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(reopened.vertices > before + 300, "no waveform for the file that came back: {} vertices", reopened.vertices);
+}
+
+#[test]
 fn a_missing_file_is_reported_and_the_rest_still_opens() {
     let mut rig = Rig::new("missing");
     rig.app.write();
