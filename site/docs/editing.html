@@ -59,11 +59,18 @@
 <tr><td>Mute or unmute</td><td><kbd>M</kbd></td></tr>
 <tr><td>Delete</td><td><kbd>⌫</kbd></td></tr>
 <tr><td>Duplicate after itself</td><td><kbd>⌘D</kbd></td></tr>
+<tr><td>Duplicate as a <a href="#linked">linked copy</a></td><td><kbd>⌃D</kbd></td></tr>
 <tr><td>Reverse</td><td><kbd>⌥R</kbd></td></tr>
 </tbody>
 </table>
 <figure class="live" data-demo="cut" data-h="190" hidden><figcaption>Cutting, muting, crossfading and joining.</figcaption></figure>
 <p>A cut at the playhead lands just before the attack of a note when one is near, rather than through it. <kbd>⌥S</kbd> cuts exactly at the playhead.</p>
+
+<h2 id="linked">Copies that stay the same</h2>
+<p>An ordinary copy goes its own way. A linked one doesn't: change a note in one verse and every verse has it. <kbd>⌃D</kbd> (<kbd>Alt+Shift+D</kbd> on Windows and Linux) duplicates the selected items as linked copies, and <em>Paste time linked</em> and <em>Duplicate time linked</em> do it for a whole range. All of it is in Item › Linked copies.</p>
+<p>What linked items share is the music inside: the notes and controllers of a MIDI item; the gain line, pitch, stretch and reverse of an audio item. Each keeps its own place, length, fades, level, mute and name, so you can still shorten one or turn it down.</p>
+<p>A linked item has a small chain at the right of its name. Select it and the others get a dashed outline. The Editor's line says how far a change goes, as in <em>Changes 3 items</em>. To let one go its own way, for the fill in the last chorus, right-click it and choose <em>Make independent</em>. <em>Select the 3 linked items</em> is in the same menu. Undo links it again.</p>
+<p>A cut leaves both pieces linked. Joining pieces with <kbd>G</kbd> makes an independent item, and so does <em>Render items in place</em>.</p>
 
 <h2>The time range</h2>
 <p>A drag in the lower half of the ruler draws a range across all tracks (<kbd>⇧⌥</kbd>-drag does the same anywhere in the tracks). Then <kbd>⌘X</kbd>, <kbd>⌘C</kbd> and <kbd>⌘V</kbd> cut, copy and paste time: everything after moves, tempo, sections and automation included. <kbd>⇧⌫</kbd> deletes the time, <kbd>⇧⌘E</kbd> inserts silence as long as the range, <kbd>⌥⌘D</kbd> repeats it. Useful for an extra chorus, or taking out a bar everyone fluffed.</p>

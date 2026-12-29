@@ -13,14 +13,15 @@ impl App {
     /// where the action alone would do nothing without a word: `⌘C` with items selected
     /// and no range is the likely case. None when it can run.
     pub(crate) fn range_key_refused(&self, id: &str) -> Option<String> {
-        const ON_RANGE: [&str; 5] = ["range.cut", "range.copy", "range.delete_time", "range.insert_silence", "range.duplicate"];
+        const ON_RANGE: [&str; 6] =
+            ["range.cut", "range.copy", "range.delete_time", "range.insert_silence", "range.duplicate", "range.duplicate_linked"];
         let title = self.session.action(id)?.title;
         if ON_RANGE.contains(&id) && self.session.view().range.is_none() {
             return Some(format!(
                 "{title} works on a time range across all tracks: draw one in the lower half of the ruler, or ⇧⌥-drag in the lanes"
             ));
         }
-        if id == "range.paste" && self.session.clipboard().is_none() {
+        if matches!(id, "range.paste" | "range.paste_linked") && self.session.clipboard().is_none() {
             return Some(match self.session.note_clip() {
                 Some(_) => format!("{title}: notes were copied last, which are pasted in the Editor"),
                 None => format!("{title}: no time has been copied; Copy time keeps the time range to paste"),

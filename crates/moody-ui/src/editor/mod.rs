@@ -56,6 +56,7 @@ pub use wave_handles::{Handles, WaveHandle};
 
 use crate::app::App;
 use crate::drummap::{DrumMap, DrumMaps, GENERAL_MIDI};
+use crate::gestures::{Kind, editor as places};
 use crate::panel::{self, DoubleClick, Lower};
 use eframe::egui::{self, Painter, Pos2, Rect, pos2, vec2};
 use moody_model::{Item, ItemId, Key, Midi, Note, Scale, SourceId, TrackId};
@@ -65,6 +66,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 const HEAD_H: f32 = panel::LINE_H;
+/// The room of the item's name in the line, before the first button.
+const NAME_ROOM: f32 = 200.0;
 const RULER_H: f32 = 16.0;
 const GAP: f32 = 4.0;
 /// The keyboard's width, and the drum names'.
@@ -319,6 +322,8 @@ pub struct EditorLayout {
     pub close: Rect,
     /// The item edited, if one is.
     pub item: Option<ItemId>,
+    /// On a linked item, how many items a change reaches, and the button that says so.
+    pub linked: Option<(usize, Rect)>,
     /// It shows a drum grid rather than a piano roll.
     pub drums: bool,
     /// The head's buttons: the Follow view (of a part that follows), the piano roll and the
@@ -481,6 +486,11 @@ pub(crate) fn pitch_name(pitch: u8) -> String {
 
 fn is_black(pitch: u8) -> bool {
     matches!(pitch % 12, 1 | 3 | 6 | 8 | 10)
+}
+
+/// What the button of an item linked with others says.
+fn linked_text(n: usize) -> String {
+    format!("Changes {n} items ▾")
 }
 
 impl App {
@@ -748,6 +758,36 @@ impl App {
         out
     }
 
+    /// The button that says how many items a change to `item` reaches, if it is linked,
+    /// after the room for its name; and where the line's other buttons start.
+    fn linked_button(&self, head: Rect, item: ItemId) -> (Option<(usize, Rect)>, f32) {
+        let from = head.left() + NAME_ROOM;
+        let n = moody_core::link::copies(self.session.project(), item);
+        let r = Rect::from_min_size(
+            pos2(from, head.top() + 1.0),
+            vec2(crate::kit::button::icon_text_width(&linked_text(n)), HEAD_H - 2.0),
+        );
+        match n > 1 && r.right() <= head.right() - panel::BUTTON_H - 8.0 {
+            true => (Some((n, r)), r.right() + 10.0),
+            false => (None, from),
+        }
+    }
+
+    /// The press on that button: its menu, whose lines act on the item shown.
+    fn linked_press(&mut self, p: Pos2, layout: &EditorLayout) -> bool {
+        let (Some((_, r)), Some(id)) = (layout.linked.filter(|(_, r)| r.contains(p)), layout.item) else { return false };
+        self.did(places::LINKED_BUTTON, Kind::Click);
+        self.session.view_mut().selection.items = [id].into();
+        self.open_context_on(r.left_bottom() + vec2(0.0, 2.0), crate::context::Target::Linked);
+        true
+    }
+
+    fn draw_linked_button(&self, painter: &Painter, layout: &EditorLayout, hover: Option<Pos2>) {
+        let Some((n, r)) = layout.linked else { return };
+        let state = crate::kit::State::hovered(r, hover);
+        crate::kit::button::icon_text(painter, &self.theme, r, crate::kit::Icon::Link, &linked_text(n), state, true);
+    }
+
     pub(crate) fn editor_layout_in(&self, zone: Rect) -> EditorLayout {
         if let Target::Audio(id) = self.editor_target()
             && let Some(placed) = self.session.project().item(id)
@@ -799,6 +839,7 @@ impl App {
             window: parts.window,
             close: parts.close,
             item: target.as_ref().map(|i| i.id),
+            linked: None,
             drums,
             follow_view: None,
             piano: None,
@@ -839,7 +880,9 @@ impl App {
         };
         let Some(item) = target else { return out };
         // The head: its title and the item's name take the left, the buttons what is left.
-        for (what, r) in self.head_buttons(head, head.left() + 200.0, drums, item.follow.is_some()) {
+        let from;
+        (out.linked, from) = self.linked_button(head, item.id);
+        for (what, r) in self.head_buttons(head, from, drums, item.follow.is_some()) {
             match what.as_str() {
                 "follow" => out.follow_view = Some(r),
                 "piano" => out.piano = Some(r),

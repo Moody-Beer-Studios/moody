@@ -110,6 +110,28 @@ pub fn text_in(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: Stat
     word(painter, rect, text, TEXT_BUTTON_FONT, t.text_button(state, on));
 }
 
+/// The icon before a word on a panel's line, the gap after it and the room at the ends.
+const TEXT_ICON: f32 = 12.0;
+const TEXT_ICON_GAP: f32 = 3.0;
+const TEXT_ICON_PAD: f32 = 7.0;
+
+/// How wide `icon_text` wants to be for `text`: the font's average letter is a little over
+/// half its size.
+pub fn icon_text_width(text: &str) -> f32 {
+    let letters = text.chars().count() as f32 * TEXT_BUTTON_FONT * 0.55;
+    (TEXT_ICON_PAD * 2.0 + TEXT_ICON + TEXT_ICON_GAP + letters).ceil()
+}
+
+/// A word on a panel's line with an icon before it, as `text`: the Editor's *Changes 3 items*.
+pub fn icon_text(painter: &Painter, t: &Theme, rect: Rect, icon: Icon, text: &str, state: State, on: bool) {
+    let look = t.text_button(state, on.then_some(t.accent));
+    painter.rect_filled(rect, TEXT_BUTTON_R, look.fill);
+    let galley = painter.layout_no_wrap(text.to_string(), FontId::proportional(TEXT_BUTTON_FONT), look.ink);
+    let left = rect.center().x - (TEXT_ICON + TEXT_ICON_GAP + galley.size().x) * 0.5;
+    icon.draw(painter, pos2(left + TEXT_ICON * 0.5, rect.center().y), TEXT_ICON, look.ink);
+    painter.galley(pos2(left + TEXT_ICON + TEXT_ICON_GAP, rect.center().y - galley.size().y * 0.5), galley, look.ink);
+}
+
 /// A word in a group (`group`), one of a few that choose one thing: Shown and Path, Piano
 /// roll and Drum grid, the click's sounds. Each keeps its own faint ground inside the group's,
 /// so that the ones not chosen still read as buttons, and the one chosen is the accent over a tint.

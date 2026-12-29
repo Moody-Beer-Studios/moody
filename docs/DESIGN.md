@@ -1006,6 +1006,18 @@ All editing is non-destructive: items are windows onto immutable source files.
   parts of a split are stretched alike. The item's name says what was found, as if it had
   been told, and *Properties* adds "(automatic)". One of the other three chosen in the
   menu always wins. Items stretched before this keep what they had.
+- **Linked copies (D-19).** *Duplicate linked* (`item.duplicate_linked`, `⌃D`), *Paste time
+  linked* and *Duplicate time linked* (`range.paste_linked`, `range.duplicate_linked`) make
+  copies that hold the same music: a change to one's notes, or to its gain line, pitch, warp,
+  reverse and the rest of how its sound is read, is a change to all, in the same undo step.
+  Place, length, trims, fades, gain, mute, name and colour are each item's own. Every other
+  copy is independent. A move keeps the link and so do both pieces of a split; a glue, a
+  render in place and a drum part that follows a track leave it. *Make independent*
+  (`item.make_independent`) lets the selected ones go, *Select linked items*
+  (`item.select_linked`) selects them all. A linked item has a chain at the end of its name
+  strip, the others are outlined with dashes while one is selected, and the Editor's line
+  says *Changes 3 items*. No action knows of links: every transaction ends by giving what one
+  copy was changed to to the others (`moody_core::link::fit`).
 - **Range operations.** A range across all tracks can be cut, copied, deleted, duplicated or
   have silence inserted; tempo, signatures, sections, automation and notes ripple with it.
 

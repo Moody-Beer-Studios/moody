@@ -256,6 +256,7 @@ fn fresh(track: &Track, ids: &mut HashMap<TrackId, TrackId>) -> Track {
         lane.id = moody_model::LaneId::new();
         for item in &mut lane.items {
             item.id = moody_model::ItemId::new();
+            item.link = None;
         }
     }
     copy.children = track.children.iter().map(|child| fresh(child, ids)).collect();

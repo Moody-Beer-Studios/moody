@@ -966,6 +966,7 @@ impl Session {
         let takes: Vec<Track> = self.project.all_tracks().into_iter().filter(|t| t.has_takes()).cloned().collect();
         let frozen = crate::frozen::Frozen::of(&self.project);
         let parts = crate::follow::parts(&self.project);
+        let linked = crate::link::linked(&self.project);
         let mut txn = Txn {
             project: &mut self.project,
             folder: self.folder.as_deref(),
@@ -989,6 +990,8 @@ impl Session {
             carrying: false,
         };
         let result = f(&mut txn).and_then(|value| txn.fit_lanes(&takes).map(|()| value));
+        // Before the drums that follow: what they follow may be a linked copy.
+        let result = result.and_then(|value| crate::link::fit(&mut txn, &linked).map(|()| value));
         let result = result.and_then(|value| crate::follow::fit(&mut txn, &parts).map(|()| value));
         let result = result.and_then(|value| txn.fit_midi().map(|()| value));
         let result = result.and_then(|value| crate::groups::let_go(&mut txn).map(|()| value));

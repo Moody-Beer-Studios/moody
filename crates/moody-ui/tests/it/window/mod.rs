@@ -35,6 +35,7 @@ mod iolist;
 mod items;
 mod lanes;
 mod layouts;
+mod linked;
 mod menus;
 mod midi_actions;
 mod midi_learn;

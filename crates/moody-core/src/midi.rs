@@ -561,7 +561,10 @@ pub(crate) fn rebase(project: &Project, ops: &[Op]) -> Vec<Op> {
         let tempo = project.props.tempo.clone();
         if !midi.based(placed.item.start, &tempo) {
             let rebased = midi.rebased(placed.item.start, &tempo);
-            out.push(Op::SetItem(Item { content: Content::Midi(rebased), ..placed.item.clone() }));
+            // A linked copy says where in the shared clip it counts from now.
+            let by = midi.tick_at(placed.item.start, placed.item.start, &tempo).round() as i64;
+            let link = placed.item.link.map(|l| moody_model::Link { at: l.at + by, ..l });
+            out.push(Op::SetItem(Item { content: Content::Midi(rebased), link, ..placed.item.clone() }));
         }
     }
     out

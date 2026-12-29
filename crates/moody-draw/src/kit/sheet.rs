@@ -397,6 +397,9 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let r = small(at.x + 7.0 * STEP, at.y + 2.0, 40.0, 16.0);
     button::text_in(p, &t, r, "Dim", State::Rest, Some(t.solo));
     rows.caption(r, "own colour");
+    let r = small(at.x + 8.0 * STEP, at.y + 2.0, button::icon_text_width("Changes 3 items ▾"), 16.0);
+    button::icon_text(p, &t, r, Icon::Link, "Changes 3 items ▾", State::Rest, true);
+    rows.caption(r, "icon_text");
     let r = small(at.x + 8.0 * STEP, at.y + 2.0, 40.0, 16.0);
     button::text_in(p, &t, r, "Mute", State::Rest, Some(t.muted));
     rows.caption(r, "own colour");

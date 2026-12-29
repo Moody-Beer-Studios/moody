@@ -69,8 +69,9 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     vec![
         edit("range.cut", "Cut time", TIMELINE, &[], has_range, |t, _| {
             let (a, b) = range(t)?;
-            let clip = take(t, a, b);
+            let mut clip = take(t, a, b);
             splice(t, a, b - a, None)?;
+            own_ids(t, &mut clip);
             after_removal(t, a, b);
             *t.clipboard = Some(clip);
             *t.note_clip = None;
@@ -85,11 +86,15 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             Ok(())
         }),
         edit("range.paste", "Paste time", TIMELINE, &[], has_clip, |t, _| {
-            let clip = t.clipboard.clone().ok_or_else(|| Error::Refused("there is no time copied to paste".into()))?;
-            let at = t.view.cursor;
-            splice(t, at, 0.0, Some(&clip))?;
-            t.view.range = Some((at, at + clip.len));
-            Ok(())
+            let clip = copied(t)?;
+            paste(t, &clip)
+        }),
+        edit("range.paste_linked", "Paste time linked", TIMELINE, &[], has_clip, |t, _| {
+            let mut clip = copied(t)?;
+            let linked = link_clip(t, &mut clip)?;
+            // Pasted again, it is linked with this paste too, also where the time was cut.
+            *t.clipboard = Some(clip);
+            paste(t, &linked)
         }),
         edit("range.delete_time", "Delete time", TIMELINE, &[], has_range, |t, _| {
             let (a, b) = range(t)?;
@@ -109,12 +114,13 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("range.duplicate", "Duplicate time", TIMELINE, &[], has_range, |t, _| {
             let (a, b) = range(t)?;
             let clip = take(t, a, b);
-            splice(t, b, 0.0, Some(&clip))?;
-            if t.view.cursor > b + NEAR {
-                t.view.cursor += b - a;
-            }
-            t.view.range = Some((b, b + (b - a)));
-            Ok(())
+            duplicate(t, (a, b), &clip)
+        }),
+        edit("range.duplicate_linked", "Duplicate time linked", TIMELINE, &[], has_range, |t, _| {
+            let (a, b) = range(t)?;
+            let mut clip = take(t, a, b);
+            let linked = link_clip(t, &mut clip)?;
+            duplicate(t, (a, b), &linked)
         }),
         edit("section.move_to", "Move section with its time", TIMELINE, MOVE_TO, has_regions, |t, a| {
             let section = region(t, a.text("id"))?;
@@ -158,6 +164,8 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("range.delete_time", "remove time, ripple delete, delete bars, close gap"),
     ("range.insert_silence", "insert time, insert bars, open gap, add bars, empty bars"),
     ("range.duplicate", "repeat range, repeat bars, loop again, copy after"),
+    ("range.paste_linked", "ghost copy, alias, pooled copy, shared copy, repeat bars, paste insert"),
+    ("range.duplicate_linked", "ghost copy, alias, pooled copy, shared copy, repeat range, repeat bars"),
     ("section.move_to", "rearrange, arrange, drag section, song structure, reorder"),
     ("section.move_earlier", "rearrange, swap sections, song structure, reorder, earlier"),
     ("section.move_later", "rearrange, swap sections, song structure, reorder, later"),
@@ -182,6 +190,62 @@ fn range(t: &Txn) -> Result<(f64, f64), Error> {
         Some((a, b)) if b - a > NEAR => Ok((a, b)),
         _ => Err(Error::Refused("there is no time range".into())),
     }
+}
+
+fn copied(t: &Txn) -> Result<RangeClip, Error> {
+    t.clipboard.clone().ok_or_else(|| Error::Refused("there is no time copied to paste".into()))
+}
+
+/// Puts `clip` in at the playhead, and the range over it.
+fn paste(t: &mut Txn, clip: &RangeClip) -> Result<(), Error> {
+    let at = t.view.cursor;
+    splice(t, at, 0.0, Some(clip))?;
+    t.view.range = Some((at, at + clip.len));
+    Ok(())
+}
+
+/// Puts `clip`, what lies from `a` to `b`, in again after it, and the range over that.
+fn duplicate(t: &mut Txn, (a, b): (f64, f64), clip: &RangeClip) -> Result<(), Error> {
+    splice(t, b, 0.0, Some(clip))?;
+    if t.view.cursor > b + NEAR {
+        t.view.cursor += b - a;
+    }
+    t.view.range = Some((b, b + (b - a)));
+    Ok(())
+}
+
+/// Gives the items of `clip` whose other piece was left in the song when it was cut out ids
+/// of their own: put in once, they are what was there and keep their links, where a copy
+/// (an id that is taken, `splice_track`) does not.
+fn own_ids(t: &Txn, clip: &mut RangeClip) {
+    for item in clip.tracks.iter_mut().flat_map(|p| &mut p.lanes).flat_map(|l| &mut l.items) {
+        if t.project().item(item.id).is_some() {
+            item.id = ItemId::new();
+        }
+    }
+}
+
+/// Links the items of `clip` with those they were copied from, and says what to put in: the
+/// same clip under ids of its own. Where the original is gone (its time was cut), or was
+/// changed since without being linked, what is put in is what `clip` is a copy of from then on.
+fn link_clip(t: &mut Txn, clip: &mut RangeClip) -> Result<RangeClip, Error> {
+    fn items(clip: &mut RangeClip) -> impl Iterator<Item = &mut Item> {
+        clip.tracks.iter_mut().flat_map(|p| &mut p.lanes).flat_map(|l| &mut l.items)
+    }
+    let mut out = clip.clone();
+    for (item, new) in items(clip).zip(items(&mut out)) {
+        new.id = ItemId::new();
+        let bare = |i: &Item| Item { link: None, ..i.clone() };
+        let original = t.project().item(item.id).map(|p| p.item.clone());
+        match original.filter(|o| o.can_link() && bare(o).same_music(&bare(item))) {
+            Some(original) => {
+                item.link = Some(crate::link::linked_item(t, original)?);
+                new.link = item.link;
+            }
+            None => item.id = new.id,
+        }
+    }
+    Ok(out)
 }
 
 /// The regions of the project, by start.
@@ -277,7 +341,7 @@ fn move_section(t: &mut Txn, section: &Section, to: f64, copy: bool, hold: &[Sec
     if !to.is_finite() || to < 0.0 {
         return Err(Error::Refused("a section goes to a time from 0".into()));
     }
-    let clip = take(t, start, end);
+    let mut clip = take(t, start, end);
     if copy {
         splice_holding(t, to, 0.0, Some(&clip), hold)?;
         t.view.cursor = map_time(t.view.cursor, to, 0.0, len);
@@ -291,6 +355,7 @@ fn move_section(t: &mut Txn, section: &Section, to: f64, copy: bool, hold: &[Sec
     // two splices would leave them at the place it was cut from.
     let carrying = std::mem::replace(&mut t.carrying, true);
     let result = splice(t, start, len, None);
+    own_ids(t, &mut clip);
     let to = map_time(to, start, len, 0.0);
     let result = result.and_then(|()| splice_holding(t, to, 0.0, Some(&clip), hold));
     t.carrying = carrying;
@@ -564,6 +629,8 @@ fn splice_track(
             .map(|i| {
                 let mut item = i.clone();
                 item.id = fresh(i.id, taken);
+                // What is there already is copied, and a copy is independent (`#linked`).
+                item.link = item.link.filter(|_| item.id == i.id);
                 item.start += at;
                 renumber(&mut item, &bars.clip);
                 item

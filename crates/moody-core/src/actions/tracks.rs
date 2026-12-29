@@ -383,6 +383,7 @@ pub(super) fn copy_track(track: &Track, content: bool) -> Track {
         }
         for item in &mut lane.items {
             item.id = ItemId::new();
+            item.link = None;
         }
     }
     copy.children = track.children.iter().map(|child| copy_track(child, content)).collect();

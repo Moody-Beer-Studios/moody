@@ -1,6 +1,6 @@
 # Copies that stay the same
 
-A proposal on the design page, `#linked` (2026-12-28, issue #422). Mock part `window-layout/mock/50-linked.js`, demos
+Decided as drawn on the design page, `#linked` (2026-12-28, issue #422). Mock part `window-layout/mock/50-linked.js`, demos
 `linked`, `linkedmenu`, `linkededit` and `linkedfill`. [Variations](variations.md) are made of these.
 
 The issue asks for "Paste linked" beside an ordinary paste. Moody has no paste of items: they are duplicated (`⌘D`, a
@@ -8,7 +8,7 @@ The issue asks for "Paste linked" beside an ordinary paste. Moody has no paste o
 
 ## The model
 
-- `Item::link: Option<LinkId>`, written only when set. Items with the same id are linked; there is no list of links to
+- `Item::link: Option<Link>`, written only when set. Items with the same id are linked; there is no list of links to
   keep in step. A link with one item left is dropped at the end of the edit, and the undo step brings it back.
 - **Shared, the music inside:** for MIDI the clip (`Midi::clip`: notes and controllers; the runtime already shares it by
   `Arc`); for audio `gain_line`, `pitch`, `warp`, `varispeed`, `transpose`, `stretch_mode`, `stretch_version`,
@@ -38,8 +38,20 @@ The issue asks for "Paste linked" beside an ordinary paste. Moody has no paste o
 - The Editor's line after the item's name: *Changes 3 items ▾*, lit; its menu selects them or makes this one independent.
 - What an edit says on the status line ends in *in 3 linked items*.
 
-## To build
+## As built, where it differs
 
-- Core tests: a note changed in one is changed in all, once and as one undo step, after a save and a reopen too;
-  an ordinary duplicate is independent; one made independent keeps its notes and changes alone; undo of that links it again; a trimmed copy keeps its window.
-- The rig: the chain and the outline are drawn, the Editor's line counts, the menu's lines are there only where they apply.
+- The Editor's button stands after the 200 points the line keeps for the name, and the other buttons move over for it.
+- An edit that says nothing of itself says *Changed in 3 linked items* on the status line; one that does ends in *, in 3 linked items*.
+- `Item::link` is a `Link { id, at }`: `at` is where in the shared clip this item's notes are counted from, since a
+  split or a trim makes an item's clip start with it.
+- An edit that pins a stretch at one copy's edges goes on outside them in a copy that shows more.
+- `⌃D` is `Alt+Shift+D` where Ctrl is the command key, as every `⌃` key is.
+
+## In the code
+
+- `moody-model/src/project.rs`: `Item::link`, `Link`, `Item::same_music` (what is shared), `Item::can_link`.
+- `moody-core/src/link.rs`: `fit` (at the end of `Session::transact`), `copies`, `groups`, `with_copies`, the two actions;
+  `ripple.rs` and `actions/items.rs` have the linked copies. Tests: `moody-core/tests/it/linked.rs`.
+- `moody-ui/src/timeline/draw.rs`: `LINK_ICON`, `LINK_FROM`, `LINK_LINE`, `LINK_DASH`; `editor/mod.rs`: `linked_button`,
+  `NAME_ROOM`; `context.rs`: `LINKED`; `moody-draw/src/kit/`: `Icon::Link`, `button::icon_text`.
+  Tests: `moody-ui/tests/it/window/linked.rs`.
