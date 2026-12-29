@@ -31,6 +31,7 @@ mod macros;
 mod midi;
 mod mix;
 mod pitch;
+pub mod practice;
 mod presets;
 pub mod quantize;
 mod record;

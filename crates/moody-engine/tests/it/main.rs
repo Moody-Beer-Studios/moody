@@ -32,6 +32,7 @@ mod mix;
 mod modular;
 mod outputs;
 mod parallel;
+mod practice;
 mod quantize;
 mod rates;
 mod recorder;

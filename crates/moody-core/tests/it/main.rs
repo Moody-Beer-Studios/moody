@@ -34,6 +34,7 @@ mod midi_takes;
 mod mix;
 mod pitch;
 mod pitch_cuts;
+mod practice;
 mod quantize;
 mod retakes;
 mod ripple;
