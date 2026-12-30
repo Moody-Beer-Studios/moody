@@ -53,6 +53,19 @@
 <p><span>Tools and meters</span><span><a href="#utility">Utility</a> <a href="#tuner">Tuner</a> <a href="#analyser">Analyser</a> <a href="#loudness">Loudness</a></span></p>
 </nav>
 
+<section id="compare">
+<h2>Two settings, equally loud</h2>
+<p><em>A | B</em>, in the bar of an effect’s window, is for trying a second setting. Press <em>B</em>: it begins as a copy of what you have. Change it, and press <em>A</em> and <em>B</em> to go to and fro, or the <kbd>B</kbd> key. You hear the one that is lit, a render has that one, and the song keeps both. Right-click <em>A | B</em> to copy one to the other, or to forget the one you don’t hear.</p>
+<p>Louder nearly always sounds better, so <em>Match</em> takes that out of it. It is beside the effect’s own level: <em>Make-up</em> on the Compressor, <em>Output</em> or <em>Level</em> on others. An effect without a level of its own has a <em>Level</em> row at the bottom.</p>
+<ul>
+<li>Press <em>Match</em> while the song plays. Moody listens for a second or two to what goes in and what comes out, and sets the level so that both are as loud. Now the bypass circle, <em>A</em> and <em>B</em> compare fairly.</li>
+<li>The level it finds is an ordinary value: you see it, and a render has it.</li>
+<li>It listens again when you change something. Set the level by hand, or press <em>Match</em> again, and it stops.</li>
+<li>Plug-ins have both too: <em>Level</em> and <em>Match</em> are below their values in the mixer, and the right-click menu there goes to the other setting.</li>
+</ul>
+<p>The Tuner and the meters have neither, as they change nothing, and an instrument has only <em>A | B</em>. A plug-in that keeps things outside its settings may not bring everything back when you go between them.</p>
+</section>
+
 <section id="midi">
 <h2>Knobs and pads</h2>
 <p>Any value of an effect can be played by your MIDI controller. Press the MIDI button in the bar of the effect’s window, then a value, and turn a knob: that knob plays it from now on, and the next row waits for the next knob. Eight rows take eight turns. <kbd>Esc</kbd>, or the button again, stops. For one value alone, right-click it and choose <em>Control by MIDI…</em>.</p>
@@ -121,7 +134,7 @@
 <tr data-set="compressor/release"><td>Release</td><td>How fast it lets go again.</td><td>5 ms to 2 s</td><td>120 ms</td></tr>
 <tr data-set="compressor/knee"><td>Knee</td><td>How gradually it starts around the threshold.</td><td>0 to 24 dB</td><td>6 dB</td></tr>
 <tr data-set="compressor/makeup"><td>Make-up</td><td>Turns the result up again.</td><td>0 to 24 dB</td><td>0 dB</td></tr>
-<tr data-set="compressor/auto_makeup"><td>Auto make-up</td><td><em>Auto</em>, beside Make-up. Works the make-up out from the threshold and the ratio.</td><td>on, off</td><td>off</td></tr>
+<tr data-set="compressor/auto_makeup"><td>Auto make-up</td><td>Works the make-up out from the threshold and the ratio. <a href="#compare"><em>Match</em></a> took its place; songs that have it on keep it.</td><td>on, off</td><td>off</td></tr>
 <tr data-set="compressor/mix"><td>Mix</td><td>How much of the effect against the sound as it came in.</td><td>0 to 100 %</td><td>100 %</td></tr>
 <tr data-set="compressor/sidechain_hp"><td>Detector high-pass</td><td>Keeps low notes from triggering it, so a kick does not pull everything down.</td><td>20 Hz (off) to 500 Hz</td><td>off</td></tr>
 <tr data-set="compressor/detection"><td>Detection</td><td>Listens to the peaks, or to the average level.</td><td>Peak, RMS</td><td>Peak</td></tr>
@@ -205,7 +218,7 @@
 <tr data-set="saturator/drive"><td>Drive</td><td>How far the sound is pushed into the curve.</td><td>0 to 36 dB</td><td>6 dB</td></tr>
 <tr data-set="saturator/shape"><td>Shape</td><td>The curve.</td><td>Tape, Tube, Hard</td><td>Tape</td></tr>
 <tr data-set="saturator/tone"><td>Tone</td><td>Under 0 darker, over 0 brighter.</td><td>−12 to 12 dB</td><td>0 dB</td></tr>
-<tr data-set="saturator/auto_gain"><td>Auto gain</td><td><em>Auto</em>, beside Output. Keeps more drive from being louder too.</td><td>on, off</td><td>on</td></tr>
+<tr data-set="saturator/auto_gain"><td>Auto gain</td><td><em>Auto</em>, beside Output. Keeps more drive from being louder too. A click on it gives its place to <a href="#compare"><em>Match</em></a>.</td><td>on, off</td><td>on</td></tr>
 <tr data-set="saturator/output"><td>Output</td><td>The level after it.</td><td>−24 to 12 dB</td><td>0 dB</td></tr>
 <tr data-set="saturator/mix"><td>Mix</td><td>How much of the effect against the sound as it came in.</td><td>0 to 100 %</td><td>100 %</td></tr>
 </tbody>

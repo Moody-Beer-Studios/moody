@@ -599,7 +599,7 @@ fn every_effect_fits_its_window_without_scrolling() {
 }
 
 #[test]
-fn freeze_is_a_big_button_under_the_picture_and_auto_a_switch_beside_its_bar() {
+fn freeze_is_a_big_button_under_the_picture_and_match_a_switch_beside_its_bar() {
     let mut rig = with("builtins-big", &["reverb", "compressor", "tape", "utility"]);
     open(&mut rig, 0, 0);
     let params = rig.mixer().params.unwrap();
@@ -612,9 +612,10 @@ fn freeze_is_a_big_button_under_the_picture_and_auto_a_switch_beside_its_bar() {
     assert_eq!(param(&rig, 0, 0, "freeze"), Some(0.0));
 
     open(&mut rig, 0, 1);
-    let auto = said(&rig, "Auto");
-    rig.click(auto, NONE);
-    assert_eq!((param(&rig, 0, 1, "auto_makeup"), param(&rig, 0, 1, "makeup")), (Some(1.0), None));
+    let on = said(&rig, "Match");
+    rig.click(on, NONE);
+    assert_eq!(rig.tracks()[0].props.fx[1].matched, moody_model::Match::Due);
+    assert_eq!((param(&rig, 0, 1, "auto_makeup"), param(&rig, 0, 1, "makeup")), (None, None));
 
     // Each head by itself, and one plays at least.
     open(&mut rig, 0, 2);

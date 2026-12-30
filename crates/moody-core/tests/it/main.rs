@@ -51,6 +51,7 @@ mod takes;
 mod templates;
 mod ties;
 mod tomidi;
+mod twosettings;
 mod undo_states;
 mod variations;
 mod versions;

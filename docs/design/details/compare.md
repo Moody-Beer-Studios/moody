@@ -8,7 +8,7 @@ Builder details for the design page's `#compare` (proposed 2026-12-28 for issue 
 
 - **A | B in an fx window's bar**, after the bypass circle (two cells of 18 × 16). The first press on B copies A. The setting
   heard is the fx's in the document; the other is kept beside it and saved with the song. `B` goes between them while an fx's
-  window is in front and it has two. Right click: *Copy A to B*, *Forget B*. A built-in's window is at least 236 wide for
+  window is in front and it has two. Right click: *Copy A to B*, *Forget B*. A built-in's window is at least 248 wide for
   it, and its track chip shows only the dot.
 - **Match** is a switch on the fx's own level row: Make-up (Compressor), Output (Saturator, Amp), Level (the drives). An fx
   without one gets a *Level* row last, −24 to +24 dB; a plug-in has it in a line under its interface. That level is the
@@ -23,19 +23,26 @@ Builder details for the design page's `#compare` (proposed 2026-12-28 for issue 
 
 ## In the code
 
-Built for the first design (PR 437), and what becomes of it:
-
-- `moody-dsp/src/matching.rs` (`Matching`): stays as it is. K-weighted stretches of 100 ms, a reading after 1.5 s, silence and
-  tails left out. The reference (`#reference`) measures the mix with it.
-- `moody-engine/src/compare.rs`, `Engine::compare`: runs both sides, lines them up by the fx's latency and measures them.
-  Match needs that and the reading (`Compared::gain_db`). Its turning of the plain sound (`compare_without`) then goes.
-- Tests: `moody-engine/tests/it/compare.rs`.
+- `moody-model/src/mix.rs`: `FxSlot::level_db` (of an fx with no level of its own), `matched` (`Match::Off`, `Set`, `Due`),
+  `other` (the setting not heard, a `Setting`) and `on_b`. Files of both settings belong to the song.
+- `moody-core/src/twosettings.rs`: `fx.other_setting`, `fx.copy_setting`, `fx.forget_setting`, `fx.match_level`,
+  `fx.set_level`, and `Session::level_matched`, which writes what was heard without a step of undo. A change of a setting makes
+  a `Set` match `Due` again; the level set by hand turns it off. Going to and fro with nothing between leaves no steps.
+- `moody-dsp/src/fx.rs`: `own_level` and `own_auto` say which parameter is an fx's own level and its old *Auto*.
+- `moody-engine/src/listening.rs` (`Engine::listen_to`, `listen_anew`, `louder`): what goes in, kept as late as the fx, beside
+  what comes out, both measured by `moody-dsp/src/matching.rs`: K-weighted stretches of 100 ms, a reading after 1.5 s, silence
+  and tails left out.
+- `moody-ui/src/mixer/compare.rs`: *A | B*, the foot with *Level*, and `tick_matching`, which listens to every `Due` fx that
+  is not bypassed. An fx whose level does not carry all that comes out (a mix below 100 %, the overdrive's clean) is heard up
+  to three times more, and from the second on the part beside the level is reckoned with (`wanted_level`).
+- `moody-draw/src/kit/twosettings.rs` draws the two cells; `fxview/rows.rs` (`matching`) puts *Match* on the row.
+- `B` (`fx.go_between`) goes between the settings of the front-most fx window that has two.
+- *Auto* that is on stays lit in *Match*'s place; a click gives way to *Match*. On the monitor's fx and on a board's pedals
+  *Auto* stays as it was, and there is neither *Match* nor *A | B*.
+- Tests: `moody-engine/tests/it/listening.rs`, `moody-core/tests/it/twosettings.rs`, `moody-ui/tests/it/window/compare.rs`.
 
 ## To build
 
-- A level on `FxSlot` for the fx without one, and the other setting: the document's format changes, and a render has both.
-- Going from A to B: 10 ms, as a bypass, without a click; for a plug-in its state is set, which may take longer.
-- Match in the engine: measured again after a change, the level's change in the same undo step as the setting's.
-- The line and the switches in the kit, actions `fx.other_setting` and `fx.match_level`, the docs' effects page.
-- The rig should assert: B begins as A; going between them changes the document and undoes; a level set by hand turns Match
-  off; a song with Auto renders as before.
+- In the window of a plug-in's own interface (macOS, `moody-plugins/src/window/mac.rs`): *A | B* after the bypass circle, and
+  a line of 24 under the interface with *Level*, its bar and *Match*. `EditorBar` says what they show, `Tick` brings the
+  presses. The mock's `abplug` shows it.

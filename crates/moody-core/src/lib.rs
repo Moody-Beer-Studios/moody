@@ -54,6 +54,7 @@ pub mod templates;
 pub mod ties;
 pub mod tomidi;
 pub mod transients;
+pub mod twosettings;
 pub mod versions;
 mod visibility;
 pub mod warp;

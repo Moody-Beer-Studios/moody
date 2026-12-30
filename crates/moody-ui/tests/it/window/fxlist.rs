@@ -131,7 +131,10 @@ fn a_right_click_on_a_line_of_the_headers_list_opens_that_fxs_menu_as_in_the_mix
     rig.click(rig.head(0).fx.unwrap().center(), NONE);
     let row = rig.app.fx_list_layout().unwrap().rows[1].rect;
     rig.right_click(row.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.replace", "fx.toggle_bypass", "fx.remove"]);
+    assert_eq!(
+        rig.menu_ids(),
+        ["fx.open_window", "fx.replace", "fx.toggle_bypass", "fx.other_setting", "fx.match_level", "fx.remove"]
+    );
     assert!(rig.app.fx_list_layout().is_none(), "the list makes way for the menu");
     rig.look_at("menu", rig.app.context_menu_rect().unwrap().union(rig.head(0).rect).expand(6.0));
     rig.choose("Bypass fx or turn it back on");

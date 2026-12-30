@@ -20,6 +20,7 @@ mod assistant;
 mod automation;
 mod board;
 mod comments;
+mod compare;
 mod controller;
 mod cues;
 mod editing;

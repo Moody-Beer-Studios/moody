@@ -11,7 +11,7 @@
 use super::*;
 use crate::gestures::Kind;
 use crate::gestures::mixer as places;
-use crate::kit::{button, tag};
+use crate::kit::{button, tag, twosettings};
 use crate::pointer::Part;
 use crate::versionlist::At;
 use eframe::egui::Vec2;
@@ -22,6 +22,8 @@ pub(crate) const TOGGLE_WINDOWS: &str = "fx.toggle_windows";
 const HOST_H: f32 = fxwindow::BAR_H;
 /// The tallest a window is: an EQ's rows scroll under its picture.
 const MOST_H: f32 = fxwindow::MOST_H;
+/// The least a window with *A | B* in its bar is wide.
+const SETTINGS_W: f32 = 248.0;
 /// Room at the left of a window of its own's bar for the system's lights.
 const OWN_LIGHTS_W: f32 = 76.0;
 
@@ -59,6 +61,8 @@ pub struct FxWindowLayout {
     pub rect: Rect,
     pub bar: Rect,
     pub bypass: Rect,
+    /// *A | B* after it, on what has settings to compare.
+    pub settings: Option<Rect>,
     pub close: Rect,
     /// The fx's name and its arrow, which ask what replaces it.
     pub name: Rect,
@@ -98,10 +102,11 @@ impl App {
             let bypass = Rect::from_center_size(pos2(room.left() + lights + 9.0, bar.center().y), vec2(18.0, 18.0));
             // The system's frame closes it: no cross of its own.
             let close = Rect::from_min_size(pos2(bar.right() - 4.0, bar.top()), Vec2::ZERO);
-            let name = name_of(bar, bypass, window.name_w);
+            let settings = self.settings_of(fx).map(|_| fxwindow::settings_rect(bar, bypass));
+            let name = name_of(bar, bypass, settings, window.name_w);
             let version = self.version_after(fx, name);
             let midi = self.learn_button(fx, bar, window.chip_x);
-            return Some(FxWindowLayout { fx, rect: room, bar, bypass, close, name, version, midi, params });
+            return Some(FxWindowLayout { fx, rect: room, bar, bypass, settings, close, name, version, midi, params });
         }
         let board = self.find_fx(fx).is_some_and(|(_, slot)| moody_core::board::is_board(&slot));
         let (w, most) = match board {
@@ -115,15 +120,17 @@ impl App {
         let above = whole.list.top() - whole.rect.top();
         // A picture beside the rows (a Drum machine's pads) is seen whole.
         let beside = whole.view.filter(|v| v.right() < whole.list.left()).map_or(0.0, |v| v.bottom() + 8.0 - whole.rect.top());
-        let h = (above + whole.list_h + 4.0).max(beside).min(most - HOST_H);
+        let foot = if whole.foot.is_some() { twosettings::FOOT_H } else { 0.0 };
+        let h = (above + whole.list_h + 4.0 + foot).max(beside).min(most - HOST_H);
         let params = if h < most - HOST_H { self.params_layout_at(fx, panel(h), window.scroll, true) } else { whole };
         let rect = Rect::from_min_max(pos, params.rect.max);
         let bar = Rect::from_min_size(pos, vec2(w, HOST_H));
         let (bypass, close) = fxwindow::bar_buttons(bar, self.closes_left());
-        let name = name_of(bar, bypass, window.name_w);
+        let settings = self.settings_of(fx).map(|_| fxwindow::settings_rect(bar, bypass));
+        let name = name_of(bar, bypass, settings, window.name_w);
         let version = self.version_after(fx, name);
         let midi = self.learn_button(fx, bar, window.chip_x);
-        Some(FxWindowLayout { fx, rect, bar, bypass, close, name, version, midi, params })
+        Some(FxWindowLayout { fx, rect, bar, bypass, settings, close, name, version, midi, params })
     }
 
     /// The button that learns MIDI in `bar`, before the chip at `chip` from its left.
@@ -145,6 +152,8 @@ impl App {
             Some(moody_model::board::BOARD) => board::BOARD_W,
             Some(moody_dsp::fx::drums::NAME) => DRUMS_WINDOW_W,
             Some(moody_core::drums::PIANO) => PIANO_WINDOW_W,
+            // Room for *A | B* beside the name.
+            _ if self.settings_of(fx).is_some() => self.panel_w(fx).max(SETTINGS_W),
             _ => self.panel_w(fx),
         }
     }
@@ -394,7 +403,7 @@ impl App {
             let Some(layout) = self.fx_window_layout(n) else { continue };
             let pointer = self.pointer_in(Part::FxWindows, layout.rect);
             if let Some(p) = pointer.over.filter(|_| pointer.secondary) {
-                right = Some((p, layout.params.clone()));
+                right = Some((p, layout.clone()));
             }
             if let Some(p) = pointer.press() {
                 press = Some((n, p, layout.clone()));
@@ -436,6 +445,7 @@ impl App {
             for (at, rect) in buttons {
                 self.version_tip(&pointer, layout.fx, at, rect);
             }
+            self.settings_tips(&pointer, layout);
             if let Some(rect) = layout.midi {
                 let says = "Control by MIDI: press a value, then turn a knob for it";
                 self.tip(&pointer, rect, says.to_string(), crate::mixer::LEARN);
@@ -449,8 +459,14 @@ impl App {
                 self.finish_level_edit(true);
             }
         }
-        if let Some((p, params)) = right {
-            self.right_in_panel(&params, p, pointer.now);
+        if let Some((p, layout)) = right {
+            match layout.settings.is_some_and(|r| r.contains(p)) {
+                true => {
+                    self.did(places::WINDOW_SETTINGS, Kind::Right);
+                    self.open_context_on(p, crate::context::Target::Settings(layout.fx));
+                }
+                false => self.right_in_panel(&layout.params, p, pointer.now),
+            }
         }
         if let Some((n, p, layout)) = press {
             self.mixer.board_keys = None;
@@ -530,6 +546,9 @@ impl App {
         } else if layout.bypass.contains(p) {
             self.did(places::WINDOW_BYPASS, Kind::Click);
             self.act("fx.toggle_bypass", json!({ "fx": layout.fx.to_string() }));
+        } else if let Some(cells) = layout.settings.filter(|r| r.contains(p)).map(twosettings::cells) {
+            self.did(places::WINDOW_SETTINGS, Kind::Click);
+            self.press_setting(layout.fx, p.x >= cells[1].left());
         } else if layout.name.contains(p) {
             self.did(places::WINDOW_NAME, Kind::Click);
             let open = self
@@ -594,6 +613,10 @@ impl App {
         // The switch: green while the fx works, a yellow ring while it is bypassed.
         let dot = layout.bypass.center();
         crate::kit::button::bypass(painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
+        if let (Some(rect), Some(settings)) = (layout.settings, self.settings_of(layout.fx)) {
+            let state = twosettings::cells(rect).map(|r| crate::kit::State::hovered(r, hover));
+            twosettings::letters(painter, &t, rect, settings.on_b, settings.two, state);
+        }
         // The fx's name after it, and the track it is on as a chip at the end, before a cross there.
         let (owner, colour) = (self.fx_place_name(chain, layout.fx), self.fx_place_colour(chain));
         let end = if self.closes_left() { layout.bar.right() } else { layout.close.left() } - 4.0;
@@ -605,12 +628,14 @@ impl App {
             title: &title,
             owner: &owner,
             colour,
+            narrow: layout.settings.is_some() && !own,
             version_w: version.map_or(0.0, |(_, r)| r.width() + 2.0),
             learns: self.monitor_slot(layout.fx).is_none(),
             lit: hover.is_some_and(|p| layout.name.contains(p)),
             open,
         };
-        let (name_w, chip) = fxwindow::draw_title(painter, &t, layout.bar, fxwindow::name_left(layout.bypass), end, &title);
+        let (name_w, chip) =
+            fxwindow::draw_title(painter, &t, layout.bar, fxwindow::name_left(layout.bypass, layout.settings), end, &title);
         self.mixer.windows.open[n].name_w = name_w;
         self.mixer.windows.open[n].chip_x = chip - layout.bar.left();
         if let Some(rect) = self.learn_button(layout.fx, layout.bar, chip - layout.bar.left()) {
@@ -682,6 +707,6 @@ pub(crate) struct Replacing {
 }
 
 /// The button of a window's name in `bar`, after its switch, `w` wide as it was drawn.
-fn name_of(bar: Rect, bypass: Rect, w: f32) -> Rect {
-    fxwindow::name_rect(bar, fxwindow::name_left(bypass), w)
+fn name_of(bar: Rect, bypass: Rect, settings: Option<Rect>, w: f32) -> Rect {
+    fxwindow::name_rect(bar, fxwindow::name_left(bypass, settings), w)
 }

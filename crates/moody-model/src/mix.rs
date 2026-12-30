@@ -27,6 +27,57 @@ pub struct FxSlot {
     /// What MIDI plays of it (design page `#midilearn`); a pedal board's are in its graph.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ties: Vec<Tie>,
+    /// Its level, after it (design page `#compare`): of one that has no level of its own.
+    #[serde(default, skip_serializing_if = "is_unity")]
+    pub level_db: f64,
+    /// Whether its level is matched to what goes into it.
+    #[serde(default, skip_serializing_if = "Match::is_off")]
+    pub matched: Match,
+    /// The other of its two settings, A and B, once it has two: kept, and not heard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<Box<Setting>>,
+    /// The setting heard, which is the slot's own, is B.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_b: bool,
+}
+
+/// Whether an fx's level is matched, so that it comes out as loud as what goes in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Match {
+    #[default]
+    Off,
+    /// The level stands as it was matched.
+    Set,
+    /// A setting changed since: it listens again once there is sound.
+    Due,
+}
+
+impl Match {
+    pub fn is_off(&self) -> bool {
+        *self == Match::Off
+    }
+}
+
+/// One of an fx's two settings: all of a slot that is set, but for what plays it by MIDI, which
+/// goes by the values' names and so plays both.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Setting {
+    pub kind: FxKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<Box<Board>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pads: Vec<Pad>,
+    #[serde(default, skip_serializing_if = "is_unity")]
+    pub level_db: f64,
+    #[serde(default, skip_serializing_if = "Match::is_off")]
+    pub matched: Match,
+}
+
+pub(crate) fn is_unity(db: &f64) -> bool {
+    *db == 0.0
 }
 
 /// A pad of a Drum machine. Its key and name are the track's drum map: the rows of the drum
@@ -188,7 +239,47 @@ impl FxKind {
 
 impl FxSlot {
     pub fn new(kind: FxKind) -> Self {
-        Self { id: FxId::new(), kind, bypass: false, file: None, board: None, pads: Vec::new(), ties: Vec::new() }
+        Self {
+            id: FxId::new(),
+            kind,
+            bypass: false,
+            file: None,
+            board: None,
+            pads: Vec::new(),
+            ties: Vec::new(),
+            level_db: 0.0,
+            matched: Match::Off,
+            other: None,
+            on_b: false,
+        }
+    }
+
+    /// The setting heard.
+    pub fn setting(&self) -> Setting {
+        Setting {
+            kind: self.kind.clone(),
+            file: self.file.clone(),
+            board: self.board.clone(),
+            pads: self.pads.clone(),
+            level_db: self.level_db,
+            matched: self.matched,
+        }
+    }
+
+    /// Hears the other setting, and keeps this one in its place: a copy of this one where there
+    /// was none.
+    pub fn go_between(&mut self) {
+        let was = self.setting();
+        let Setting { kind, file, board, pads, level_db, matched } = self.other.take().map_or_else(|| was.clone(), |s| *s);
+        (self.kind, self.file, self.board, self.pads) = (kind, file, board, pads);
+        (self.level_db, self.matched) = (level_db, matched);
+        (self.other, self.on_b) = (Some(Box::new(was)), !self.on_b);
+    }
+
+    /// The other setting as a slot, by an id of its own (`FxId::of_other`).
+    pub fn other_slot(&self) -> Option<FxSlot> {
+        let Setting { kind, file, board, pads, level_db, matched } = self.other.as_deref()?.clone();
+        Some(FxSlot { id: self.id.of_other(), file, board, pads, level_db, matched, ..FxSlot::new(kind) })
     }
 
     /// A board's graph, In straight to Out where it has none.
@@ -228,6 +319,23 @@ impl FxSlot {
                 })
                 .collect(),
             (FxKind::Builtin { .. }, None) => Vec::new(),
+        }
+    }
+
+    /// The plug-ins' stored settings of both its settings, the other's by its own ids.
+    pub fn states(&self) -> Vec<(FxId, Option<String>)> {
+        let own = |slot: &FxSlot| slot.plugins().into_iter().map(|(id, s)| (id, s.clone())).collect::<Vec<_>>();
+        let mut all = own(self);
+        all.extend(self.other_slot().iter().flat_map(own));
+        all
+    }
+
+    /// As `plugins_mut`, for both its settings.
+    pub fn states_mut(&mut self, mut f: impl FnMut(FxId, &mut Option<String>)) {
+        self.plugins_mut(&mut f);
+        if let Some(mut slot) = self.other_slot() {
+            slot.plugins_mut(f);
+            self.other = Some(Box::new(slot.setting()));
         }
     }
 

@@ -1524,6 +1524,16 @@ impl Plugins {
         inner.stored_at = Some(session.revision());
     }
 
+    /// Has the settings of these stored with the next `store_states`, changed or not.
+    pub fn write_down(&mut self, ids: &[FxId]) {
+        let mut inner = self.inner.borrow_mut();
+        for id in ids {
+            if let Some(live) = inner.live.get_mut(id) {
+                live.dirty = true;
+            }
+        }
+    }
+
     /// Why the plug-in of `slot` does not run, if it cannot: not installed, not an effect,
     /// failed to load, the helper process it ran in is gone for good, or its helper lives and
     /// does not respond (which may pass). `None` for one that runs or can, for one that is

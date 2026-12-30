@@ -8,7 +8,7 @@ use super::pair;
 use super::panel::Line;
 use crate::kit::{param, pick};
 use egui::Rect;
-use moody_dsp::fx::{ParamDesc, amp, tape};
+use moody_dsp::fx::{ParamDesc, amp, own_level, tape};
 
 /// The big button, and the room it takes under the picture.
 pub const BIG_H: f32 = 22.0;
@@ -117,6 +117,13 @@ pub fn switches(builtin: &str, desc: &ParamDesc) -> Option<Switches> {
         ("utility", "phase_left") => Some(Switches { title: "Invert", names: &["Left", "Right"], beside: false }),
         _ => None,
     }
+}
+
+/// The switch in the row of `desc` where that is the level Moody matches to what goes into the
+/// built-in: *Match*, or *Auto* while the built-in works it out from its settings.
+pub fn matching(builtin: &str, desc: &ParamDesc, auto: bool) -> Option<Switches> {
+    let names: &[&str] = if auto { &["Auto"] } else { &["Match"] };
+    (own_level(builtin) == Some(desc.name)).then_some(Switches { title: desc.title, names, beside: true })
 }
 
 impl Switches {

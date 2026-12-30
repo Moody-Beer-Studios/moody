@@ -6,7 +6,6 @@ mod ahead;
 mod auto;
 mod capture;
 mod click;
-mod compare;
 #[cfg(target_os = "macos")]
 mod coreaudio;
 pub mod decode;
@@ -18,6 +17,7 @@ pub mod flatten;
 pub mod freeze;
 pub mod inplace;
 mod latency;
+mod listening;
 mod media;
 mod midi;
 mod midi_io;
@@ -41,7 +41,6 @@ mod workgroup;
 
 pub use ahead::{DEFAULT_MS as RENDER_AHEAD_MS, StopMode};
 pub use capture::{CAPTURE_SECS, CaptureSpec, Captured, MIN_PIECE_SECS, capture_bytes};
-pub use compare::Compared;
 pub use device::Load;
 pub use devices::{BUFFERS, Choice, DeviceInfo, DeviceList, RATES, pick};
 pub use ear::{Ear, own_microphone};

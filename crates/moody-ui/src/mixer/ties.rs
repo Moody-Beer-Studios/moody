@@ -461,7 +461,10 @@ impl App {
         }
         match params.switches_of(kind, desc) {
             Some(s) if s.beside => {
-                let auto = fxview::rows::pressed(kind, desc.name, 0, &|_| 0.0).map(|(name, _)| Goal::of(name));
+                // *Match* is no value for a knob, only *Auto* is.
+                let auto = fxview::rows::pressed(kind, desc.name, 0, &|_| 0.0)
+                    .filter(|_| params.auto_level != Some(false))
+                    .map(|(name, _)| Goal::of(name));
                 [Some(Goal::of(desc.name)), auto].into_iter().flatten().collect()
             }
             // Heads are one choice; the phases a switch each.
@@ -884,7 +887,8 @@ impl App {
             typing: false,
             hover,
             open: false,
-            alone: !params.pairs(),
+            beside: params.switches_of(kind, desc),
+            says: self.match_says(params.fx).filter(|_| params.switches_of(kind, desc).is_some()),
             tags: &only,
         };
         let placed = look.tags_in(row);

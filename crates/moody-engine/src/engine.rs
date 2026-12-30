@@ -1111,9 +1111,6 @@ impl Engine {
         if self.kernels.take_planned() {
             self.recompile();
         }
-        if self.rack.comparing.let_go(!self.playing()) {
-            self.recompile();
-        }
         self.referring.started &= !self.playing();
         // The device is gone or runs at another rate: the song waits, as after a lost device.
         if self.referring.heard && !self.reference_fits() {
@@ -1247,23 +1244,24 @@ impl Engine {
         self.recompile();
     }
 
-    /// Compares `fx` with what goes into it, equally loud, or nothing any more
-    /// (`compare.rs`): one at a time, and heard with the fx first. A bypassed fx runs while
-    /// it is compared. Only the plan changes, never the document, and a render has none.
-    pub fn compare(&mut self, fx: Option<FxId>) {
-        if self.rack.comparing.set(fx) {
+    /// Listens to these fx, to set their levels so that each comes out as loud as what goes into
+    /// it (`listening.rs`). Only the plan changes, never what is heard, and a render has none. A
+    /// bypassed one is not run, and so not heard.
+    pub fn listen_to(&mut self, fx: &[FxId]) {
+        if self.rack.listening.set(fx) {
             self.recompile();
         }
     }
 
-    /// Hears the fx compared without it, or with it again. At once, and with no new plan.
-    pub fn compare_without(&mut self, without: bool) {
-        self.rack.comparing.without(without);
+    /// Forgets what was heard of `fx`, whose settings changed: it is listened to anew.
+    pub fn listen_anew(&mut self, fx: FxId) {
+        self.rack.listening.anew(fx);
     }
 
-    /// The fx compared, which side is heard and what matches it.
-    pub fn compared(&self) -> Option<crate::Compared> {
-        self.rack.comparing.now()
+    /// How much louder `fx` comes out, its level included, than what goes into it, dB; none until
+    /// enough was heard.
+    pub fn louder(&self, fx: FxId) -> Option<f64> {
+        self.rack.listening.louder(fx)
     }
 
     /// Lets these tracks hear the input (R-8); an empty list ends it. Only the plan

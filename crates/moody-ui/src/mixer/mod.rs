@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub(crate) mod board;
+pub(crate) mod compare;
 mod detail;
 mod draw;
 mod fromcontrol;
@@ -33,6 +34,7 @@ mod tiepanel;
 mod ties;
 mod window;
 pub use board::{BoardLayout, BoardView, NodeBox};
+pub(crate) use compare::GO_BETWEEN;
 pub(crate) use draw::draw_name_ground;
 pub(crate) use fromcontrol::Plays;
 pub use tiepanel::TiePanelLayout;
@@ -101,6 +103,10 @@ pub(crate) const GESTURES: &[&str] = &[
     "fx.move",
     "fx.copy",
     "fx.set_param",
+    // The menu of A | B in the bar of its window.
+    "fx.copy_setting",
+    "fx.forget_setting",
+    "fx.set_level",
     "fx.set_params",
     "fx.set_values",
     "fx.set_file",
@@ -337,6 +343,11 @@ pub struct ParamsLayout {
     /// The button that shows the version what the rows are of plays, after its name: in the
     /// column's head, or by a board's selected node. A window's is in its bar.
     pub version: Option<Rect>,
+    /// The level after an fx that has none of its own, under its rows.
+    pub foot: Option<compare::Foot>,
+    /// Whether the switch beside the level it has says *Auto* and not *Match*; none where its
+    /// level is not to be matched.
+    pub(crate) auto_level: Option<bool>,
     pub node: u32,
     /// An EQ's: what is under its curve, of the band held. Its rows are that band's values.
     pub eq: Option<crate::fxview::eqface::EqFace>,
@@ -370,14 +381,16 @@ impl ParamsLayout {
 
     /// The switches in the row of `desc` of `builtin`. A pedal board has a row for each value.
     pub(crate) fn switches_of(&self, builtin: &str, desc: &ParamDesc) -> Option<fxview::rows::Switches> {
-        self.pairs().then(|| fxview::rows::switches(builtin, desc)).flatten()
+        let matching = || fxview::rows::matching(builtin, desc, self.auto_level?);
+        self.pairs().then(|| matching().or_else(|| fxview::rows::switches(builtin, desc))).flatten()
     }
 
     /// The field `desc` is typed in, in its row or in the row it shares.
     pub(crate) fn value_field(&self, desc: &ParamDesc) -> Option<Rect> {
         let own = self.rows.iter().find(|(n, _)| *n == desc.name);
         let shared = || self.rows.iter().find(|(n, _)| crate::fxview::pair::holds(n, desc.name));
-        own.or_else(shared).map(|(_, r)| crate::kit::param::value_rect(*r))
+        let foot = self.foot.filter(|_| desc.name == compare::LEVEL.name).map(|f| f.row);
+        foot.or(own.or_else(shared).map(|(_, r)| *r)).map(crate::kit::param::value_rect)
     }
 }
 
@@ -678,6 +691,8 @@ pub(crate) struct Mixer {
     pub scroll_x: f32,
     /// The built-ins' windows (`window.rs`).
     pub(crate) windows: window::FxWindows,
+    /// The fx whose levels are being matched (`compare.rs`).
+    pub(crate) listening: compare::Listening,
     /// What the detail column showed before the last click on an fx or a thumbnail: a
     /// double click puts it back.
     was_open: Option<FxId>,
@@ -763,6 +778,7 @@ impl Default for Mixer {
             own: None,
             scroll_x: 0.0,
             windows: Default::default(),
+            listening: compare::Listening::default(),
             was_open: None,
             press: MixPress::None,
             pointed: None,
@@ -1403,6 +1419,7 @@ impl App {
         }
         if let Some((fx, desc)) = edit.param {
             match &desc.parse(edit.text.text()) {
+                Some(value) if desc.name == compare::LEVEL.name => self.set_fx_level(fx, *value),
                 Some(value) => self.act("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": value })),
                 None => self.message = format!("not a value for {}: \"{}\"", desc.title, edit.text.text()),
             }

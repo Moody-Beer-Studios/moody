@@ -524,6 +524,9 @@ fn field_name(path: &[Seg], kind: &str) -> String {
         "gain_db" if kind == "track" => "Volume".to_string(),
         "gain_db" => "Gain".to_string(),
         "bypass" => "Bypass".to_string(),
+        "level_db" => "Level".to_string(),
+        "matched" => "Matched level".to_string(),
+        "other" => "Other setting".to_string(),
         other => {
             let mut s = other.replace('_', " ");
             if let Some(c) = s.get_mut(0..1) {

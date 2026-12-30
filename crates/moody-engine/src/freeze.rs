@@ -81,6 +81,8 @@ fn own_key(project: &Project, track: &Track) -> String {
         }
         // The chain's bypass is each fx's in the file; a track without it keys as before.
         slot.bypass = track.props.fx_out(slot);
+        // What is not heard of it: its other setting, and that its level was matched.
+        (slot.other, slot.on_b, slot.matched) = (None, false, moody_model::Match::Off);
     }
     let files: Vec<&str> =
         track.items().filter_map(|i| i.source()).filter_map(|s| project.source(s)).map(|s| s.hash.as_str()).collect();

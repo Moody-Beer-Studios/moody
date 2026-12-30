@@ -984,9 +984,10 @@ impl Processor {
             }
             instance.reset();
             fx.wet.forget();
-            if let Some((side, _)) = &fx.compare {
+            fx.levelled.forget();
+            if let Some((listener, _)) = &fx.listener {
                 // SAFETY: as the fx's own cell.
-                unsafe { side.get() }.jump();
+                unsafe { listener.get() }.jump();
             }
         }
         // What follows the rings is the device's processor's.
@@ -2669,20 +2670,51 @@ fn switched(fx: &PlanFx, instance: &mut dyn moody_dsp::fx::Fx, wet: f32) {
     }
 }
 
-/// Keeps what goes into an fx that is compared with it (`compare.rs`).
+/// Keeps what goes into an fx whose level is being matched (`listening.rs`).
 fn keep_plain(fx: &PlanFx, l: &[f32], r: Option<&[f32]>) {
-    if let Some((side, latency)) = &fx.compare {
+    if let Some((listener, latency)) = &fx.listener {
         // SAFETY: the processor's thread runs the plan, one cell at a time.
-        unsafe { side.get() }.keep(l, r, *latency);
+        unsafe { listener.get() }.keep(l, r, *latency);
     }
 }
 
-/// Puts what went into an fx that is compared in the place of what came out, if that is heard.
-fn choose_side(fx: &PlanFx, l: &mut [f32], r: Option<&mut [f32]>, step: f32) {
-    if let Some((side, _)) = &fx.compare {
+/// Measures what came out of it, once it is heard whole.
+fn hear_out(fx: &PlanFx, l: &[f32], r: Option<&[f32]>, whole: bool) {
+    if let Some((listener, _)) = &fx.listener
+        && whole
+    {
         // SAFETY: as `keep_plain`.
-        unsafe { side.get() }.choose(l, r, step);
+        unsafe { listener.get() }.hear(l, r);
     }
+}
+
+/// Gives what came out of an fx its level, gliding to a new one frame by frame.
+fn set_level(fx: &PlanFx, l: &mut [f32], r: Option<&mut [f32]>, step: f32) {
+    let [mut at] = fx.levelled.get();
+    if at.is_nan() {
+        at = fx.level;
+    }
+    if at == fx.level {
+        if at != 1.0 {
+            l.iter_mut().chain(r.into_iter().flatten()).for_each(|x| *x *= at);
+        }
+    } else {
+        // As fast as a bypass, however far it is.
+        let step = step * (fx.level - at).abs().max(1.0);
+        let from = at;
+        let glide = |x: &mut [f32]| {
+            x.iter_mut().fold(from, |at, x| {
+                let at = toward(at, fx.level, step);
+                *x *= at;
+                at
+            })
+        };
+        at = glide(l);
+        if let Some(r) = r {
+            glide(r);
+        }
+    }
+    fx.levelled.set([at]);
 }
 
 fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], notes: Option<(usize, &[MidiEvent], u32)>, dry: &mut Dry) {
@@ -2702,17 +2734,19 @@ fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], notes: Option<(usiz
         keep_plain(fx, l, Some(r));
         if wet == to {
             instance.process(l, r);
+            set_level(fx, l, Some(r), dry.step);
         } else {
             dry.l[..n].copy_from_slice(l);
             dry.r[..n].copy_from_slice(r);
             ease(l, wet, to, dry.step);
             ease(r, wet, to, dry.step);
             instance.process(l, r);
+            set_level(fx, l, Some(r), dry.step);
             crossfade(l, &dry.l[..n], wet, to, dry.step);
             let wet = crossfade(r, &dry.r[..n], wet, to, dry.step);
             switched(fx, instance.as_mut(), wet);
         }
-        choose_side(fx, l, Some(r), dry.step);
+        hear_out(fx, l, Some(r), wet == to);
     }
 }
 
@@ -2733,14 +2767,16 @@ fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], notes: Opt
         keep_plain(fx, x, None);
         if wet == to {
             instance.process_mono(x, spare);
+            set_level(fx, x, None, dry.step);
         } else {
             dry.l[..n].copy_from_slice(x);
             ease(x, wet, to, dry.step);
             instance.process_mono(x, spare);
+            set_level(fx, x, None, dry.step);
             let wet = crossfade(x, &dry.l[..n], wet, to, dry.step);
             switched(fx, instance.as_mut(), wet);
         }
-        choose_side(fx, x, None, dry.step);
+        hear_out(fx, x, None, wet == to);
     }
 }
 

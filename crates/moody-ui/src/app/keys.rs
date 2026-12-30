@@ -119,6 +119,7 @@ impl App {
             id if id.starts_with("trackpad.") => self.trackpad_command(id, &args),
             id if id.starts_with("render.") => self.render_command(id, &args),
             "monitor.add_fx" | "monitor.remove_fx" | "monitor.toggle_fx_bypass" => self.monitor_fx_command(id, &args),
+            crate::mixer::GO_BETWEEN => self.go_between(),
             crate::referencewindow::TOGGLE => self.toggle_reference(),
             crate::referencewindow::WINDOW => self.toggle_lower(Lower::Reference),
             crate::referencewindow::ADD => self.add_reference_command(args["file"].as_str().unwrap_or_default()),

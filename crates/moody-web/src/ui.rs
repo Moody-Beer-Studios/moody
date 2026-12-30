@@ -707,6 +707,7 @@ pub extern "C" fn ui_frame(time: f64) -> u32 {
                 title: u.builtin.title,
                 owner: &u.owner,
                 colour: Some(egui::Color32::from_rgb(colour[0], colour[1], colour[2])),
+                narrow: false,
                 version_w: 0.0,
                 learns: false,
                 lit: false,
