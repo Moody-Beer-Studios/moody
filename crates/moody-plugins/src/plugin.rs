@@ -32,7 +32,7 @@ use clap_sys::version::clap_version_is_compatible;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::bundle::{self, Bundle};
-use crate::editor::{Editor, EditorBar, Place};
+use crate::editor::{BarPress, Editor, EditorBar, Place};
 use crate::handle::{AudioHalf, Backend, PluginFx, from_port, to_port};
 use crate::host::{Host, Requests, Waker, as_audio};
 use crate::loaded::Loaded;
@@ -90,6 +90,8 @@ pub struct Tick {
     /// What was chosen in the menu under the host bar's name to take the plug-in's place:
     /// a kind for `fx.replace`.
     pub replace: Option<String>,
+    /// What was pressed of its settings and its level, in order.
+    pub presses: Vec<BarPress>,
     /// Keys pressed with ⌘ in its editor window that the plug-in did not use, as the keymap
     /// writes them (`cmd+s`): Moody's own. Only from an editor in a helper process; in this
     /// one they go on to the menu bar by themselves.
@@ -689,6 +691,7 @@ impl ClapHandle {
             bypass: 0,
             keys: Vec::new(),
             replace: None,
+            presses: Vec::new(),
         };
         while let Ok(change) = self.flush_changes.pop().or_else(|_| self.changes.pop()) {
             tick.param_changes.push(change);

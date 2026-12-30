@@ -128,12 +128,11 @@ impl Vst3Handle {
             let size = if ok { ((size.right - size.left) as u32, (size.bottom - size.top) as u32) } else { FALLBACK_SIZE };
             (size, view.canResize() == kResultTrue)
         };
-        let window = match EditorWindow::new(title, size, place, Rc::new(Calls(view.clone())), self.link().waker()) {
+        let window = match EditorWindow::new(title, size, place, bar, Rc::new(Calls(view.clone())), self.link().waker()) {
             Ok(window) => window,
             Err(e) => return fail(&view, e.0),
         };
         window.set_resizable(resizable, None);
-        window.set_bar(bar);
         // SAFETY: attached on the UI thread with our window's content view, which lives until
         // after `removed`.
         if unsafe { view.attached(window.parent(), platform) } != kResultOk {
@@ -185,6 +184,7 @@ impl Vst3Handle {
         }
         tick.space += editor.window.take_space();
         tick.bypass += editor.window.take_bypass();
+        tick.presses.extend(editor.window.take_presses());
         tick.replace = editor.window.take_replace().or(tick.replace.take());
         tick.keys.extend(editor.window.take_keys());
         if let Some(size) = asks.resize {

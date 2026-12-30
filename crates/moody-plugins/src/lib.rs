@@ -28,7 +28,7 @@ mod setlist;
 mod vst3;
 mod window;
 
-pub use editor::{BarChoice, EditorBar, Place};
+pub use editor::{BarChoice, BarLevel, BarPress, BarSettings, EditorBar, Place};
 pub use handle::{PluginFx, PluginHandle, describe_bundle, format_of};
 pub use host::Waker;
 pub use info::{ParamInfo, PluginInfo, PortInfo};

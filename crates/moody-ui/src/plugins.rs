@@ -107,6 +107,9 @@ impl App {
         for (fx, kind) in self.plugins.take_editor_replaces() {
             self.act("fx.replace", json!({ "fx": fx.to_string(), "kind": kind }));
         }
+        for (fx, press) in self.plugins.take_editor_presses() {
+            self.press_in_editor(fx, press);
+        }
         for (fx, _) in self.plugins.open_editors() {
             self.tell_editor_bar(fx);
         }
@@ -190,8 +193,35 @@ impl App {
             on: rgba(t.meter),
             off: rgba(t.accent),
             replace: self.bar_replacements(fx),
+            settings: self.settings_of(fx).map(|s| moody_plugins::BarSettings { two: s.two, on_b: s.on_b }),
+            level: self.session.can_match(fx).then(|| moody_plugins::BarLevel {
+                db: self.fx_level(fx),
+                most: moody_core::twosettings::LEVEL_MOST,
+                matched: self.is_matched(fx),
+                says: self.match_says(fx).unwrap_or_default().to_owned(),
+            }),
+            groove: rgba(t.groove),
+            lit_ink: rgba(t.bg),
         };
         self.plugins.set_editor_bar(fx, &bar);
+    }
+
+    /// What was pressed of the settings or the level of `fx` in its editor's window.
+    fn press_in_editor(&mut self, fx: FxId, press: moody_plugins::BarPress) {
+        use moody_plugins::BarPress;
+        let slot = json!({ "fx": fx.to_string() });
+        match press {
+            BarPress::Other => self.act("fx.other_setting", slot),
+            BarPress::Copy => self.act("fx.copy_setting", slot),
+            BarPress::Forget => self.act("fx.forget_setting", slot),
+            BarPress::Match => self.act("fx.match_level", slot),
+            BarPress::Level { db, done } => {
+                self.drag_fx_level(fx, db);
+                if done {
+                    self.session.commit_preview();
+                }
+            }
+        }
     }
 
     /// What the menu under an editor bar's name offers to take the place of `fx`: what the

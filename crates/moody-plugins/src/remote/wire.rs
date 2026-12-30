@@ -8,7 +8,7 @@ use moody_model::PluginFormat;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{EditorLook, EditorTry};
-use crate::editor::{EditorBar, Place};
+use crate::editor::{BarPress, EditorBar, Place};
 use crate::plugin::ParamChange;
 use crate::{ParamInfo, PluginInfo};
 
@@ -180,6 +180,8 @@ pub enum News {
         /// What was chosen under the host bar's name to take the plug-in's place.
         #[serde(default)]
         replace: Option<String>,
+        #[serde(default)]
+        presses: Vec<BarPress>,
     },
     /// Whether the editor is open and shown, and where its window is, when either changed
     /// by itself: the user moved the window, the plug-in hid its editor.

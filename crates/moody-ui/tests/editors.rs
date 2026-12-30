@@ -144,7 +144,7 @@ mod mac {
         assert!(rig.app.message().is_empty(), "{}", rig.app.message());
 
         // Space that the plug-in does not use plays and stops, as in the window.
-        let view = window.contentView().unwrap().subviews().objectAtIndex(0);
+        let view = window.contentView().unwrap().subviews().objectAtIndex(0).subviews().objectAtIndex(0);
         let space = || {
             let text = objc2_foundation::NSString::from_str(" ");
             objc2_app_kit::NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
@@ -181,7 +181,8 @@ mod mac {
         // The switch comes after the system's lights: 6 points on, 4 in, 9 to its middle.
         let zoom = window.standardWindowButton(objc2_app_kit::NSWindowButton::ZoomButton).unwrap().frame();
         let at = objc2_foundation::NSPoint::new(zoom.origin.x + zoom.size.width + 19.0, frame.height - title_h / 2.0);
-        let press = objc2_app_kit::NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        let press = |at| {
+            objc2_app_kit::NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
             objc2_app_kit::NSEventType::LeftMouseDown,
             at,
             objc2_app_kit::NSEventModifierFlags::empty(),
@@ -192,8 +193,9 @@ mod mac {
             1,
             1.0,
         )
-        .unwrap();
-        whole.hitTest(at).unwrap().mouseDown(&press);
+        .unwrap()
+        };
+        whole.hitTest(at).unwrap().mouseDown(&press(at));
         rig.wait(0.05);
         assert!(rig.tracks()[0].props.fx.iter().find(|s| s.id == fx).unwrap().bypass);
         assert!(!rig_bar(&rig, fx).works);
@@ -201,6 +203,23 @@ mod mac {
         rig.wait(0.05);
         assert!(!rig.tracks()[0].props.fx.iter().find(|s| s.id == fx).unwrap().bypass);
         assert!(rig_bar(&rig, fx).works);
+
+        // B in the bar begins a second setting, and Match in the line under the editor waits for
+        // the song to play; each is a step back.
+        let slot = |rig: &Rig| rig.tracks()[0].props.fx.iter().find(|s| s.id == fx).unwrap().clone();
+        let b = objc2_foundation::NSPoint::new(at.x + 44.0, at.y);
+        whole.hitTest(b).unwrap().mouseDown(&press(b));
+        rig.wait(0.05);
+        assert!(slot(&rig).on_b && rig_bar(&rig, fx).settings.is_some_and(|s| s.two && s.on_b));
+        let on_match = objc2_foundation::NSPoint::new(69.0, 12.0);
+        whole.hitTest(on_match).unwrap().mouseDown(&press(on_match));
+        rig.wait(0.05);
+        assert_eq!(slot(&rig).matched, moody_model::Match::Due);
+        assert_eq!(rig_bar(&rig, fx).level.map(|l| l.says).as_deref(), Some("play to match"));
+        rig.key(Key::Z, CMD);
+        rig.key(Key::Z, CMD);
+        rig.wait(0.05);
+        assert!(!slot(&rig).on_b && slot(&rig).matched.is_off());
 
         // The command closes it; it opens again; and goes with its slot.
         rig.key(Key::K, CMD);
