@@ -1,7 +1,7 @@
-<article data-area="Editor" data-status="proposal" data-date="2026-12-29">
+<article data-area="Editor" data-status="decided" data-date="2026-12-29">
 <h1>A played groove on another part</h1>
 <p class="line">Copy the feel of something you played, and put it on a part that was programmed.</p>
-<div class="tries"><button class="chipbtn" data-demo="groove">Applying a groove</button><button class="chipbtn" data-demo="groovecopy">Copying one</button><button class="chipbtn" data-demo="groovetiming">Timing only</button><button class="chipbtn" data-demo="groovewas">As it was</button></div>
+<div class="tries"><button class="chipbtn" data-demo="groove">Applying a groove</button><button class="chipbtn" data-demo="groovecopy">Copying one</button><button class="chipbtn" data-demo="groovetiming">Timing only</button><button class="chipbtn" data-demo="groovewas">As it was</button><button class="chipbtn" data-demo="grooveaudio">On a recording</button></div>
 <div class="what"><ul>
 <li><b>Copy groove</b> is in an item’s right-click menu. It takes how early or late, and how hard, each beat was played. The item itself does not change. Only want the hats? Select those notes in the Editor and copy the groove there.</li>
 <li><b>It works on MIDI and on recordings.</b> In a recording Moody uses the hits it already finds, and how loud each one is.</li>
@@ -10,11 +10,13 @@
 <li><b>Repeats</b> starts on the length of what you copied, in whole bars: a 2-bar loop starts on <i>Every 2 bars</i>. Anything longer than 4 bars is averaged into 4. Choose a shorter one, and the rounds are averaged: handy for a 1-bar beat played eight times.</li>
 <li><b>Grid</b> starts on 1/8 or 1/16, whichever the playing fits.</li>
 <li><b>Flams, strums and rolls stay together,</b> and a quiet hat stays under a loud snare.</li>
-<li><b>On a recording only the timing is applied.</b> The hits move by stretching the sound between them, as <i>Quantize transients</i> does. Loudness stays as recorded.</li>
+<li><b>A groove longer than the part</b> is used from its first bar, and the rest is left out. A shorter one comes round until the part ends.</li>
+<li><b>On a recording</b> the hits move by stretching the sound between them, as <i>Quantize transients</i> does. <b>Accents on the recording too</b> is a switch, off to begin with. Turned on, each hit gets louder or softer through the item’s gain line, so you can still change it by hand.</li>
+<li><b>The window does not hold you up.</b> Play, or change something else: that is done to the part as it was, and the groove goes on again.</li>
 <li><b>Apply</b> is one undo step. <i>Cancel</i> leaves the part as it was.</li>
 </ul></div>
-<h2>Open questions</h2><ul class="todo">
-<li>One copied groove at a time, as drawn, or also a list of named grooves kept with the song?</li>
-<li>Should accents also change the volume of a recording, hit by hit?</li>
+<h2>Decided</h2><ul class="decided">
+<li data-date="2026-12-29">As drawn, with one copied groove at a time. <i>Beer</i></li>
+<li data-date="2026-12-29">Accents may change the volume of a recording too, but not unless asked: a switch, off to begin with. <i>Beer</i></li>
 </ul>
 </article>

@@ -5,19 +5,25 @@
 //!
 //! Put on a part, a note near a line goes to where the groove played that line; one between two
 //! lines (a triplet, a roll) keeps its place between them. Notes on one line move together, so a
-//! flam or a strummed chord stays one. Audio is moved with warp markers, as quantize does (D-9),
-//! and keeps its loudness.
+//! flam or a strummed chord stays one. Audio is moved with warp markers, as quantize does (D-9);
+//! its accents, when they are asked for, go in its gain line.
 //!
-//! No action of the registry uses it yet: how it is reached waits for the design's decision.
+//! What was played is copied (`groove.copy`) as its hits, so that how often it repeats and its
+//! grid can still be chosen where it is put (`groove.apply`).
 
 use crate::Error;
+use crate::actions::{ActionDef, TIMELINE, edit};
+use crate::args::{Args, Param};
+use crate::gain::RAMP;
 use crate::quantize::{apply_to_unit, unit_hits, units, waiting, warped};
-use crate::session::{Placed, Session, Txn};
-use crate::tomidi::{level, velocity};
+use crate::session::{Placed, Selection, Session, Txn};
+use crate::tomidi::{DB_PER_VELOCITY, level, velocity};
 use crate::transients;
 use moody_analysis::Analysis;
-use moody_model::{Content, Item, ItemId, Note, Op, PPQ, Project, SourceId, TempoMap};
+use moody_model::{AutoPoint, Content, GAIN_LINE_RANGE, GAIN_POINT_GAP, GainLine, Item, ItemId, Note, Op, PPQ, Project};
+use moody_model::{SourceId, TempoMap};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
 use std::sync::Arc;
 
 /// The longest a groove is when no length is asked, bars: a longer performance is averaged.
@@ -72,6 +78,99 @@ pub struct Asked {
 pub struct Strength {
     pub timing: f64,
     pub accents: f64,
+    /// Whether the accents go on audio too, as a change of its gain line at each hit.
+    pub audio: bool,
+}
+
+/// What `groove.copy` took: the hits, and the bars they were played over.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Copied {
+    /// In order.
+    pub hits: Vec<Hit>,
+    /// The tempo they were played to, which the song may change later.
+    pub tempo: TempoMap,
+    /// The first bar, and the beat they end by.
+    pub from: u32,
+    pub end: f64,
+    /// What they were copied from, in words: an item's name.
+    pub name: String,
+}
+
+impl Copied {
+    pub fn groove(&self, asked: Asked) -> Option<Groove> {
+        Groove::of(&self.hits, &self.tempo, self.from, self.end, asked)
+    }
+}
+
+/// The other names of the actions (see `ActionDef::also`).
+pub(crate) const ALSO: &[(&str, &str)] = &[
+    ("groove.copy", "extract groove, groove template, swing, feel, humanize, humanise, shuffle, midi, transients"),
+    ("groove.apply", "groove template, swing, feel, humanize, humanise, shuffle, quantize to groove, paste groove"),
+];
+
+pub(crate) fn actions() -> Vec<ActionDef> {
+    const APPLY: &[Param] = &[
+        Param::num("timing", "How far each hit goes to where the groove played it, 0 to 100 %; the default is 100", Some(100.0)),
+        Param::num("accents", "How much louder and softer notes follow the groove, 0 to 100 %; the default is 100", Some(100.0)),
+        Param::flag("audio", "The accents on recordings too, in their gain lines", Some(false)),
+        Param::num("bars", "How many bars the groove repeats after; 0, the default, is as long as what was copied", Some(0.0)),
+        Param::num("grid", "The note value of its grid, 8 or 16; 0, the default, is what the playing fits", Some(0.0)),
+    ];
+    vec![
+        edit("groove.copy", "Copy groove", TIMELINE, &[], has_selection, |t, _| {
+            let copied = read(t.project(), &t.view.selection, t.analysis)?;
+            let groove = copied.groove(Asked::default()).ok_or_else(nothing_played)?;
+            let bars = if groove.bars.len() == 1 { "1 bar".to_string() } else { format!("{} bars", groove.bars.len()) };
+            let grid = if groove.step == 0.5 { "eighths" } else { "sixteenths" };
+            let name = &copied.name;
+            t.view.note = Some(format!("Copied the groove of {name}: {bars}, {grid}. Select a part and choose Apply groove…"));
+            *t.groove_clip = Some(Arc::new(copied));
+            Ok(())
+        }),
+        edit(
+            "groove.apply",
+            "Apply groove",
+            TIMELINE,
+            APPLY,
+            |s| has_selection(s) && s.groove_clip().is_some(),
+            |t, a| {
+                let copied =
+                    t.groove_clip.clone().ok_or_else(|| Error::Refused("copy the groove of a played part first".into()))?;
+                let asked = asked(a)?;
+                let groove = copied.groove(asked).ok_or_else(nothing_played)?;
+                let of = |name| a.num(name) / 100.0;
+                apply(t, &groove, Strength { timing: of("timing"), accents: of("accents"), audio: a.flag("audio") })
+            },
+        ),
+    ]
+}
+
+fn has_selection(s: &Session) -> bool {
+    let selection = &s.view().selection;
+    !selection.items.is_empty() || !selection.notes.is_empty()
+}
+
+fn asked(a: &Args) -> Result<Asked, Error> {
+    let (bars, grid) = (a.num("bars"), a.num("grid"));
+    if bars.fract() != 0.0 || !(0.0..=16.0).contains(&bars) || !(grid == 0.0 || (4.0..=32.0).contains(&grid)) {
+        return Err(Error::Refused("a groove is 1 to 16 whole bars, on a grid from quarters to thirty-seconds".into()));
+    }
+    Ok(Asked { bars: (bars > 0.0).then_some(bars as usize), step: (grid > 0.0).then_some(4.0 / grid) })
+}
+
+fn nothing_played() -> Error {
+    Error::Refused("nothing is played there to take a groove from: select notes, or items with hits".into())
+}
+
+/// What the selection is called: its one item by its name.
+fn called(project: &Project, selection: &Selection) -> String {
+    let of_notes: BTreeSet<ItemId> = selection.notes.iter().map(|(id, _)| *id).collect();
+    let ids = if of_notes.is_empty() { &selection.items } else { &of_notes };
+    let items: Vec<&Item> = ids.iter().filter_map(|id| Some(project.item(*id)?.item)).collect();
+    let [one] = items.as_slice() else { return format!("{} items", items.len()) };
+    let file = || Path::new(&project.source(one.source()?)?.path).file_stem().map(|n| n.to_string_lossy().to_string());
+    let name = one.name.clone().or_else(file).unwrap_or_else(|| "MIDI".into());
+    if of_notes.is_empty() { name } else { format!("notes of {name}") }
 }
 
 /// A line of the grid: its bar, its place in the bar, and its beat in the song.
@@ -273,52 +372,59 @@ enum Strike {
     Level(f64),
 }
 
+/// What the selected notes play, or the selected items where none are.
+fn read(project: &Project, selection: &Selection, analysis: &HashMap<SourceId, Arc<Analysis>>) -> Result<Copied, Error> {
+    let tempo = &project.props.tempo;
+    let mut struck: Vec<(f64, Strike)> = Vec::new();
+    let (mut start, mut end) = (f64::INFINITY, 0.0f64);
+    if selection.notes.is_empty() {
+        for item in selection.items.iter().filter_map(|id| project.item(*id)).map(|p| p.item) {
+            struck.extend(hits_of(analysis, item, tempo)?);
+            (start, end) = (start.min(tempo.beat_at(item.start)), end.max(tempo.beat_at(item.end())));
+        }
+    } else {
+        for (id, n) in &selection.notes {
+            let Some(item) = project.item(*id).map(|p| p.item) else { continue };
+            let Some((midi, note)) = item.midi().and_then(|m| Some((m, m.clip.notes.get(*n)?))) else { continue };
+            if note.mute {
+                continue;
+            }
+            let beat = midi.origin_beat(item.start, tempo) + note.at as f64 / PPQ as f64;
+            struck.push((beat, Strike::Vel(note.vel as f64)));
+            (start, end) = (start.min(beat), end.max(beat + 2.0 * PLAYED));
+        }
+    }
+    let levels = struck.iter().filter_map(|(_, s)| if let Strike::Level(db) = s { Some(*db) } else { None });
+    let loudest = levels.fold(f64::NEG_INFINITY, f64::max);
+    let mut hits: Vec<Hit> = struck
+        .into_iter()
+        .map(|(beat, s)| match s {
+            Strike::Vel(vel) => Hit { beat, vel },
+            Strike::Level(db) => Hit { beat, vel: velocity(db, loudest) },
+        })
+        .collect();
+    if hits.is_empty() {
+        return Err(nothing_played());
+    }
+    hits.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+    Ok(Copied { hits, tempo: tempo.clone(), from: bar_from(tempo, start), end, name: called(project, selection) })
+}
+
 impl Session {
     /// The groove of the selected notes, or of the selected items where none are.
     pub fn groove(&self, asked: Asked) -> Result<Groove, Error> {
-        if asked.bars == Some(0) || asked.step.is_some_and(|s| !(0.125..=1.0).contains(&s)) {
-            return Err(Error::Refused("a groove is at least a bar, on a grid from thirty-seconds to quarters".into()));
-        }
-        let (project, selection) = (self.project(), &self.view().selection);
-        let tempo = &project.props.tempo;
-        let mut struck: Vec<(f64, Strike)> = Vec::new();
-        let (mut start, mut end) = (f64::INFINITY, 0.0f64);
-        if selection.notes.is_empty() {
-            for item in selection.items.iter().filter_map(|id| project.item(*id)).map(|p| p.item) {
-                struck.extend(hits_of(self.analyses(), item, tempo)?);
-                (start, end) = (start.min(tempo.beat_at(item.start)), end.max(tempo.beat_at(item.end())));
-            }
-        } else {
-            for (id, n) in &selection.notes {
-                let Some(item) = project.item(*id).map(|p| p.item) else { continue };
-                let Some((midi, note)) = item.midi().and_then(|m| Some((m, m.clip.notes.get(*n)?))) else { continue };
-                if note.mute {
-                    continue;
-                }
-                let beat = midi.origin_beat(item.start, tempo) + note.at as f64 / PPQ as f64;
-                struck.push((beat, Strike::Vel(note.vel as f64)));
-                (start, end) = (start.min(beat), end.max(beat + 2.0 * PLAYED));
-            }
-        }
-        let levels = struck.iter().filter_map(|(_, s)| if let Strike::Level(db) = s { Some(*db) } else { None });
-        let loudest = levels.fold(f64::NEG_INFINITY, f64::max);
-        let mut hits: Vec<Hit> = struck
-            .into_iter()
-            .map(|(beat, s)| match s {
-                Strike::Vel(vel) => Hit { beat, vel },
-                Strike::Level(db) => Hit { beat, vel: velocity(db, loudest) },
-            })
-            .collect();
-        hits.sort_by(|a, b| a.beat.total_cmp(&b.beat));
-        let from = if start.is_finite() { bar_from(tempo, start) } else { 0 };
-        Groove::of(&hits, tempo, from, end, asked).ok_or_else(|| {
-            Error::Refused("nothing is played there to take a groove from: select notes, or items with hits".into())
-        })
+        read(self.project(), &self.view().selection, self.analyses())?.groove(asked).ok_or_else(nothing_played)
+    }
+
+    /// What `selection` plays, its notes or its items where it has none, as `groove.copy` takes
+    /// it: what a window draws of the part a groove is put on.
+    pub fn plays(&self, selection: &Selection) -> Result<Copied, Error> {
+        read(self.project(), selection, self.analyses())
     }
 }
 
 /// Puts `groove` on the selected notes, or on the selected items where none are; its first bar
-/// falls on the first bar of the selection. Audio takes the timing alone.
+/// falls on the first bar of the selection. Audio takes the accents only where they are asked for.
 pub fn apply(t: &mut Txn, groove: &Groove, strength: Strength) -> Result<(), Error> {
     if ![strength.timing, strength.accents].iter().all(|s| (0.0..=1.0).contains(s)) {
         return Err(Error::Refused("a strength is from 0 to 100 %".into()));
@@ -347,8 +453,8 @@ pub fn apply(t: &mut Txn, groove: &Groove, strength: Strength) -> Result<(), Err
     let Some(from) = from.filter(|_| !notes.is_empty() || !audio.is_empty()) else {
         return Err(Error::Refused("select the notes or items to put the groove on; a reversed item has no hits".into()));
     };
-    if notes.is_empty() && strength.timing == 0.0 {
-        return Err(Error::Refused("accents go on MIDI notes: audio takes a groove's timing alone".into()));
+    if notes.is_empty() && strength.timing == 0.0 && !strength.audio {
+        return Err(Error::Refused("the accents go on a recording only when they are asked to".into()));
     }
     let from = bar_from(&tempo, from);
     let by_notes = !t.view.selection.notes.is_empty();
@@ -366,21 +472,58 @@ pub fn apply(t: &mut Txn, groove: &Groove, strength: Strength) -> Result<(), Err
     if by_notes {
         t.view.selection.notes = selected;
     }
-    if strength.timing > 0.0 {
+    let accents = if strength.audio { strength.accents } else { 0.0 };
+    if strength.timing > 0.0 || accents > 0.0 {
         for (lead, unit) in units(t, audio) {
             let Some(lead) = unit.iter().find(|p| p.item.id == lead).or(unit.first()).map(|p| p.item.clone()) else { continue };
             let at = unit_hits(t.analysis, &unit)?;
             // Of hits as hard as each other the first on a line leads.
             let hits: Vec<Hit> = at.iter().map(|s| Hit { beat: tempo.beat_at(*s), vel: 0.0 }).collect();
             let to = groove.moves(&hits, &tempo, from, strength.timing);
+            let levels: Vec<f64> = to.iter().map(|(_, accent)| accent.unwrap_or(0.0) * DB_PER_VELOCITY * accents).collect();
+            // The mics of a kit alike, so that their balance stays.
+            let lines: Vec<GainLine> = unit.iter().map(|p| accented(&p.item, &at, &levels)).collect();
             let moves: Vec<(f64, f64)> = at.iter().zip(to).map(|(&s, (beat, _))| (s, tempo.secs_at(beat))).collect();
             if moves.iter().any(|(from, to)| (to - from).abs() > 1e-7) {
                 apply_to_unit(t, &lead, &unit, &warped(&lead, &moves))?;
                 changed = true;
             }
+            for (p, gain_line) in unit.iter().zip(lines).filter(|(p, line)| p.item.gain_line != *line) {
+                let Some(item) = t.project().item(p.item.id).map(|p| p.item.clone()) else { continue };
+                t.apply(Op::SetItem(Item { gain_line, ..item }))?;
+                changed = true;
+            }
         }
     }
     if changed { Ok(()) } else { Err(Error::Refused("it is played that way already".into())) }
+}
+
+/// The gain line of `item` with each of `hits` (times on the timeline, in order) louder by its
+/// `db`, from the hit until the next one. The line is kept in the source's seconds, so it stays
+/// on the hits when they move.
+fn accented(item: &Item, hits: &[f64], db: &[f64]) -> GainLine {
+    let was = &item.gain_line;
+    let heard = hits.iter().zip(db).filter(|(s, _)| (item.start..item.end()).contains(*s));
+    let hits: Vec<(f64, f64)> = heard.filter_map(|(s, db)| Some((item.source_at(*s)?, *db))).collect();
+    if hits.iter().all(|(_, db)| db.abs() < 0.05) {
+        return was.clone();
+    }
+    // Where each hit's level is reached, and where the way to it begins.
+    let ramps: Vec<f64> =
+        (0..hits.len()).map(|i| i.checked_sub(1).map_or(RAMP, |before| RAMP.min((hits[i].0 - hits[before].0) / 2.0))).collect();
+    let by = |s: f64| hits.partition_point(|(at, _)| *at <= s).checked_sub(1).map_or(0.0, |n| hits[n].1);
+    let point = |s: f64, was_db: f64, by: f64| AutoPoint::new(s, (was_db + by).clamp(GAIN_LINE_RANGE.0, GAIN_LINE_RANGE.1));
+    let in_ramp =
+        |s: f64| hits.iter().zip(&ramps).any(|((at, _), ramp)| s > at - ramp - GAIN_POINT_GAP && s < at + GAIN_POINT_GAP);
+    let mut points: Vec<AutoPoint> =
+        (was.points().iter().filter(|p| !in_ramp(p.t))).map(|p| AutoPoint { v: point(p.t, p.v, by(p.t)).v, ..*p }).collect();
+    for (n, ((at, db), ramp)) in hits.iter().zip(&ramps).enumerate() {
+        let before = n.checked_sub(1).map_or(0.0, |n| hits[n].1);
+        points.push(point(at - ramp, was.db_at(at - ramp), before));
+        points.push(point(*at, was.db_at(*at), *db));
+    }
+    points.sort_by(|a, b| a.t.total_cmp(&b.t));
+    GainLine(points).tidy()
 }
 
 /// The beat of the first of the chosen notes.

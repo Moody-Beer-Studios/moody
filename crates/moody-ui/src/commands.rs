@@ -457,6 +457,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Notes to MIDI…",
         "audio to midi, convert, melody, chords, transcribe, hum, sing to midi, listen for notes",
     ),
+    command(
+        crate::groovewindow::OPEN,
+        "Apply groove…",
+        "groove template, swing, feel, humanize, humanise, shuffle, quantize to groove, paste groove, timing, accents",
+    ),
     Command {
         id: MIXER_SHOWS,
         title: "Mixer shows",

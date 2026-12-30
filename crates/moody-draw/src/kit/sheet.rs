@@ -20,7 +20,7 @@ use egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points: two columns, since a texture is no taller than 8192 pixels. No
 /// taller than its rows need, or a slow software renderer (Windows on CI) times out on it.
-pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2730.0);
+pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2750.0);
 const COLUMN: f32 = 1060.0;
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;

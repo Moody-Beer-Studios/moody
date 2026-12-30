@@ -33,7 +33,7 @@ const MIN_W: f32 = 480.0;
 /// The windows that hold a panel: the mixer's, the Editor's, then the tasks'.
 pub(crate) const SLOTS: usize = 9;
 /// Those, the Comments window, the sheet of *Notes to MIDI…* and the one to talk to Moody in.
-const WINDOWS: usize = SLOTS + 3;
+const WINDOWS: usize = SLOTS + 4;
 /// The panels that can live in a window, in the order of their slots.
 const PANELS: [Lower; SLOTS] = [
     Lower::Mixer,
@@ -92,6 +92,8 @@ pub(crate) enum Second {
     Comments,
     /// The sheet of *Notes to MIDI…* (`tomidi.rs`).
     ToMidi,
+    /// The window *Apply groove* (`groovewindow.rs`).
+    Groove,
     /// The conversation with Moody (`agentwindow.rs`).
     Agent,
     /// A pedal board's window (`mixer/window.rs`), as a plug-in's editor has one.
@@ -106,6 +108,7 @@ impl Second {
             Second::Comments | Second::Board(_) => SLOTS,
             Second::ToMidi => SLOTS + 1,
             Second::Agent => SLOTS + 2,
+            Second::Groove => SLOTS + 3,
         }
     }
 }
@@ -133,6 +136,7 @@ pub(crate) struct Outs {
     pub(crate) raise_agent: bool,
     /// So is the sheet of *Notes to MIDI…*.
     pub(crate) raise_to_midi: bool,
+    pub(crate) raise_groove: bool,
     /// The panel whose window is to come to the front.
     pub(crate) raise: Option<Lower>,
     hands: [Hand; WINDOWS],
@@ -441,6 +445,7 @@ impl App {
         let least = vec2(crate::agentwindow::MIN_W, crate::agentwindow::MIN_H);
         self.lone_window_ui(ctx, Second::Agent, agent, "Talk to Moody", least);
         self.tomidi_window_ui(ctx);
+        self.groove_window_ui(ctx);
         self.board_windows_ui(ctx);
     }
 
@@ -488,6 +493,22 @@ impl App {
             ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
         }
         ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, Second::ToMidi));
+    }
+
+    /// The window *Apply groove*: as big as it needs, where the system puts it.
+    fn groove_window_ui(&mut self, ctx: &egui::Context) {
+        let Some(size) = self.groove_size().filter(|_| self.out.windows) else { return };
+        let bar_h = if self.title_bar { crate::titlebar::HEIGHT } else { 0.0 };
+        let builder = self
+            .dressed(egui::ViewportBuilder::default())
+            .with_title(crate::groovewindow::TITLE)
+            .with_inner_size(size + vec2(0.0, bar_h))
+            .with_resizable(false);
+        let id = egui::ViewportId::from_hash_of("apply groove");
+        if std::mem::take(&mut self.out.raise_groove) {
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+        }
+        ctx.show_viewport_immediate(id, builder, |ui, _| self.second_window(ui, Second::Groove));
     }
 
     /// The pedal boards' windows of their own, each named after its board and track.
@@ -589,6 +610,7 @@ impl App {
                 Second::Comments => "Comments".to_string(),
                 Second::Agent => "Talk to Moody".to_string(),
                 Second::ToMidi => crate::tomidi::TITLE.to_string(),
+                Second::Groove => crate::groovewindow::TITLE.to_string(),
                 Second::Board(fx) => self.board_window_title(fx),
             };
             self.second_title_bar(ui, &title);
@@ -598,6 +620,7 @@ impl App {
             Second::Comments => self.comment_window(ui),
             Second::Agent => self.agent_window(ui),
             Second::ToMidi => self.tomidi_window(ui),
+            Second::Groove => self.groove_window(ui),
             Second::Board(fx) => self.board_window(ui, fx),
         }
         if self.context.is_some() && !had_menu {
@@ -632,6 +655,12 @@ impl App {
             Second::ToMidi => {
                 if close {
                     self.close_notes_to_midi();
+                }
+                return;
+            }
+            Second::Groove => {
+                if close {
+                    self.close_groove();
                 }
                 return;
             }

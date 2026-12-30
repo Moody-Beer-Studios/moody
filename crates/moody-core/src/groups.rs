@@ -120,6 +120,7 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.stretch_to", Ids(&["item"])),
     ("item.quantize_transients", Sel),
     ("item.align_to_track", Sel),
+    ("groove.apply", Sel),
 ];
 
 /// The other names of the group actions (see `ActionDef::also`).
@@ -199,6 +200,8 @@ const FREE: &[&str] = &[
     "pitch.move_notes",
     // Another item's notes, on a track of their own.
     "item.make_notes_midi",
+    // It only reads.
+    "groove.copy",
     "item.even_out_levels",
     "item.even_out_words",
     "item.rename",
