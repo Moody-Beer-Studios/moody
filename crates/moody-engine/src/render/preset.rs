@@ -223,6 +223,7 @@ struct PresetFile {
     through_master: Option<bool>,
     channels: Option<String>,
     pattern: Option<String>,
+    plain_names: Option<bool>,
     folder: Option<String>,
     midi: Option<String>,
     plugins: Option<String>,
@@ -243,6 +244,7 @@ const HEADER: &str = "\
 # A name may end in #<id>: that track or section of this project, whatever it is called.
 # Left out: rate is the project's, dither is on for 16-bit, tail comes from the fx.
 # Tokens in pattern: {project} {source} {range} {date} {rate} {bits} {format} {n}
+# plain_names = true: names of letters, digits and !@#$%^_=+-&() only, a space as _, for a live player
 # midi: no, also (a .mid beside each MIDI track's audio) or only (.mid files alone)
 # plugins: playing (lent by playback, which waits) or own (made again, in memory twice)
 # format: wav, flac or mp3; bitrate: an MP3's, kbps (320 when left out)
@@ -277,6 +279,8 @@ impl Preset {
             depth: Depth::Int16,
             rate: Some(44_100),
             one_mid: true,
+            pattern: "{project}_{source}_{range}".into(),
+            plain_names: true,
             count_in: 1,
             missing: WhenMissing::Stop,
             ..show.settings
@@ -330,6 +334,7 @@ impl Preset {
             settings.channels = Channels::parse(channels).ok_or(format!("channels are stereo or mono, not \"{channels}\""))?;
         }
         settings.pattern = file.pattern.unwrap_or_else(|| DEFAULT_PATTERN.into());
+        settings.plain_names = file.plain_names.unwrap_or(false);
         settings.folder = file.folder.unwrap_or_else(|| DEFAULT_FOLDER.into());
         if let Some(midi) = &file.midi {
             settings.midi = MidiFiles::parse(midi).ok_or(format!("midi is no, also or only, not \"{midi}\""))?;
@@ -395,6 +400,9 @@ impl Preset {
         out += &format!("through_master = {}\n", s.through_master);
         out += &format!("channels = {}\n", quote(s.channels.name()));
         out += &format!("pattern = {}\n", quote(&s.pattern));
+        if s.plain_names {
+            out += "plain_names = true\n";
+        }
         out += &format!("folder = {}\n", quote(&s.folder));
         // Written only when asked for, so that the presets from before it read the same.
         if s.midi != MidiFiles::No {

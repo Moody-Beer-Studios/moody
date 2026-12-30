@@ -75,7 +75,7 @@
 </ul>
 <p>After every render of more than one file, Moody reads the files back. They have to be equally long and not silent, with the click, the sections and the first pedal change in time. A file that is not right turns red and says why. Moody never removes one.</p>
 <p>From a terminal, <code>moody render PROJECT --preset Show --check</code> does the same, and <code>--cues</code> lists the pedal changes and renders nothing. A click track inside a folder is in the folder's file too: give it an output of its own, or keep it at the top.</p>
-<p>Look up what your player reads before the show. An Idoru P-1, for one, takes six WAV files at 16 bits and 44.1 kHz and one <code>.mid</code>, which is how <em>Show</em> writes them. It wants file names without spaces: type a <em>Name</em> such as <code>{source}</code>, and give the tracks names of plain letters and digits.</p>
+<p>Look up what your player reads before the show. An Idoru P-1, for one, takes six WAV files at 16 bits and 44.1 kHz and one <code>.mid</code>, which is how <em>Show</em> writes them. The names are ones it takes too, without spaces or accents: <code>My_Song_Bass_Song.wav</code>.</p>
 <h2 id="setlist">A show of several songs</h2>
 <p>A show can be put together from a terminal. Every song stays a project of its own, and Moody only reads it.</p>
 <pre><code>moody setlist Friday --add "Night Bus" --arrangement Live --note "Drop D"

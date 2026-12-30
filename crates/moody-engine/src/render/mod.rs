@@ -299,6 +299,9 @@ pub struct Settings {
     pub through_master: bool,
     pub channels: Channels,
     pub pattern: String,
+    /// The names in letters, digits and a few signs only, without spaces: all that some live
+    /// players read.
+    pub plain_names: bool,
     /// Where the files go: relative to the project's folder, or absolute.
     pub folder: String,
     /// Whether MIDI tracks write a `.mid` too (N-6).
@@ -419,6 +422,7 @@ impl Default for Settings {
             through_master: false,
             channels: Channels::Stereo,
             pattern: DEFAULT_PATTERN.into(),
+            plain_names: false,
             folder: DEFAULT_FOLDER.into(),
             midi: MidiFiles::No,
             one_mid: false,

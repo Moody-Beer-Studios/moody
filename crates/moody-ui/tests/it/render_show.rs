@@ -71,9 +71,10 @@ fn the_show_preset_ticks_the_stems_the_click_and_one_mid_that_names_its_pedals()
     let s = rig.app.render_settings().clone();
     assert_eq!((s.depth, s.rate, s.count_in, s.one_mid, s.missing), (Depth::Int16, Some(44_100), 1, true, WhenMissing::Stop));
     assert_eq!(rig.app.render_ticks().len(), 5, "every track at the top, over the song");
-    let project = rig.app.store().unwrap().name();
+    // Names without a space or a dot, as an Idoru reads them.
+    let plain = rig.app.store().unwrap().name().replace(' ', "_").replace('.', "-");
     let names: Vec<String> = rig.app.render_preview().into_iter().map(|n| n.unwrap().name).collect();
-    let want = ["Drums - Song.wav", "Bass - Song.wav", "Click - Song.wav", "MIDI - Song.mid"].map(|n| format!("{project} - {n}"));
+    let want = ["Drums_Song.wav", "Bass_Song.wav", "Click_Song.wav", "MIDI_Song.mid"].map(|n| format!("{plain}_{n}"));
     assert_eq!(names, want);
     assert_eq!(rig.app.render_notes(), [] as [String; 0]);
     let texts = output(&rig);

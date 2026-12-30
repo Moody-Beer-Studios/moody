@@ -333,7 +333,7 @@ fn partial(path: &Path) -> PathBuf {
 /// the next free one after `base` ("Bass 3.wav"): never over another file. A hard link
 /// takes a name only if it is free; a disk without hard links (FAT, exFAT, some shares)
 /// gets a rename to a name that was free a moment before.
-fn settle(from: &Path, to: &Path, base: &str) -> std::io::Result<PathBuf> {
+fn settle(from: &Path, to: &Path, base: &str, gap: char) -> std::io::Result<PathBuf> {
     let ext = to.extension().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut path = to.to_path_buf();
     let mut k = 1;
@@ -360,7 +360,7 @@ fn settle(from: &Path, to: &Path, base: &str) -> std::io::Result<PathBuf> {
         };
         if taken {
             k += 1;
-            path = to.with_file_name(format!("{base} {k}.{ext}"));
+            path = to.with_file_name(format!("{base}{gap}{k}.{ext}"));
         }
     }
 }
@@ -551,7 +551,7 @@ pub fn run_on(
             let file = &job.files[m];
             let part = partial(&file.path);
             let outcome = match outcome {
-                Ok(reading) => match settle(&part, &file.path, &file.base) {
+                Ok(reading) => match settle(&part, &file.path, &file.base, job.settings.name_gap()) {
                     Ok(path) => {
                         let name = path.file_name().map_or_else(|| file.name.clone(), |n| n.to_string_lossy().into_owned());
                         let wave = progress.wave(m).map(|w| w.scaled(gain.unwrap_or(0.0)));
@@ -806,7 +806,7 @@ fn write_midi(job: &Job, file: &Planned) -> FileResult {
         return failed(format!("{}: {e}", folder.display()));
     }
     let part = partial(&file.path);
-    let settled = std::fs::write(&part, &bytes).and_then(|()| settle(&part, &file.path, &file.base));
+    let settled = std::fs::write(&part, &bytes).and_then(|()| settle(&part, &file.path, &file.base, job.settings.name_gap()));
     match settled {
         Ok(path) => {
             let name = path.file_name().map_or_else(|| file.name.clone(), |n| n.to_string_lossy().into_owned());

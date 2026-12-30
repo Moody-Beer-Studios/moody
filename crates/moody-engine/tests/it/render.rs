@@ -717,6 +717,7 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
             through_master: true,
             channels: Channels::Mono,
             pattern: "{source} \"{range}\"".into(),
+            plain_names: true,
             folder: "/tmp/out".into(),
             midi: MidiFiles::Also,
             one_mid: true,
@@ -772,6 +773,27 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
     ] {
         assert!(Preset::parse("x", Place::Global, bad).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn plain_names_are_letters_digits_and_a_few_signs_and_a_taken_one_gets_a_number() {
+    let mut song = Song::new();
+    let dc = song.source(RATE, vec![vec![0.5; RATE as usize]]);
+    let odd = song.track("Señor’s Bass: Ü, 1.5 & drums", None, Some((dc, 1.0)), |_| {});
+    let show = Preset::builtins().remove(3).settings;
+    let dir = tempfile::tempdir().unwrap();
+    let named = || {
+        let planned = file_names(&song.scope(None), &show, &[(From::Track(odd), Range::Song)], dir.path());
+        planned.into_iter().next().unwrap().unwrap().name
+    };
+    let first = named();
+    assert!(first.ends_with("Senors_Bass-_U-_1-5_&_drums_Song.wav"), "{first}");
+    std::fs::write(dir.path().join(&first), "").unwrap();
+    assert_eq!(named(), first.replace(".wav", "_2.wav"));
+    // One taken while it renders goes to the next number, as plain.
+    let job = song.job(&show, &[(From::Track(odd), Range::Song)], dir.path(), None);
+    std::fs::write(&job.files[0].path, "").unwrap();
+    assert_eq!(song.render(&job)[0].path, dir.path().join(first.replace(".wav", "_3.wav")));
 }
 
 #[test]

@@ -49,5 +49,7 @@ together and checked; issue #426). Proposed 2026-12-29, decided as drawn 2026-12
     table).
 - **The *Show* preset** (`Preset::builtins`): `all-stems` and `click` (left out where there is none) over the song, WAV, 16 bits,
   44.1 kHz, `one_mid`, `count_in = 1`, `missing = "stop"`.
-- Its names have spaces, as every render's: an Idoru's do not (see above). The pattern is typed for that.
+- Its names are ones an Idoru takes (added after the design, 2026-12-30): `{project}_{source}_{range}` with
+  `Settings::plain_names` (a preset's `plain_names`): accents dropped, a space is `_`, a sign it does not take `-`, a taken name `_2`.
+  It has no button; the names are shown before the render, and stay plain when the pattern is typed anew.
 - Tests: `moody-engine/tests/it/show.rs`, `moody/tests/render.rs`, `moody-ui/tests/it/render_show.rs`.
