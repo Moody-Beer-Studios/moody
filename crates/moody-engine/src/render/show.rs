@@ -47,6 +47,8 @@ pub enum NoteKind {
     Twice,
     /// A track sends programs, but none by its first bar: the pedal starts on whatever it had.
     NoFirstProgram,
+    /// Two devices in one `.mid` are on one channel: each gets what is for the other.
+    SameChannel,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,7 +110,7 @@ impl Job {
         let song = super::midifile::song_of(project, file);
         let lead = file.lead_secs(tempo);
         let mut out: Vec<Cue> = Vec::new();
-        for (track, part) in super::midifile::tracks_of(project, file.source).iter().zip(&song.tracks) {
+        for (track, part) in super::midifile::tracks_in(project, file).iter().zip(&song.tracks) {
             let mut own: Vec<Cue> = Vec::new();
             for c in &part.clip.controls {
                 let at = song.secs_at(c.at);
@@ -242,8 +244,29 @@ impl Job {
         for (n, file) in self.files.iter().enumerate().filter(|(_, f)| f.is_midi()) {
             let cues = self.cues(n);
             let lead = file.lead_secs(&project.props.tempo);
-            for track in super::midifile::tracks_of(project, file.source) {
-                let mut programs = cues.iter().filter(|c| c.track == track.id && matches!(c.kind, ControlKind::Program { .. }));
+            let tracks = super::midifile::tracks_in(project, file);
+            if let super::FileKind::Devices { .. } = file.kind {
+                let sent = |t: &Track, ch: u8| cues.iter().any(|c| c.track == t.id && c.ch == ch && is_program(c.kind));
+                let out = |t: &Track| t.props.midi_out.clone();
+                for (k, a) in tracks.iter().enumerate() {
+                    for b in &tracks[k + 1..] {
+                        // Two tracks of one device share its channel, but only one of them picks its sounds.
+                        let apart = matches!((out(a), out(b)), (Some(a), Some(b)) if a.port != b.port && a.channel == b.channel);
+                        let on = |ch: &u8| sent(a, *ch) && sent(b, *ch);
+                        let shared = out(a).filter(|_| apart).map(|o| o.channel & 15).or_else(|| (0..16).find(on));
+                        if let Some(ch) = shared {
+                            let (a, b) = (&a.props.name, &b.props.name);
+                            let text = format!(
+                                "“{a}” and “{b}” are both on channel {}: in one file each gets what is for the other",
+                                ch + 1
+                            );
+                            note(NoteKind::SameChannel, Some(tracks[k].id), text);
+                        }
+                    }
+                }
+            }
+            for track in tracks {
+                let mut programs = cues.iter().filter(|c| c.track == track.id && is_program(c.kind));
                 if programs.next().is_some_and(|first| first.at > lead + NEAR) {
                     let text = format!(
                         "“{}” sends no program at the start of {}: until its first one the device stays on what it had",
@@ -255,6 +278,10 @@ impl Job {
         }
         out
     }
+}
+
+fn is_program(kind: ControlKind) -> bool {
+    matches!(kind, ControlKind::Program { .. })
 }
 
 /// The controller an event sets, whatever it sets it to.

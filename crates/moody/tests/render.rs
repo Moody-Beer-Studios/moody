@@ -404,6 +404,17 @@ fn moody_render_counts_in_lists_the_cues_and_checks_a_shows_files() {
     assert!(written(&out)[..3].iter().all(|p| frames(p) == 4 * RATE as usize), "a bar at 120 and the song");
     assert!(stderr.contains("4 files read back: the lengths are right"), "{stderr}");
 
+    // Every device in one file for a live player, which its cues are listed from.
+    let one = ["--source", "all-stems", "--one-mid", "--rate", "44100", "--bits", "16"];
+    let out = song.render(&[&one[..], &["--check"]].concat());
+    let files = written(&out);
+    let mids: Vec<_> = files.iter().filter(|p| p.extension().is_some_and(|e| e == "mid")).collect();
+    assert_eq!((files.len(), mids.len()), (4, 1), "{files:?}");
+    assert_eq!(std::fs::read(mids[0]).unwrap()[8..12], [0, 0, 0, 1], "type 0, one chunk");
+    let said = String::from_utf8_lossy(&song.render(&[&one[..], &["--cues"]].concat()).stdout).into_owned();
+    assert_eq!(said.lines().filter(|l| l.contains("program")).count(), 2, "{said}");
+    assert!(said.lines().next().unwrap().contains("MIDI"), "{said}");
+
     // A muted click: told before, and its silent file fails.
     let click = song.project.tracks.iter().find(|t| t.props.name == "Click").unwrap();
     let props = TrackProps { mute: true, ..click.props.clone() };

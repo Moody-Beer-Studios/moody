@@ -232,6 +232,7 @@ struct PresetFile {
     normalize_each: Option<bool>,
     missing: Option<String>,
     count_in: Option<u32>,
+    one_mid: Option<bool>,
 }
 
 /// The top of a preset file Moody writes.
@@ -248,6 +249,7 @@ const HEADER: &str = "\
 # stem_fx = false: stems without their tracks' fx (instruments still play)
 # normalize: off, peak:-1 (dBTP) or lufs:-14; normalize_each: each file alone, not the stems as a set
 # missing: ask (render without what is missing once told to) or stop (write nothing then)
+# one_mid = true: the tracks that play to hardware in one .mid, each on its channel, for a live player
 # count_in: bars before the start of every file, counted by the click tracks, silent in the rest
 ";
 
@@ -332,6 +334,7 @@ impl Preset {
         if let Some(missing) = &file.missing {
             settings.missing = WhenMissing::parse(missing).ok_or(format!("missing is ask or stop, not \"{missing}\""))?;
         }
+        settings.one_mid = file.one_mid.unwrap_or(false);
         settings.count_in = file.count_in.unwrap_or(0);
         if settings.count_in > MAX_COUNT_IN {
             return Err(format!("at most {MAX_COUNT_IN} bars are counted in, not {}", settings.count_in));
@@ -402,6 +405,9 @@ impl Preset {
         }
         if s.missing != WhenMissing::Ask {
             out += &format!("missing = {}\n", quote(s.missing.name()));
+        }
+        if s.one_mid {
+            out += "one_mid = true\n";
         }
         if s.count_in != 0 {
             out += &format!("count_in = {}\n", s.count_in);

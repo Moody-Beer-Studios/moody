@@ -303,6 +303,9 @@ pub struct Settings {
     pub folder: String,
     /// Whether MIDI tracks write a `.mid` too (N-6).
     pub midi: MidiFiles,
+    /// The tracks that play to hardware go in one `.mid` together, each on its channel, for a
+    /// live player that takes one; else in one each.
+    pub one_mid: bool,
     /// Which plug-in instances it runs.
     pub plugins: Instances,
     /// An MP3's bitrate, kbps (`MP3_BITRATES`); nothing else reads it.
@@ -418,6 +421,7 @@ impl Default for Settings {
             pattern: DEFAULT_PATTERN.into(),
             folder: DEFAULT_FOLDER.into(),
             midi: MidiFiles::No,
+            one_mid: false,
             plugins: Instances::Playing,
             bitrate: 320,
             stem_fx: true,
@@ -582,6 +586,9 @@ pub enum FileKind {
     /// A Standard MIDI File of what the source's MIDI tracks play (`midifile`), with the
     /// project's name as its title.
     Midi { title: String },
+    /// One Standard MIDI File of the tracks that play to hardware (`Settings::one_mid`), in one
+    /// chunk, each on its channel.
+    Devices { title: String, tracks: Vec<TrackId> },
 }
 
 /// A file a job will write, as worked out before it starts.
@@ -614,7 +621,7 @@ impl Planned {
     }
 
     pub fn is_midi(&self) -> bool {
-        matches!(self.kind, FileKind::Midi { .. })
+        !matches!(self.kind, FileKind::Audio)
     }
 
     /// Where the file's dither noise starts: from what it is of, so that the same file

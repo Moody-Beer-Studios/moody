@@ -432,7 +432,7 @@ pub fn run_on(
             report(n, result(Outcome::Cancelled));
             continue;
         }
-        if let Some(why) = spoiled().filter(|_| !matches!(file.kind, FileKind::Midi { .. })) {
+        if let Some(why) = spoiled().filter(|_| !file.is_midi()) {
             report(n, result(Outcome::Failed(why)));
             continue;
         }
@@ -463,7 +463,7 @@ pub fn run_on(
                             Some(Some(_)) => !through,
                             None => false,
                         };
-                    range && f.route == file.route && mix && !matches!(f.kind, FileKind::Midi { .. })
+                    range && f.route == file.route && mix && !f.is_midi()
                 };
                 let shared: Vec<usize> = (n + 1..job.files.len()).filter(|&m| !done[m] && joins(&job.files[m])).collect();
                 // The master's fx run only for a pass that writes the master.
@@ -792,10 +792,14 @@ fn gather(progress: &Progress, member: &Member, len: usize, at: usize, l: &[f32]
 fn write_midi(job: &Job, file: &Planned) -> FileResult {
     let failed = |why: String| FileResult::not_written(file.name.clone(), file.path.clone(), Outcome::Failed(why));
     let project = &job.project;
-    if super::midifile::tracks_of(project, file.source).is_empty() {
+    if super::midifile::tracks_in(project, file).is_empty() {
         return failed("no MIDI to write".into());
     }
-    let bytes = super::midifile::song_of(project, file).to_bytes();
+    let song = super::midifile::song_of(project, file);
+    let bytes = match file.kind {
+        FileKind::Devices { .. } => song.to_player().write(),
+        _ => song.to_bytes(),
+    };
     if let Some(folder) = file.path.parent()
         && let Err(e) = std::fs::create_dir_all(folder)
     {

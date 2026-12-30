@@ -32,6 +32,8 @@ every range, each a file. Without a preset or sources, the master over the whole
   --normalize-each       each file to the target; by default the stems as a set, one gain
   --mono                 one channel instead of two
   --midi no|also|only    MIDI tracks write a .mid beside their audio, or alone
+  --one-mid              the tracks that play to hardware in one .mid (type 0), each on its
+                         channel, for a live player that takes one
   --count-in BARS        bars before the start of every file, 4 at most: the click tracks
                          count, the rest is silent, a .mid sends its pedals' presets
   --cues                 lists the programs and controllers by bar, and renders nothing
@@ -69,6 +71,7 @@ struct Args {
     normalize_each: bool,
     mono: bool,
     midi: Option<MidiFiles>,
+    one_mid: bool,
     count_in: Option<u32>,
     cues: bool,
     check: bool,
@@ -149,6 +152,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
                 let v = value()?;
                 out.midi = Some(MidiFiles::parse(&v).ok_or(format!("--midi is no, also or only, not {v}"))?);
             }
+            "--one-mid" => out.one_mid = true,
             "--count-in" => {
                 let v = value()?;
                 let ok = |b: &u32| *b <= MAX_COUNT_IN;
@@ -225,6 +229,7 @@ fn render(args: Args) -> Result<i32, String> {
         normalize_each: args.normalize_each.then_some(true),
         mono: args.mono,
         midi: args.midi,
+        one_mid: args.one_mid,
         count_in: args.count_in,
         check: args.check,
         pattern: args.pattern,

@@ -6,8 +6,10 @@
 //! ticks (`PPQ`), so that an export is lossless and an import rescales once.
 //!
 //! What is written, and why:
-//! - Format 1 always, one track exported too: the conductor is track 0 and each track a
+//! - Format 1, one track exported too: the conductor is track 0 and each track a
 //!   chunk of its own, so a reader finds the tempo in the same place whatever was exported.
+//!   Format 0, all of it in one chunk, only for what a live player sends (`Song::to_player`):
+//!   some of them read nothing else.
 //! - 960 ticks to the quarter, the model's own.
 //! - No running status: every channel message has its status byte. It costs a few bytes
 //!   and every reader takes it; the reader here takes running status from other programs.
@@ -323,6 +325,26 @@ impl Song {
             })
             .collect();
         Smf { format: 1, ppq: PPQ as u16, tracks }
+    }
+
+    /// The file in one chunk, format 0, every event on its channel: what live players take. The
+    /// tracks' names are not in it.
+    pub fn to_player(&self) -> Smf {
+        let clips = || self.tracks.iter().map(|t| &t.clip);
+        let notes = clips().flat_map(|c| c.notes.iter().copied()).collect();
+        let controls = clips().flat_map(|c| c.controls.iter().copied()).collect();
+        let one = Part { name: String::new(), clip: Clip::new(notes, controls) };
+        let smf = Song { tracks: vec![one], ..self.clone() }.to_smf();
+        let end = smf.tracks[0].last().map_or(0, |e| e.0);
+        let named = |n: usize, e: &Event| n > 0 && matches!(e, Event::Meta(meta::TRACK_NAME, _));
+        let mut chunk: Vec<(u64, Event)> = Vec::new();
+        for (n, track) in smf.tracks.into_iter().enumerate() {
+            chunk.extend(track.into_iter().filter(|(_, e)| !named(n, e) && !matches!(e, Event::Meta(meta::END_OF_TRACK, _))));
+        }
+        // Stable: the conductor's first at a tick, then as one track has them.
+        chunk.sort_by_key(|e| e.0);
+        chunk.push((end, Event::Meta(meta::END_OF_TRACK, Vec::new())));
+        Smf { format: 0, ppq: smf.ppq, tracks: vec![chunk] }
     }
 
     /// The time of a tick, seconds from the start, by the song's tempo (120 before it says one).

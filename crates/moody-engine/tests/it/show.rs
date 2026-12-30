@@ -4,7 +4,8 @@
 use crate::render::{Song, float, fx, noise, read};
 use moody_engine::render::smf::Song as Smf;
 use moody_engine::render::{
-    Depth, FileResult, Format, Job, MidiFiles, NoteKind, Outcome, Preset, Range, Scope, Settings, Source as From, file_names,
+    Depth, FileKind, FileResult, Format, Job, MidiFiles, NoteKind, Outcome, Preset, Range, Scope, Settings, Source as From,
+    file_names,
 };
 use moody_model::*;
 use std::path::Path;
@@ -266,4 +267,101 @@ fn a_track_of_moodys_own_instrument_has_a_stem_with_sound() {
     assert_eq!(scope.no_audio(From::Track(keys)), None);
     let files = file_names(&scope, &Settings::default(), &[(From::Track(keys), Range::Song)], Path::new("/nowhere"));
     assert!(files.len() == 1 && !files[0].as_ref().unwrap().is_midi());
+}
+
+/// Two more devices in a folder: a delay on channel 7 with a program and a lane, on `port`, and a
+/// light on channel `light`.
+fn with_devices(show: &mut Show, port: &str, light: u8) -> TrackId {
+    let out = |port: &str, channel| Some(MidiOut { port: port.into(), channel });
+    let folder = show.song.track("Devices", None, None, |_| {});
+    let program = |beat: i64, value| Control { at: beat * PPQ, ch: 0, kind: ControlKind::Program { bank: Some(129) }, value };
+    for (name, out, clip) in [
+        ("Delay", out(port, 6), Clip::new(vec![], vec![program(0, 1), program(16, 2)])),
+        ("Light", out(port, light), Clip::new(vec![Note::new(16 * PPQ, PPQ, 60, 100)], vec![program(0, 3)])),
+    ] {
+        let id = show.song.track(name, Some(folder), None, |p| p.midi_out = out);
+        let lane = show.song.project.track(id).unwrap().lanes[0].id;
+        Op::InsertItem { lane, item: Item::new_midi(clip, 0.0, 14.0) }.apply(&mut show.song.project).unwrap();
+    }
+    folder
+}
+
+#[test]
+fn every_device_goes_in_one_mid_of_one_chunk_each_on_its_channel() {
+    let mut show = show();
+    let folder = with_devices(&mut show, "Helix", 9);
+    let mut cells = show.cells(Range::Song);
+    cells.push((From::Track(folder), Range::Song));
+    let dir = tempfile::tempdir().unwrap();
+    // One each, and the folder's has both of its own.
+    let job = show.song.job(&counted(1), &cells, dir.path(), None);
+    assert_eq!(job.files.iter().filter(|f| f.is_midi()).count(), 2);
+    assert_eq!(job.files.len(), 4, "a folder of devices has no file of silence");
+
+    let job = show.song.job(&Settings { one_mid: true, ..counted(1) }, &cells, dir.path(), None);
+    let names: Vec<_> = job.files.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names.len(), 3, "{names:?}");
+    assert!(names[2].contains("MIDI") && names[2].ends_with(".mid"), "{names:?}");
+    assert!(matches!(&job.files[2].kind, FileKind::Devices { tracks, .. } if tracks.len() == 3));
+    assert_eq!(job.notes(), []);
+    let done = show.done(&job);
+    let bytes = std::fs::read(&done[2].as_ref().unwrap().path).unwrap();
+    let smf = smf::Smf::read(&bytes).unwrap();
+    assert_eq!((smf.format, smf.tracks.len()), (0, 1));
+    let mid = Smf::from_bytes(&bytes).unwrap();
+    let programs = |ch: u8| -> Vec<_> {
+        let of = mid.tracks[0].clip.controls.iter().filter(|c| c.ch == ch);
+        of.filter(|c| matches!(c.kind, ControlKind::Program { .. })).map(|c| (c.at / PPQ, c.kind, c.value)).collect()
+    };
+    let bank = |bank| ControlKind::Program { bank };
+    // All are ready as the count-in begins; a bank stays with its program between the others'.
+    assert_eq!(programs(2), [(0, bank(None), 5), (20, bank(None), 9)]);
+    assert_eq!(programs(6), [(0, bank(Some(129)), 1), (20, bank(Some(129)), 2)]);
+    assert_eq!(programs(9), [(0, bank(Some(129)), 3)]);
+    assert_eq!(mid.tracks[0].clip.notes.iter().map(|n| (n.at / PPQ, n.ch)).collect::<Vec<_>>(), [(20, 9)]);
+    assert_eq!(mid.markers.len(), 4);
+    assert!(mid.tempo.len() == 2 && mid.tempo[1].0 == 20 * PPQ);
+    let checked = job.check(&done);
+    assert_eq!((checked.faults.as_slice(), checked.files, checked.marks), ([].as_slice(), 3, 4));
+    assert_eq!(job.cues(2).len(), 6);
+
+    // The master stands for all of them, and a preset keeps it.
+    let of_master = show.song.job(&Settings { one_mid: true, ..counted(1) }, &[(From::Master, Range::Song)], dir.path(), None);
+    assert_eq!(of_master.files.iter().map(|f| f.is_midi()).collect::<Vec<_>>(), [false, true]);
+    let mut preset = Preset::builtins().remove(1);
+    preset.settings.one_mid = true;
+    assert_eq!(Preset::parse("Stems", preset.place, &preset.to_toml()).unwrap(), preset);
+}
+
+#[test]
+fn two_devices_on_one_channel_are_told_where_they_share_a_file() {
+    for (port, light) in [("Strymon", 2), ("Helix", 2), ("Helix", 9)] {
+        let mut show = show();
+        let folder = with_devices(&mut show, port, light);
+        let mut cells = show.cells(Range::Song);
+        cells.push((From::Track(folder), Range::Song));
+        let kinds = |one_mid| {
+            let job = show.song.job(&Settings { one_mid, ..counted(1) }, &cells, Path::new("/nowhere"), None);
+            job.notes().iter().map(|n| n.kind).collect::<Vec<_>>()
+        };
+        assert_eq!(kinds(false), []);
+        assert_eq!(kinds(true), vec![NoteKind::SameChannel; if light == 2 { 1 } else { 0 }], "{port} {light}");
+    }
+}
+
+#[test]
+fn a_stem_with_nothing_to_play_in_a_section_is_silent_there_and_right() {
+    let mut show = show();
+    let audio = show.song.source(RATE, vec![noise(2.0, 3)]);
+    let solo = show.song.track("Solo", None, Some((audio, 2.0)), |_| {});
+    let dir = tempfile::tempdir().unwrap();
+    let ranges = show.song.scope(None).ranges();
+    // It plays in the intro alone.
+    let cells = [ranges[2], ranges[4]].map(|r| (From::Track(solo), r));
+    let job = show.song.job(&counted(0), &cells, dir.path(), None);
+    let done = show.done(&job);
+    assert_eq!(job.check(&done).faults, []);
+    let nothing = vec![0.0; 2 * read(&done[0].as_ref().unwrap().path).0.len()];
+    moody_engine::save_wav(&done[0].as_ref().unwrap().path, RATE, &nothing).unwrap();
+    assert_eq!(job.check(&done).faults.iter().map(|f| (f.file, f.why.as_str())).collect::<Vec<_>>(), [(0, "is silent")]);
 }
