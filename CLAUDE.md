@@ -121,7 +121,7 @@ lists. One that changes only `docs/`, `site/` or the notes at the top is not bui
 passes at once. That script's `docs` list says which files; a test or a build that starts to read one
 takes it off the list. What has passed on a system is not checked there again while the code is the
 same (`tools/ci-passed.sh`): after most merges master only builds, on Linux, for the cache that pull
-requests start from. A run by hand checks everything. Only Linux has to pass to merge, but wait for the others where they run: they were asked
+requests start from (on Windows and macOS too when a dependency or Rust changed). A run by hand checks everything. Only Linux has to pass to merge, but wait for the others where they run: they were asked
 for with reason. When a change may differ there in a way the script cannot see (paths and their
 slashes, a new symbol character, which Windows may have no font for), start all three by hand:
 `gh workflow run ci.yml --ref <branch>`, or where only `gh api` works, `gh api -X POST
