@@ -3,6 +3,7 @@
 //! `#rendermissing`, issue #418). `Job::missing` says what is missing; this shows it, helps
 //! with each, and holds the render back until it is answered.
 
+use super::show::Show;
 use super::{LINE_H, Range, RenderLayout, RenderPanel, Source};
 use crate::app::App;
 use crate::gestures::Kind;
@@ -169,8 +170,8 @@ impl App {
             return;
         }
         // Audio not read yet is not missing.
-        self.render.lost =
-            if of.loading.0 > 0 { Lost::default() } else { self.lost_in(&self.ticked(), self.render.settings.clone()) };
+        (self.render.lost, self.render.show) =
+            if of.loading.0 > 0 { Default::default() } else { self.lost_in(&self.ticked(), self.render.settings.clone()) };
         if of.loading.0 == 0
             && let Some(mut asking) = self.render.asking.take()
         {
@@ -180,7 +181,7 @@ impl App {
                 asking.cells = self.ticked();
                 asking.lost = self.render.lost.clone();
             } else if same {
-                asking.lost = self.lost_in(&asking.cells, asking.settings.clone());
+                asking.lost = self.lost_in(&asking.cells, asking.settings.clone()).0;
             }
             // Once refused by the settings, they were changed: the ticks' own list says the rest.
             let settled = asking.lost.things.is_empty() || !(asking.ticked || same);
@@ -191,16 +192,16 @@ impl App {
         self.render.lost_of = Some(of);
     }
 
-    fn lost_in(&self, cells: &[(Source, Range)], settings: Settings) -> Lost {
+    fn lost_in(&self, cells: &[(Source, Range)], settings: Settings) -> (Lost, Show) {
         // Most often nothing is ticked that could miss anything: a look at a job costs a copy
         // of the project.
         if cells.is_empty() {
-            return Lost::default();
+            return Default::default();
         }
         let (name, date) = (self.project_name(), super::today());
         let folder = self.render_folder();
         let (job, _) = self.render_job(&self.render_scope(&name, &date), settings, cells, &folder);
-        Lost::of(self, &job)
+        (Lost::of(self, &job), Show::of(&job))
     }
 
     fn missing_name(&self, thing: &Missing) -> String {
@@ -251,10 +252,7 @@ impl App {
         let name = self.missing_name(&thing);
         let on = match thing.tracks.first() {
             Some(&id) => {
-                self.session.view_mut().selection.tracks = [id].into();
-                if let Some(row) = self.track_rows().into_iter().find(|row| row.track == id) {
-                    self.reveal_row(row.top, row.total());
-                }
+                self.show_track(id);
                 self.session.project().track(id).map(|t| t.props.name.clone()).unwrap_or_default()
             }
             None => "the master".into(),

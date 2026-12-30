@@ -750,11 +750,12 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
             ("Master", Place::Builtin),
             ("Stems", Place::Builtin),
             ("Click", Place::Builtin),
+            ("Show", Place::Builtin),
             ("Stems for Ann", Place::Project),
             ("Plain", Place::Project)
         ]
     );
-    assert_eq!(presets[3].settings, Settings::default());
+    assert_eq!(presets[4].settings, Settings::default());
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("not a source: \"everything\""), "{}", problems[0]);
     let mp3 =

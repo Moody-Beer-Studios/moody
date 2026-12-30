@@ -11,6 +11,7 @@
 //! reach it too.
 
 mod missing;
+mod show;
 
 use crate::app::App;
 use crate::field::{TextField, Typed};
@@ -23,7 +24,7 @@ use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 pub use missing::MissingLayout;
 use moody_engine::render::{
-    BITRATES, Channels, Depth, FileResult, Format, Instances, Job, MidiFiles, Normalize, Outcome, Place, Preset, RATES,
+    BITRATES, Channels, Depth, FileKind, FileResult, Format, Instances, Job, MidiFiles, Normalize, Outcome, Place, Preset, RATES,
     RangeSpec, Reading, Refused, Scope, Settings, SourceSpec, TOKENS, Wave, WhenMissing, file_names, global_presets_dir,
     output_dir, prepare, presets_in, project_presets_dir, project_rate, today, unknown_tokens,
 };
@@ -31,6 +32,7 @@ pub use moody_engine::render::{Range, Source};
 use moody_model::TrackId;
 use moody_plugins::RenderTask;
 use serde_json::{Value, json};
+pub use show::{RenderTab, ShowLayout};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -38,8 +40,9 @@ use std::time::Duration;
 const GAP: f32 = 6.0;
 const ROW_H: f32 = 22.0;
 const HEAD_H: f32 = 26.0;
-const NAME_W: f32 = 180.0;
-const COLUMN_W: f32 = 84.0;
+/// The sources' column is as wide as the longest name between these, a range's as its name.
+const NAME_W: (f32, f32) = (110.0, 260.0);
+const COLUMN_W: (f32, f32) = (TICK + 12.0, 160.0);
 const TICK: f32 = 14.0;
 const INDENT: f32 = 12.0;
 const SETTINGS_W: f32 = 300.0;
@@ -48,6 +51,8 @@ const LINE_H: f32 = 18.0;
 const BAR_H: f32 = 6.0;
 /// A file's waveform in the list of jobs.
 const WAVE_H: f32 = 26.0;
+/// A line of the devices in a `.mid`, under its name.
+const DEVICES_H: f32 = 14.0;
 /// How many finished jobs stay listed.
 const KEEP_JOBS: usize = 4;
 
@@ -73,6 +78,10 @@ pub enum Control {
     NormalizeEach(bool),
     /// Ask before a render without what is missing, or do not render then.
     Missing(WhenMissing),
+    /// Bars counted in before every file.
+    CountIn(u32),
+    /// All that plays to hardware in one `.mid`, or in one each.
+    OneMid(bool),
 }
 
 /// A field typed into in place.
@@ -90,6 +99,8 @@ pub(crate) struct JobView {
     pub task: RenderTask,
     /// Files that could not even start (no selection, an empty song), with why.
     pub early: Vec<FileResult>,
+    /// Its files read back once they are written.
+    check: show::Check,
     /// Said in the status line when it ended.
     told: bool,
 }
@@ -155,6 +166,11 @@ pub(crate) struct RenderPanel {
     preview_scroll: f32,
     settings_scroll: f32,
     missing_scroll: f32,
+    /// What of a show the ticked files say, and which list is over the output.
+    show: show::Show,
+    tab: RenderTab,
+    notes_scroll: f32,
+    cues_scroll: f32,
     /// What the ticked files would be without, what that was asked of, and the render that
     /// waits to be told to go on.
     lost: missing::Lost,
@@ -186,6 +202,14 @@ pub(crate) struct RenderPanel {
 pub struct Named {
     pub name: String,
     pub note: Option<String>,
+    /// Of the devices' one `.mid`: which are in it, each with its channel, two to a line.
+    pub devices: Vec<String>,
+}
+
+impl Named {
+    fn height(&self) -> f32 {
+        LINE_H + self.devices.len() as f32 * DEVICES_H
+    }
 }
 
 impl Default for RenderPanel {
@@ -201,6 +225,10 @@ impl Default for RenderPanel {
             preview_scroll: 0.0,
             settings_scroll: 0.0,
             missing_scroll: 0.0,
+            show: Default::default(),
+            tab: Default::default(),
+            notes_scroll: 0.0,
+            cues_scroll: 0.0,
             lost: Default::default(),
             lost_of: None,
             asking: None,
@@ -224,6 +252,9 @@ pub struct RenderLayout {
     pub grip: Rect,
     /// The matrix: its area, each column's head and each row's name, then the ticks.
     pub matrix: Rect,
+    /// How wide the sources' names are, and all the ranges together.
+    pub name_w: f32,
+    pub columns_w: f32,
     pub columns: Vec<(Range, Rect)>,
     pub rows: Vec<(Source, usize, Rect)>,
     pub cells: Vec<((Source, Range), Rect)>,
@@ -238,6 +269,8 @@ pub struct RenderLayout {
     pub render: Rect,
     /// What is missing, over the names, while anything is.
     pub missing: Option<MissingLayout>,
+    /// What would spoil a show, the tabs, and what the pedals get.
+    pub show: ShowLayout,
     /// The names of the files that will be written: the folder's line on top, then a line
     /// per name in sight (by its place in `render_preview`) within `names_area`, where they
     /// scroll; `names_h` is how tall they are all together.
@@ -266,6 +299,8 @@ impl RenderLayout {
             zone,
             grip: none,
             matrix: none,
+            name_w: NAME_W.0,
+            columns_w: 0.0,
             columns: Vec::new(),
             rows: Vec::new(),
             cells: Vec::new(),
@@ -278,6 +313,15 @@ impl RenderLayout {
             output: none,
             render: none,
             missing: None,
+            show: ShowLayout {
+                notes: Vec::new(),
+                list: none,
+                list_h: 0.0,
+                tabs: None,
+                cues: Vec::new(),
+                cues_area: none,
+                cues_h: 0.0,
+            },
             preview: none,
             names: Vec::new(),
             names_area: none,
@@ -369,6 +413,19 @@ fn setting_rows(settings: &Settings, project: u32, with_stems: bool) -> Vec<(&'s
     rows
 }
 
+/// The rows of a live player's files, under the presets.
+fn show_rows(settings: &Settings) -> [(&'static str, Vec<(Control, String)>); 2] {
+    // A preset may count in more bars than the buttons offer.
+    let bars = [0, 1, 2].into_iter().chain((settings.count_in > 2).then_some(settings.count_in));
+    let word = |n: u32| match n {
+        0 => "Off".to_string(),
+        1 => "1 bar".to_string(),
+        n => format!("{n} bars"),
+    };
+    let devices = vec![(Control::OneMid(true), "One .mid".into()), (Control::OneMid(false), "One each".into())];
+    [("Count-in", bars.map(|n| (Control::CountIn(n), word(n))).collect()), ("Devices", devices)]
+}
+
 /// Whether `control` is what the settings hold.
 fn chosen(settings: &Settings, control: Control) -> bool {
     match control {
@@ -387,6 +444,8 @@ fn chosen(settings: &Settings, control: Control) -> bool {
         Control::Normalize(n) => std::mem::discriminant(&settings.normalize) == std::mem::discriminant(&n),
         Control::NormalizeEach(each) => settings.normalize_each == each,
         Control::Missing(when) => settings.missing == when,
+        Control::CountIn(bars) => settings.count_in == bars,
+        Control::OneMid(one) => settings.one_mid == one,
     }
 }
 
@@ -652,7 +711,15 @@ impl App {
                             (Some(a), Some(b)) => Some(format!("{a} · {b}")),
                             (a, b) => a.or(b),
                         };
-                        Named { name: p.name, note }
+                        let on = |id: &TrackId| {
+                            let t = &scope.project.track(*id)?.props;
+                            Some(format!("{} on channel {}", t.name, t.midi_out.as_ref()?.channel + 1))
+                        };
+                        let devices: Vec<String> = match &p.kind {
+                            FileKind::Devices { tracks, .. } => tracks.iter().filter_map(on).collect(),
+                            _ => Vec::new(),
+                        };
+                        Named { name: p.name, note, devices: devices.chunks(2).map(|c| c.join(" · ")).collect() }
                     })
                     .map_err(|((source, range), why)| {
                         let what = format!(
@@ -1041,6 +1108,7 @@ impl App {
         if !anyway && self.ask_missing(&label, &cells, &settings, &job) {
             return;
         }
+        let check = show::Check::of(&job);
         // A plug-in that will not load once it is rendering is found out only then.
         let task = RenderTask::start(&self.plugins, job, settings.missing == WhenMissing::Stop);
         // Let go of, it lets go of what it asked to be lent.
@@ -1058,7 +1126,8 @@ impl App {
                 self.stop(false);
             }
         }
-        self.render.jobs.push(JobView { label, task, early, told: false });
+        self.render.jobs.push(JobView { label, task, early, check, told: false });
+        self.render.tab = RenderTab::Files;
         // The oldest finished ones make room.
         while self.render.jobs.len() > KEEP_JOBS {
             match self.render.jobs.iter().position(|j| j.task.is_done()) {
@@ -1110,7 +1179,8 @@ impl App {
                 self.message = format!("{} · {missing}", self.message);
             }
         }
-        if active {
+        let reading = self.follow_checks();
+        if active || reading {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
     }
@@ -1184,19 +1254,24 @@ impl App {
         let body_top = matrix.top() + HEAD_H;
         // The rows and columns in sight, those at an edge cut by it.
         let (sx, sy) = (self.render.scroll.x, self.render.scroll.y);
+        let (name_w, widths) = self.matrix_widths(&scope);
+        // In a narrow window the names give way to the ticks.
+        let name_w = name_w.min(matrix.width() * 0.6).max(NAME_W.0);
+        out.name_w = name_w;
+        out.columns_w = widths.iter().sum();
         let ranges = scope.ranges();
-        let across = Spans::stacked(std::iter::repeat_n(COLUMN_W, ranges.len()), 0.0, 0.0);
-        for (range, at) in ranges.into_iter().zip(across.place(matrix.width() - NAME_W, sx)) {
+        let across = Spans::stacked(widths.iter().copied(), 0.0, 0.0);
+        for ((range, w), at) in ranges.into_iter().zip(widths).zip(across.place(matrix.width() - name_w, sx)) {
             let Some(at) = at else { continue };
-            let x = matrix.left() + NAME_W + at;
-            out.columns.push((range, Rect::from_min_size(pos2(x, matrix.top()), vec2(COLUMN_W, HEAD_H))));
+            let x = matrix.left() + name_w + at;
+            out.columns.push((range, Rect::from_min_size(pos2(x, matrix.top()), vec2(w, HEAD_H))));
         }
         let sources = scope.sources();
         let down = Spans::stacked(std::iter::repeat_n(ROW_H, sources.len()), 0.0, 0.0);
         for ((source, depth), at) in sources.into_iter().zip(down.place(matrix.height() - HEAD_H, sy)) {
             let Some(at) = at else { continue };
             let y = body_top + at;
-            out.rows.push((source, depth, Rect::from_min_size(pos2(matrix.left(), y), vec2(NAME_W, ROW_H))));
+            out.rows.push((source, depth, Rect::from_min_size(pos2(matrix.left(), y), vec2(name_w, ROW_H))));
             for (range, head) in &out.columns {
                 let centre = pos2(head.center().x, y + ROW_H * 0.5);
                 out.cells.push(((source, *range), Rect::from_center_size(centre, vec2(TICK, TICK))));
@@ -1209,7 +1284,7 @@ impl App {
         let rows = setting_rows(&self.render.settings, project_rate(self.session.project()), self.stems_ticked());
         // Normalized: a row more, for the target.
         let target = usize::from(self.render.settings.normalize != Normalize::Off);
-        let lines = Spans::stacked(std::iter::repeat_n(BUTTON_H, rows.len() + 3 + target), 0.0, 6.0);
+        let lines = Spans::stacked(std::iter::repeat_n(BUTTON_H, rows.len() + 5 + target), 0.0, 6.0);
         let places = lines.place(list.height(), self.render.settings_scroll);
         let row = |n: usize| places[n].map(|at| panel::setting_row(settings, list.top() + at));
         for (n, (_, buttons)) in rows.iter().enumerate() {
@@ -1236,6 +1311,11 @@ impl App {
             out.load = Rect::from_min_size(r.min, vec2(half, BUTTON_H));
             out.save = Rect::from_min_size(pos2(r.left() + half + 3.0, r.top()), vec2(half, BUTTON_H));
         }
+        for (n, (_, buttons)) in show_rows(&self.render.settings).iter().enumerate() {
+            let Some(r) = row(rows_len + 3 + n) else { continue };
+            let rects = panel::setting_buttons(r, buttons.len(), f32::INFINITY);
+            out.buttons.extend(buttons.iter().map(|(control, _)| *control).zip(rects));
+        }
         out.settings_h = lines.total;
 
         // The output: the button, the names to be written, then the jobs; each list scrolls.
@@ -1245,16 +1325,26 @@ impl App {
         // What is missing pushes the names down.
         out.missing = self.missing_layout(Rect::from_min_max(pos2(o.left(), out.render.bottom() + 6.0), o.max));
         let top = out.missing.as_ref().map_or(out.render.bottom(), |m| m.rect.bottom()) + 6.0;
+        // Then what would spoil a show, and the tabs; what the pedals get takes the names' and the jobs' room.
+        let (show, top) = self.show_layout(Rect::from_min_max(pos2(o.left(), top.min(o.bottom())), o.max));
+        out.show = show;
+        if self.render.shown_tab() == RenderTab::Cues {
+            out.jobs = vec![(Rect::NOTHING, None); jobs];
+            return out;
+        }
         let preview_bottom =
             if jobs == 0 { o.bottom() } else { (top + (o.bottom() - top) * 0.4).max(top + 2.0 * LINE_H).min(o.bottom()) };
         out.preview = Rect::from_min_max(pos2(o.left(), top), pos2(o.right(), preview_bottom));
         // Under the line that names the folder.
         let names = Rect::from_min_max(pos2(o.left(), out.preview.top() + LINE_H - 2.0), out.preview.max);
-        let count = self.render_preview().len().max(1);
-        let spans = Spans::stacked(std::iter::repeat_n(LINE_H, count), 0.0, 0.0);
+        let mut sizes: Vec<f32> = self.render_preview().iter().map(|p| p.as_ref().map_or(LINE_H, Named::height)).collect();
+        if sizes.is_empty() {
+            sizes.push(LINE_H);
+        }
+        let spans = Spans::stacked(sizes.iter().copied(), 0.0, 0.0);
         for (n, at) in spans.place(names.height(), self.render.preview_scroll).into_iter().enumerate() {
             if let Some(at) = at {
-                out.names.push((n, Rect::from_min_size(pos2(names.left(), names.top() + at), vec2(names.width(), LINE_H))));
+                out.names.push((n, Rect::from_min_size(pos2(names.left(), names.top() + at), vec2(names.width(), sizes[n]))));
             }
         }
         out.names_area = names;
@@ -1267,8 +1357,13 @@ impl App {
         for (n, _) in self.render.jobs.iter().enumerate().rev() {
             lines.push((n, None, LINE_H + BAR_H + 6.0));
             let count = files[n].len();
+            // What the reading back found, past its files by number and over them in sight.
+            if self.render.jobs[n].check.shown() {
+                lines.push((n, Some(count), show::VERDICT_H));
+            }
             for (r, file) in files[n].iter().enumerate() {
-                lines.push((n, Some(r), file.height() + if r + 1 == count { 6.0 } else { 2.0 }));
+                let why = if self.render.jobs[n].fault(r).is_some() { LINE_H } else { 0.0 };
+                lines.push((n, Some(r), file.height() + why + if r + 1 == count { 6.0 } else { 2.0 }));
             }
         }
         let spans = Spans::stacked(lines.iter().map(|l| l.2), 0.0, 0.0);
@@ -1285,7 +1380,9 @@ impl App {
                     out.jobs[jobs - 1 - job] = (head, cancel);
                 }
                 Some(r) => {
-                    if let Some(result) = files[*job][*r].result.as_ref().filter(|r| r.outcome == Outcome::Wrote) {
+                    if let Some(result) =
+                        files[*job].get(*r).and_then(|f| f.result.as_ref()).filter(|r| r.outcome == Outcome::Wrote)
+                    {
                         let reveal = Rect::from_min_size(pos2(o.right() - 48.0, line.top()), vec2(48.0, LINE_H));
                         out.files.push((result.path.clone(), reveal));
                     }
@@ -1345,6 +1442,8 @@ impl App {
                 _ if d.y == 0.0 => None,
                 _ if missing => Some(places::RENDER_MISSING),
                 _ if layout.settings.contains(p) => Some(places::RENDER_SETTINGS),
+                _ if layout.show.list.contains(p) => Some(places::RENDER_NOTES),
+                _ if layout.show.cues_area.contains(p) => Some(places::RENDER_CUES),
                 _ if layout.names_area.contains(p) => Some(places::RENDER_NAMES),
                 _ if layout.jobs_area.contains(p) => Some(places::RENDER_JOBS),
                 _ => None,
@@ -1358,6 +1457,10 @@ impl App {
                 self.render.settings_scroll -= d.y;
             } else if missing {
                 self.render.missing_scroll -= d.y;
+            } else if layout.show.list.contains(p) {
+                self.render.notes_scroll -= d.y;
+            } else if layout.show.cues_area.contains(p) {
+                self.render.cues_scroll -= d.y;
             } else if layout.names_area.contains(p) {
                 self.render.preview_scroll -= d.y;
             } else if layout.jobs_area.contains(p) {
@@ -1367,20 +1470,25 @@ impl App {
         let most = |total: f32, room: f32| (total - room).max(0.0);
         self.render.jobs_scroll = self.render.jobs_scroll.clamp(0.0, most(layout.jobs_h, layout.jobs_list.height()));
         self.render.preview_scroll = self.render.preview_scroll.clamp(0.0, most(layout.names_h, layout.names_area.height()));
+        let show = &layout.show;
+        self.render.notes_scroll = self.render.notes_scroll.clamp(0.0, most(show.list_h, show.list.height().max(0.0)));
+        self.render.cues_scroll = self.render.cues_scroll.clamp(0.0, most(show.cues_h, show.cues_area.height().max(0.0)));
         let missing = layout.missing.as_ref().map_or(0.0, |m| most(m.list_h, m.list.height()));
         self.render.missing_scroll = self.render.missing_scroll.clamp(0.0, missing);
         let settings = most(layout.settings_h, layout.settings.height() - 8.0);
         self.render.settings_scroll = self.render.settings_scroll.clamp(0.0, settings);
-        let (rows, columns) = self.matrix_size();
+        let (rows, columns) = self.matrix_size(&layout);
         let matrix = layout.matrix;
-        let most = vec2(most(columns, matrix.width() - NAME_W), most(rows, matrix.height() - HEAD_H));
+        let most = vec2(most(columns, matrix.width() - layout.name_w), most(rows, matrix.height() - HEAD_H));
         self.render.scroll = self.render.scroll.clamp(egui::Vec2::ZERO, most);
         let icon = if self.zone.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
             Some(CursorIcon::ResizeVertical)
         } else if over.is_some_and(|p| layout.fields.iter().any(|(_, r)| r.contains(p))) {
             Some(CursorIcon::Text)
         } else if over.is_some_and(|p| {
-            layout.files.iter().any(|(_, r)| r.contains(p)) || layout.jobs.iter().any(|(_, c)| c.is_some_and(|c| c.contains(p)))
+            layout.files.iter().any(|(_, r)| r.contains(p))
+                || layout.show.cues.iter().any(|(_, r)| r.contains(p))
+                || layout.jobs.iter().any(|(_, c)| c.is_some_and(|c| c.contains(p)))
         }) {
             Some(CursorIcon::PointingHand)
         } else {
@@ -1391,16 +1499,31 @@ impl App {
         }
     }
 
+    /// How wide the sources' column is and each range's: as their names are, so that the
+    /// stretches of a song fit beside each other.
+    fn matrix_widths(&self, scope: &Scope) -> (f32, Vec<f32>) {
+        let names = scope.sources().into_iter().map(|(source, depth)| {
+            let name = self.render.width_of(&scope.source_name(source).unwrap_or_default(), 11.0);
+            let midi = |id: TrackId| scope.project.track(id).is_some_and(moody_engine::render::has_midi);
+            let tag =
+                if matches!(source, Source::Track(id) if midi(id)) { self.render.width_of("MIDI", 10.0) + 6.0 } else { 0.0 };
+            // The colour's mark, and the room at both ends.
+            8.0 + depth as f32 * INDENT + 8.0 + name + 8.0 + tag + 6.0
+        });
+        let name_w = names.fold(NAME_W.0, f32::max).min(NAME_W.1).ceil();
+        let width = |range: Range| self.render.width_of(&scope.range_name(range).unwrap_or_default(), 10.0) + 12.0;
+        (name_w, scope.ranges().into_iter().map(|r| width(r).clamp(COLUMN_W.0, COLUMN_W.1).ceil()).collect())
+    }
+
     /// How tall all the matrix's rows are together, and how wide its columns.
-    fn matrix_size(&self) -> (f32, f32) {
-        let scope = self.render_scope("", "");
-        (scope.sources().len() as f32 * ROW_H, scope.ranges().len() as f32 * COLUMN_W)
+    fn matrix_size(&self, layout: &RenderLayout) -> (f32, f32) {
+        (self.render_scope("", "").sources().len() as f32 * ROW_H, layout.columns_w)
     }
 
     fn render_press(&mut self, p: Pos2, layout: &RenderLayout) {
         let in_matrix = layout.matrix.contains(p);
         // A row or column an edge cuts is clicked only where it is in sight.
-        let past_names = p.x > layout.matrix.left() + NAME_W;
+        let past_names = p.x > layout.matrix.left() + layout.name_w;
         if in_matrix && p.y > layout.matrix.top() + HEAD_H {
             // A tick, or a row's name: the whole row.
             if let Some((cell, _)) = layout.cells.iter().find(|(_, r)| past_names && r.expand(4.0).contains(p)) {
@@ -1454,6 +1577,8 @@ impl App {
                 Control::Normalize(n) => s.normalize = n,
                 Control::NormalizeEach(each) => s.normalize_each = each,
                 Control::Missing(when) => s.missing = when,
+                Control::CountIn(bars) => s.count_in = bars,
+                Control::OneMid(one) => s.one_mid = one,
             }
             return;
         }
@@ -1480,7 +1605,7 @@ impl App {
         } else if layout.render.contains(p) {
             self.did(places::RENDER_START, Kind::Click);
             self.run_command("render.start", Value::Null);
-        } else if self.press_missing(p, layout) {
+        } else if self.press_missing(p, layout) || self.press_show(p, layout) {
         } else if !layout.jobs_list.contains(p) {
             self.press_on(places::RENDER_REST);
         } else if let Some((path, _)) = layout.files.iter().find(|(_, r)| r.contains(p)) {
@@ -1530,16 +1655,16 @@ impl App {
         let colour_of = |id: TrackId| t.track_colour_of(&flat, id);
         let heads = scroll::view(
             painter,
-            Rect::from_min_max(pos2(m.left() + NAME_W, m.top()), pos2(m.right(), m.top() + HEAD_H)),
+            Rect::from_min_max(pos2(m.left() + layout.name_w, m.top()), pos2(m.right(), m.top() + HEAD_H)),
             scroll::Axis::Across,
         );
         let names = scroll::view(
             painter,
-            Rect::from_min_max(pos2(m.left(), m.top() + HEAD_H), pos2(m.left() + NAME_W, m.bottom())),
+            Rect::from_min_max(pos2(m.left(), m.top() + HEAD_H), pos2(m.left() + layout.name_w, m.bottom())),
             scroll::Axis::Down,
         );
-        let cells = painter.with_clip_rect(Rect::from_min_max(pos2(m.left() + NAME_W, m.top() + HEAD_H), m.max));
-        let corner = Rect::from_min_size(m.min, vec2(NAME_W, HEAD_H));
+        let cells = painter.with_clip_rect(Rect::from_min_max(pos2(m.left() + layout.name_w, m.top() + HEAD_H), m.max));
+        let corner = Rect::from_min_size(m.min, vec2(layout.name_w, HEAD_H));
         painter.text(pos2(corner.left() + 8.0, corner.center().y), Align2::LEFT_CENTER, "Source", small.clone(), t.faint);
         painter.line_segment(
             [pos2(m.left() + 4.0, m.top() + HEAD_H), pos2(m.right() - 4.0, m.top() + HEAD_H)],
@@ -1614,14 +1739,15 @@ impl App {
             names.galley(pos2(text_x, row.center().y - galley.size().y * 0.5), galley, ink);
             if matches!(source, Source::Master) {
                 let y = row.bottom() - 0.5;
-                cells.line_segment([pos2(m.left() + NAME_W, y), pos2(m.right() - 4.0, y)], Stroke::new(1.0, t.line));
-                names.line_segment([pos2(m.left() + 4.0, y), pos2(m.left() + NAME_W, y)], Stroke::new(1.0, t.line));
+                cells.line_segment([pos2(m.left() + layout.name_w, y), pos2(m.right() - 4.0, y)], Stroke::new(1.0, t.line));
+                names.line_segment([pos2(m.left() + 4.0, y), pos2(m.left() + layout.name_w, y)], Stroke::new(1.0, t.line));
             }
         }
         // How far the matrix is scrolled, when it does not fit: thin bars, as the mixer has.
-        let (tall, wide) = self.matrix_size();
-        let (room_w, room_h) = (m.width() - NAME_W, m.height() - HEAD_H);
-        let across = Rect::from_min_max(pos2(m.left() + NAME_W, m.bottom() - 4.0), pos2(m.right() - 6.0, m.bottom() - 2.0));
+        let (tall, wide) = self.matrix_size(layout);
+        let (room_w, room_h) = (m.width() - layout.name_w, m.height() - HEAD_H);
+        let across =
+            Rect::from_min_max(pos2(m.left() + layout.name_w, m.bottom() - 4.0), pos2(m.right() - 6.0, m.bottom() - 2.0));
         crate::scroll::draw_bar(painter, t, across, room_w, wide, self.render.scroll.x);
         let down = Rect::from_min_max(pos2(m.right() - 4.0, m.top() + HEAD_H), pos2(m.right() - 2.0, m.bottom() - 6.0));
         crate::scroll::draw_bar(painter, t, down, room_h, tall, self.render.scroll.y);
@@ -1651,7 +1777,9 @@ impl App {
         let s = &self.render.settings;
         let label = |y: f32, text: &str| panel::setting_label(painter, t, layout.settings, y, text);
         let button = |r: Rect, text: &str, on: bool| crate::kit::button::text(painter, t, r, text, crate::kit::State::Rest, on);
-        for (title, buttons) in &setting_rows(s, project_rate(self.session.project()), self.stems_ticked()) {
+        let mut rows = setting_rows(s, project_rate(self.session.project()), self.stems_ticked());
+        rows.extend(show_rows(s));
+        for (title, buttons) in &rows {
             if let Some(first) = buttons.first().and_then(|(c, _)| layout.button(*c)) {
                 label(first.center().y, title);
             }
@@ -1737,6 +1865,10 @@ impl App {
         if let Some(missing) = &layout.missing {
             self.draw_missing(painter, missing);
         }
+        self.draw_show(painter, &layout.show);
+        if self.render.shown_tab() == RenderTab::Cues {
+            return;
+        }
 
         // The names, as they will be written, or why a tick cannot be.
         let p = layout.preview;
@@ -1779,6 +1911,11 @@ impl App {
             job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 6.0);
             let galley = painter.layout_job(job);
             painter.galley(pos2(r.left(), r.top() + 2.0 + (LINE_H - 4.0 - galley.size().y) * 0.5), galley, ink);
+            let devices = preview.get(*n).and_then(|p| p.as_ref().ok()).map_or(&[][..], |p| &p.devices);
+            for (k, line) in devices.iter().enumerate() {
+                let galley = crate::scroll::fitted(painter, line.clone(), small.clone(), t.dim, r.width() - 6.0);
+                painter.galley(pos2(r.left(), r.top() + LINE_H - 2.0 + k as f32 * DEVICES_H), galley, t.dim);
+            }
         }
         let a = layout.names_area;
         let track = Rect::from_min_max(pos2(a.right() + 3.0, a.top()), pos2(a.right() + 5.0, a.bottom()));
@@ -1852,7 +1989,11 @@ impl App {
                 }
                 continue;
             };
-            let Some(file) = lines[*job_n].get(*n) else { continue };
+            let Some(file) = lines[*job_n].get(*n) else {
+                self.draw_verdict(painter, *line, job);
+                continue;
+            };
+            let fault = job.fault(*n);
             let centre = line.top() + LINE_H * 0.5;
             match file.result.as_ref().map(|r| &r.outcome) {
                 Some(Outcome::Wrote) | None => {
@@ -1880,7 +2021,11 @@ impl App {
                     let name = fitted_middle(painter, &file.name, &body, right - line.left() - 12.0);
                     let galley = painter.layout_no_wrap(name, body.clone(), ink);
                     if written {
-                        painter.circle_filled(pos2(line.left() + 3.0, centre), 2.5, t.meter);
+                        painter.circle_filled(
+                            pos2(line.left() + 3.0, centre),
+                            2.5,
+                            if fault.is_some() { t.armed } else { t.meter },
+                        );
                     } else {
                         painter.circle_stroke(pos2(line.left() + 3.0, centre), 2.5, Stroke::new(1.0, t.dim));
                     }
@@ -1888,9 +2033,14 @@ impl App {
                     if let Some(r) = reveal {
                         painter.text(pos2(r.right(), centre), Align2::RIGHT_CENTER, "Reveal", small.clone(), t.accent);
                     }
+                    let mut top = line.top() + LINE_H;
+                    if let Some(why) = &fault {
+                        let galley = crate::scroll::fitted(painter, why.clone(), small.clone(), t.armed, line.width() - 12.0);
+                        painter.galley(pos2(line.left() + 12.0, top + (LINE_H - galley.size().y) * 0.5 - 2.0), galley, t.armed);
+                        top += LINE_H;
+                    }
                     let Some(wave) = &file.wave else { continue };
-                    let area =
-                        Rect::from_min_size(pos2(line.left() + 12.0, line.top() + LINE_H), vec2(line.width() - 12.0, WAVE_H));
+                    let area = Rect::from_min_size(pos2(line.left() + 12.0, top), vec2(line.width() - 12.0, WAVE_H));
                     draw_wave(painter, t, area, wave);
                     // Under it: what it measured and the gain it was given, or how far it is.
                     let mut text = egui::text::LayoutJob::default();

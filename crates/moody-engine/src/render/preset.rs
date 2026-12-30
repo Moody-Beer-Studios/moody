@@ -2,8 +2,8 @@
 //! (N-5). A preset names its sources and ranges by what they are ("all-stems", "section:
 //! Verse"), not by ids, so that one preset serves every project. A preset of one project may
 //! add the id after a `#` ("track:Bass#0190…"): the track or section is then found by it
-//! first, so that renaming it does not lose it, and by its name in any other project. Three
-//! are built in, "Master", "Stems" and "Click"; a file of the same name shadows them, and a
+//! first, so that renaming it does not lose it, and by its name in any other project. Four
+//! are built in, "Master", "Stems", "Click" and "Show"; a file of the same name shadows them, and a
 //! project's file shadows a global one.
 
 use super::{
@@ -256,7 +256,9 @@ const HEADER: &str = "\
 impl Preset {
     /// "Master" (the master over the song), "Stems" (every top-level track over the song,
     /// before the master) and "Click" (each click track over the song, mono, with no
-    /// tail: the file a live rig plays to the band, M-6).
+    /// tail: the file a live rig plays to the band, M-6). "Show" is all that a live player
+    /// takes at once (#426): the stems, the click and one `.mid` for the devices, a bar counted
+    /// in, as such players read them, and nothing while something is missing.
     pub fn builtins() -> Vec<Preset> {
         let preset = |name: &str, source| Preset {
             name: name.into(),
@@ -269,7 +271,17 @@ impl Preset {
         let mut click = preset("Click", SourceSpec::Click);
         click.settings.channels = Channels::Mono;
         click.settings.tail = Some(0.0);
-        vec![preset("Master", SourceSpec::Master), preset("Stems", SourceSpec::AllStems), click]
+        let mut show = preset("Show", SourceSpec::AllStems);
+        show.sources.push(SourceSpec::Click);
+        show.settings = Settings {
+            depth: Depth::Int16,
+            rate: Some(44_100),
+            one_mid: true,
+            count_in: 1,
+            missing: WhenMissing::Stop,
+            ..show.settings
+        };
+        vec![preset("Master", SourceSpec::Master), preset("Stems", SourceSpec::AllStems), click, show]
     }
 
     pub fn parse(name: &str, place: Place, text: &str) -> Result<Preset, String> {
@@ -439,7 +451,12 @@ impl Preset {
         };
         let mut sources = Vec::new();
         for spec in &self.sources {
-            sources.extend(spec.resolve(scope)?);
+            match spec.resolve(scope) {
+                Ok(found) => sources.extend(found),
+                // Beside the stems a click is asked for where there is one.
+                Err(_) if *spec == SourceSpec::Click && self.sources.contains(&SourceSpec::AllStems) => {}
+                Err(why) => return Err(why),
+            }
         }
         let mut ranges = Vec::new();
         for spec in &self.ranges {
