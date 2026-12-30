@@ -195,14 +195,36 @@ fn assert_palette_legible(rig: &Rig, what: &str) {
     }
 }
 
+// Opening every command takes a minute and more: in four tests, the cores share it.
 #[test]
-fn every_argument_row_can_be_read_whole() {
-    let mut rig = Rig::new("palette-legible");
+fn every_argument_row_can_be_read_whole_1_of_4() {
+    argument_rows_can_be_read_whole(0);
+}
+
+#[test]
+fn every_argument_row_can_be_read_whole_2_of_4() {
+    argument_rows_can_be_read_whole(1);
+}
+
+#[test]
+fn every_argument_row_can_be_read_whole_3_of_4() {
+    argument_rows_can_be_read_whole(2);
+}
+
+#[test]
+fn every_argument_row_can_be_read_whole_4_of_4() {
+    argument_rows_can_be_read_whole(3);
+}
+
+/// Every fourth command of the palette, from `first`.
+fn argument_rows_can_be_read_whole(first: usize) {
+    let mut rig = Rig::new(&format!("palette-legible-{first}"));
     rig.key(Key::K, CMD);
     let ids: Vec<&str> = rig.app.palette().unwrap();
     rig.key(Key::Escape, NONE);
-    let mut settings = 0;
-    for id in ids {
+    let settings = ids.iter().filter(|id| id.starts_with("setting.")).count();
+    assert!(settings >= 11, "only {settings} settings are looked at");
+    for id in ids.into_iter().skip(first).step_by(4) {
         rig.key(Key::K, CMD);
         rig.frame(vec![Event::Text(id.to_string())], NONE);
         let place = rig.app.palette().unwrap().iter().position(|found| *found == id).expect(id);
@@ -212,7 +234,6 @@ fn every_argument_row_can_be_read_whole() {
         // A setting asks for its value on Enter, anything else for its options on Tab.
         let setting = id.starts_with("setting.");
         rig.key(if setting { Key::Enter } else { Key::Tab }, NONE);
-        settings += setting as usize;
         if !rig.app.palette_rows().is_empty() {
             assert_palette_legible(&rig, id);
         }
@@ -230,7 +251,6 @@ fn every_argument_row_can_be_read_whole() {
         rig.key(Key::Escape, NONE);
         assert_eq!(rig.app.palette(), None, "{id}");
     }
-    assert!(settings >= 11, "only {settings} settings were looked at");
 }
 
 #[test]

@@ -4,6 +4,10 @@
 #
 #   tools/check.sh                 the whole workspace
 #   tools/check.sh --quick <crate> one crate's tests and clippy (rustfmt still checks all)
+#   tools/check.sh --system        only what can differ between systems, the tests and clippy: CI's
+#                                  Windows and macOS, as Linux does the rest
+#   tools/check.sh --no-run        the tests are built and not run: CI's master, for the build cache,
+#                                  where the pull request ran them on the same code
 #   tools/check.sh --debug         the tests unoptimised with full debug info (tools/debug.toml),
 #                                  as a debugger wants them
 #   tools/check.sh --verbose       also print every step's own output as it runs, and how long
@@ -22,11 +26,15 @@ what="workspace"
 profile=""
 verbose="${CHECK_VERBOSE:-}"
 cargo="${CHECK_CARGO:-cargo}"
-usage="usage: tools/check.sh [--debug] [--verbose] [--quick <crate>]"
+system=""
+no_run=""
+usage="usage: tools/check.sh [--system] [--no-run] [--debug] [--verbose] [--quick <crate>]"
 while [ $# -gt 0 ]; do
     case "$1" in
     --debug) profile="--config tools/debug.toml" ;;
     --verbose) verbose=1 ;;
+    --system) system=1 ;;
+    --no-run) no_run="--no-run" ;;
     --quick)
         if [ -z "$2" ]; then
             echo "$usage" >&2
@@ -83,41 +91,43 @@ if [ "$files" -gt 20000 ]; then
     echo "      (never target/tmp)"
 fi
 
-echo "== rustfmt"
-step=$SECONDS
-if run "$logs/fmt.log" cargo fmt --all --check; then
-    took $step
-    echo "ok"
-else
-    grep '^Diff in' "$logs/fmt.log" | sed 's/^Diff in /needs formatting: /; s/:[0-9]*:$//' | sort -u
-    echo "run: cargo fmt --all"
-    failed=1
-fi
-
-echo "== licences"
-# What comes into the build is held to deny.toml's licences and crates.io, and the About
-# window's notices are those of Cargo.lock (tools/licences.sh).
-step=$SECONDS
-if ! cargo deny --version >/dev/null 2>&1; then
-    echo "cargo-deny is not installed: cargo install --locked cargo-deny"
-    failed=1
-elif run "$logs/licences.log" cargo deny --color never check licenses sources; then
-    took $step
-    if tools/licences.sh --check; then
+if [ -z "$system" ]; then
+    echo "== rustfmt"
+    step=$SECONDS
+    if run "$logs/fmt.log" cargo fmt --all --check; then
+        took $step
         echo "ok"
     else
+        grep '^Diff in' "$logs/fmt.log" | sed 's/^Diff in /needs formatting: /; s/:[0-9]*:$//' | sort -u
+        echo "run: cargo fmt --all"
         failed=1
     fi
-else
-    grep -E '^(error|warning)' "$logs/licences.log" | sort | uniq -c
-    echo "the log is $logs/licences.log"
-    failed=1
+
+    echo "== licences"
+    # What comes into the build is held to deny.toml's licences and crates.io, and the About
+    # window's notices are those of Cargo.lock (tools/licences.sh).
+    step=$SECONDS
+    if ! cargo deny --version >/dev/null 2>&1; then
+        echo "cargo-deny is not installed: cargo install --locked cargo-deny"
+        failed=1
+    elif run "$logs/licences.log" cargo deny --color never check licenses sources; then
+        took $step
+        if tools/licences.sh --check; then
+            echo "ok"
+        else
+            failed=1
+        fi
+    else
+        grep -E '^(error|warning)' "$logs/licences.log" | sort | uniq -c
+        echo "the log is $logs/licences.log"
+        failed=1
+    fi
 fi
 
-echo "== tests ($what${profile:+, unoptimised})"
+echo "== tests ($what${profile:+, unoptimised}${no_run:+, built and not run})"
 # shellcheck disable=SC2086
 step=$SECONDS
-run "$logs/test.log" "$cargo" test $profile $scope --no-fail-fast
+run "$logs/test.log" "$cargo" test $profile $scope --no-fail-fast $no_run
 tests=$?
 took $step
 # A panic's message too (up to six lines): on CI the log is out of reach.
@@ -149,39 +159,41 @@ if [ "$clippy" -ne 0 ] || [ "$count" -ne 0 ]; then
     failed=1
 fi
 
-# moody-draw is what a page on the web draws with, moody-web and moody-piano-web the
-# pages' half of Moody: they must go on building there.
-echo "== web (moody-draw, moody-web, moody-piano-web)"
-if rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
-    step=$SECONDS
-    run "$logs/web.log" cargo check -p moody-draw -p moody-web -p moody-piano-web --target wasm32-unknown-unknown --message-format=short
-    web=$?
-    took $step
-    if [ "$web" -ne 0 ]; then
-        grep -E '^[^ ]+:[0-9]+:[0-9]+: error|^error' "$logs/web.log"
-        failed=1
+if [ -z "$system" ]; then
+    # moody-draw is what a page on the web draws with, moody-web and moody-piano-web the
+    # pages' half of Moody: they must go on building there.
+    echo "== web (moody-draw, moody-web, moody-piano-web)"
+    if rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
+        step=$SECONDS
+        run "$logs/web.log" cargo check -p moody-draw -p moody-web -p moody-piano-web --target wasm32-unknown-unknown --message-format=short
+        web=$?
+        took $step
+        if [ "$web" -ne 0 ]; then
+            grep -E '^[^ ]+:[0-9]+:[0-9]+: error|^error' "$logs/web.log"
+            failed=1
+        else
+            echo "ok"
+        fi
     else
-        echo "ok"
+        echo "skipped: rustup target add wasm32-unknown-unknown"
     fi
-else
-    echo "skipped: rustup target add wasm32-unknown-unknown"
-fi
 
-# The whole app on a page.
-echo "== page (moody-page)"
-if rustup target list --installed 2>/dev/null | grep -qx wasm32-wasip1-threads; then
-    step=$SECONDS
-    run "$logs/page.log" cargo check -p moody-page --lib --target wasm32-wasip1-threads --message-format=short
-    page=$?
-    took $step
-    if [ "$page" -ne 0 ]; then
-        grep -E '^[^ ]+:[0-9]+:[0-9]+: error|^error' "$logs/page.log"
-        failed=1
+    # The whole app on a page.
+    echo "== page (moody-page)"
+    if rustup target list --installed 2>/dev/null | grep -qx wasm32-wasip1-threads; then
+        step=$SECONDS
+        run "$logs/page.log" cargo check -p moody-page --lib --target wasm32-wasip1-threads --message-format=short
+        page=$?
+        took $step
+        if [ "$page" -ne 0 ]; then
+            grep -E '^[^ ]+:[0-9]+:[0-9]+: error|^error' "$logs/page.log"
+            failed=1
+        else
+            echo "ok"
+        fi
     else
-        echo "ok"
+        echo "skipped: rustup target add wasm32-wasip1-threads"
     fi
-else
-    echo "skipped: rustup target add wasm32-wasip1-threads"
 fi
 
 if [ "$failed" -ne 0 ]; then
