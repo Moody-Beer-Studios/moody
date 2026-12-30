@@ -40,9 +40,8 @@ Builder details for the design page's `#compare` (proposed 2026-12-28 for issue 
 - *Auto* that is on stays lit in *Match*'s place; a click gives way to *Match*. On the monitor's fx and on a board's pedals
   *Auto* stays as it was, and there is neither *Match* nor *A | B*.
 - Tests: `moody-engine/tests/it/listening.rs`, `moody-core/tests/it/twosettings.rs`, `moody-ui/tests/it/window/compare.rs`.
-
-## To build
-
-- In the window of a plug-in's own interface (macOS, `moody-plugins/src/window/mac.rs`): *A | B* after the bypass circle, and
-  a line of 24 under the interface with *Level*, its bar and *Match*. `EditorBar` says what they show, `Tick` brings the
-  presses. The mock's `abplug` shows it.
+- The window of a plug-in's own interface (macOS): `moody-plugins/src/window/mac.rs` draws *A | B* after the bypass circle, and a
+  line of 24 under the interface (`FootView`) with *Level*, *Match* and the bar. `EditorBar` (`settings`, `level`) says what they
+  show; a press comes back in `Tick::presses` (`BarPress`), through the helper's `News::Tick` too, and `press_in_editor` in
+  `moody-ui/src/plugins.rs` runs the action. The line is there or not from when the window opens, and is left out of the sizes
+  the plug-in is asked and told. Tests: `moody-plugins/tests/editor.rs`, `moody-ui/tests/editors.rs`, on macOS only.

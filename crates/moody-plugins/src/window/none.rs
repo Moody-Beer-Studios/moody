@@ -1,7 +1,7 @@
 //! No editor windows on this platform: `available` says so and nothing else is reached.
 
 use crate::PluginError;
-use crate::editor::{EditorBar, Place, View};
+use crate::editor::{BarPress, EditorBar, Place, View};
 use crate::host::Waker;
 use std::ffi::c_void;
 use std::rc::Rc;
@@ -25,7 +25,14 @@ pub(crate) fn app_active() -> Option<bool> {
 pub(crate) struct EditorWindow;
 
 impl EditorWindow {
-    pub fn new(_: &str, _: (u32, u32), _: Option<Place>, _: Rc<dyn View>, _: Option<Waker>) -> Result<Self, PluginError> {
+    pub fn new(
+        _: &str,
+        _: (u32, u32),
+        _: Option<Place>,
+        _: &EditorBar,
+        _: Rc<dyn View>,
+        _: Option<Waker>,
+    ) -> Result<Self, PluginError> {
         let _ = super::off_screen();
         Err(PluginError("plug-in editors are not available on this platform yet".into()))
     }
@@ -72,6 +79,10 @@ impl EditorWindow {
 
     pub fn take_replace(&self) -> Option<String> {
         None
+    }
+
+    pub fn take_presses(&self) -> Vec<BarPress> {
+        Vec::new()
     }
 
     pub fn detach(&self) {}

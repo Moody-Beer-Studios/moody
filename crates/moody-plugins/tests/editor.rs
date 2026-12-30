@@ -22,7 +22,7 @@ mod mac {
     use super::common::*;
     use moody_core::Session;
     use moody_model::{FxId, Project, TrackId};
-    use moody_plugins::{EditorBar, PluginHandle, Tick, keep_editors_off_screen};
+    use moody_plugins::{BarLevel, BarPress, BarSettings, EditorBar, PluginHandle, Tick, keep_editors_off_screen};
     use objc2::MainThreadMarker;
     use objc2::rc::Retained;
     use objc2_app_kit::{
@@ -51,6 +51,7 @@ mod mac {
         ("space_that_the_plugin_does_not_use_goes_to_the_transport", space_to_transport),
         ("the_plugin_can_hide_and_show_its_editor", hide_and_show),
         ("a_host_bar_over_the_editor_bypasses_names_the_track_and_closes", host_bar),
+        ("a_level_under_the_editor_is_set_and_matched_and_a_and_b_are_in_the_bar", level_and_settings),
         ("an_editor_that_only_floats_gets_a_window_of_its_own_and_can_close_it", floating_editor),
         ("an_editor_opens_only_on_the_main_thread", only_on_main_thread),
         ("a_vst3_editor_opens_in_a_window_of_its_own_holding_the_plugins_view_at_its_size", v3::opens_in_a_window),
@@ -423,8 +424,12 @@ mod mac {
 
     /// A press of the left button at `at`, in the window's coordinates.
     fn press(window: &NSWindow, at: NSPoint) -> Retained<NSEvent> {
+        mouse(window, NSEventType::LeftMouseDown, at)
+    }
+
+    fn mouse(window: &NSWindow, kind: NSEventType, at: NSPoint) -> Retained<NSEvent> {
         NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-            NSEventType::LeftMouseDown,
+            kind,
             at,
             NSEventModifierFlags::empty(),
             0.0,
@@ -495,6 +500,77 @@ mod mac {
         unsafe { close.performClick(None) };
         assert!(tick_for(&mut handle, 0.0).iter().any(|t| t.editor_closed));
         assert!(!handle.editor_is_open());
+    }
+
+    fn level_and_settings() {
+        let (_dir, path, mut handle) = load(EDITOR);
+        let level = BarLevel { db: 0.0, most: 24.0, matched: false, says: String::new() };
+        let bar =
+            EditorBar { settings: Some(BarSettings { two: true, on_b: false }), level: Some(level), ..EditorBar::default() };
+        handle.set_editor_bar(&bar);
+        handle.open_editor("Test Editor — Bass", None).unwrap();
+        let window = handle.editor_window().unwrap();
+        // The line is under the plug-in's view, which has its own size and is all of its parent.
+        let line = 24.0;
+        assert_eq!(content(&window), (gui::SIZE.0, gui::SIZE.1 + line));
+        let parent = views(&window)[0].clone();
+        assert_eq!((view_size(&parent), parent.frame().origin.y), (gui::SIZE, line));
+        let plugins = || parent.subviews().objectAtIndex(0);
+        assert_eq!(view_size(&plugins()), gui::SIZE);
+
+        // Resized by hand or by the plug-in, the line stays out of what the plug-in is told.
+        let frame = window.delegate().unwrap().windowWillResize_toSize(&window, NSSize::new(2000.0, 2000.0));
+        let allowed = window.contentRectForFrameRect(NSRect::new(NSPoint::ZERO, frame)).size;
+        assert_eq!((allowed.width, allowed.height), (gui::MAX.0, gui::MAX.1 + line));
+        window.setContentSize(NSSize::new(500.0, 350.0 + line));
+        assert!(gui_calls(&path).contains(&"set_size 500x350".to_string()), "{:?}", gui_calls(&path));
+        assert_eq!(view_size(&plugins()), (500.0, 350.0));
+        handle.set_param(PARAM_GUI_REQUEST, gui::RESIZE);
+        tick_for(&mut handle, 0.05);
+        assert_eq!(content(&window), (gui::ASKED.0, gui::ASKED.1 + line));
+        assert_eq!(view_size(&plugins()), gui::ASKED);
+
+        // SAFETY: the content view's superview is the window's frame view, held by it.
+        let whole = unsafe { window.contentView().unwrap().superview() }.unwrap();
+        let hit = |at: NSPoint| {
+            let hit = whole.hitTest(at).expect("something is under the point");
+            (hit.class().name().to_str().unwrap().to_owned(), hit)
+        };
+        let pressed = |handle: &mut PluginHandle| tick_for(handle, 0.0).into_iter().flat_map(|t| t.presses).collect::<Vec<_>>();
+        // B in the bar, past the switch; A, which is heard, does nothing.
+        let zoom = window.standardWindowButton(NSWindowButton::ZoomButton).unwrap().frame();
+        let mid = window.frame().size.height - (window.frame().size.height - content(&window).1) / 2.0;
+        let b = NSPoint::new(zoom.origin.x + zoom.size.width + 63.0, mid);
+        let a = NSPoint::new(b.x - 18.0, mid);
+        assert_eq!(hit(b).0, "MoodyEditorHostBar");
+        hit(a).1.mouseDown(&press(&window, a));
+        assert!(pressed(&mut handle).is_empty(), "A is heard already");
+        hit(b).1.mouseDown(&press(&window, b));
+        assert_eq!(pressed(&mut handle), [BarPress::Other]);
+        // Match, and the level dragged: told on the way, and once for good when let go.
+        let at = |x: f64| NSPoint::new(x, line / 2.0);
+        let (name, foot) = hit(at(69.0));
+        assert_eq!(name, "MoodyEditorLevelLine");
+        foot.mouseDown(&press(&window, at(69.0)));
+        assert_eq!(pressed(&mut handle), [BarPress::Match]);
+        foot.mouseUp(&mouse(&window, NSEventType::LeftMouseUp, at(69.0)));
+        foot.mouseDown(&press(&window, at(150.0)));
+        foot.mouseUp(&mouse(&window, NSEventType::LeftMouseUp, at(150.0)));
+        assert!(pressed(&mut handle).is_empty(), "a click on the level sets nothing");
+        foot.mouseDown(&press(&window, at(150.0)));
+        foot.mouseDragged(&mouse(&window, NSEventType::LeftMouseDragged, at(160.0)));
+        foot.mouseUp(&mouse(&window, NSEventType::LeftMouseUp, at(160.0)));
+        let told = pressed(&mut handle);
+        let [BarPress::Level { db, done: false }, BarPress::Level { db: last, done: true }] = told[..] else {
+            panic!("{told:?}")
+        };
+        assert!(db > 0.5 && db == last, "10 points to the right is up: {db}");
+        // It stays while the window is open, also when there is nothing to set any more.
+        handle.set_editor_bar(&EditorBar { level: None, ..bar });
+        assert_eq!(content(&window), (gui::ASKED.0, gui::ASKED.1 + line));
+        handle.close_editor();
+        assert_eq!(count(&gui_calls(&path), "destroy"), 1);
+        all_on_main(&path, Some(&handle));
     }
 
     fn hide_and_show() {

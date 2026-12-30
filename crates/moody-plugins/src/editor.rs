@@ -50,6 +50,73 @@ pub struct EditorBar {
     /// None, and the name is only a name.
     #[serde(default)]
     pub replace: Vec<BarChoice>,
+    /// The plug-in's two settings, *A | B* after the switch (the design page's `compare`).
+    #[serde(default)]
+    pub settings: Option<BarSettings>,
+    /// Its level, on a line under its interface. A window has that line for as long as it is
+    /// open, or has none: as it was opened.
+    #[serde(default)]
+    pub level: Option<BarLevel>,
+    /// The ground of *A | B* and of the level's bar, and the ink on what is lit.
+    #[serde(default = "groove")]
+    pub groove: [u8; 4],
+    #[serde(default = "lit_ink")]
+    pub lit_ink: [u8; 4],
+}
+
+/// *A | B*: whether there is a second setting, and whether it is B that is heard.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BarSettings {
+    pub two: bool,
+    pub on_b: bool,
+}
+
+/// The level of a plug-in, dB, `most` up and down; whether *Match* is lit, and what is said in the
+/// place of the level while it listens.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BarLevel {
+    pub db: f64,
+    pub most: f64,
+    pub matched: bool,
+    #[serde(default)]
+    pub says: String,
+}
+
+/// What was pressed in the host bar or the line under the interface: Moody does it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum BarPress {
+    /// To the other setting; the first time that makes it.
+    Other,
+    /// The setting heard is copied to the other.
+    Copy,
+    /// The other setting is let go of.
+    Forget,
+    Match,
+    /// The level is dragged to `db`; `done` once let go.
+    Level {
+        db: f64,
+        done: bool,
+    },
+}
+
+/// A level as the line says it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn level_text(db: f64) -> String {
+    let tenths = (db * 10.0).round() / 10.0;
+    let sign = match tenths {
+        t if t > 0.0 => "+",
+        t if t < 0.0 => "−",
+        _ => "",
+    };
+    format!("{sign}{:.1} dB", tenths.abs())
+}
+
+fn groove() -> [u8; 4] {
+    [0x0b, 0x0c, 0x0f, 0xff]
+}
+
+fn lit_ink() -> [u8; 4] {
+    [0x12, 0x14, 0x18, 0xff]
 }
 
 /// A line of the menu under the bar's name: what it says, the note after it, and the kind
@@ -87,6 +154,10 @@ impl Default for EditorBar {
             on: [0x4c, 0xc2, 0x6e, 0xff],
             off: switch_off(),
             replace: Vec::new(),
+            settings: None,
+            level: None,
+            groove: groove(),
+            lit_ink: lit_ink(),
         }
     }
 }
@@ -312,8 +383,7 @@ impl ClapHandle {
     fn embed(&self, gui: Gui, title: &str, place: Option<Place>, bar: &EditorBar) -> Result<EditorWindow, PluginError> {
         // CLAP has Cocoa editors sized in points, so `set_scale` is not for them.
         let size = gui.size().unwrap_or(FALLBACK_SIZE);
-        let window = EditorWindow::new(title, size, place, std::rc::Rc::new(gui), self.instance.host.waker())?;
-        window.set_bar(bar);
+        let window = EditorWindow::new(title, size, place, bar, std::rc::Rc::new(gui), self.instance.host.waker())?;
         let resizable = gui.can_resize();
         window.set_resizable(resizable, gui.aspect().filter(|_| resizable));
         if !gui.set_parent(window.parent()) {
@@ -381,6 +451,7 @@ impl ClapHandle {
         if let Some(window) = &editor.window {
             tick.space += window.take_space();
             tick.bypass += window.take_bypass();
+            tick.presses.extend(window.take_presses());
             tick.replace = window.take_replace().or(tick.replace.take());
             tick.keys.extend(window.take_keys());
             if asks.hints_changed {
@@ -403,5 +474,15 @@ impl ClapHandle {
             gui.show();
             editor.window.iter().for_each(EditorWindow::show);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::level_text;
+
+    #[test]
+    fn a_level_is_said_with_its_sign_and_nothing_is_not_minus_nothing() {
+        assert_eq!([2.31, -2.74, 0.0, -0.04].map(level_text), ["+2.3 dB", "−2.7 dB", "0.0 dB", "0.0 dB"]);
     }
 }

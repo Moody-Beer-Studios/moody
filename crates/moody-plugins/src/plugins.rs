@@ -179,6 +179,9 @@ pub struct Plugins {
     /// The slots whose editor's bar chose what takes their place, and what, since
     /// `take_editor_replaces`.
     replaced: Vec<(FxId, String)>,
+    /// What was pressed of the settings and the level of a slot in its editor's window, since
+    /// `take_editor_presses`.
+    pressed: Vec<(FxId, crate::BarPress)>,
     /// Keys with ⌘ that editors in helpers did not use, since `take_editor_keys`.
     keys: Vec<String>,
     /// Presses of ⌘` (⇧⌘` backwards) in the editors of plug-ins in helpers, since
@@ -790,6 +793,7 @@ impl Plugins {
             told: HashSet::new(),
             space: 0,
             bypassed: Vec::new(),
+            pressed: Vec::new(),
             replaced: Vec::new(),
             keys: Vec::new(),
             cycles: Vec::new(),
@@ -1104,6 +1108,7 @@ impl Plugins {
                 }
                 self.space += tick.space;
                 self.bypassed.extend(std::iter::repeat_n(*id, tick.bypass as usize));
+                self.pressed.extend(tick.presses.iter().map(|p| (*id, *p)));
                 if let Some(kind) = tick.replace {
                     self.replaced.push((*id, kind));
                 }
@@ -1825,6 +1830,12 @@ impl Plugins {
     /// the kind chosen: the window replaces them, as one undo step each.
     pub fn take_editor_replaces(&mut self) -> Vec<(FxId, String)> {
         std::mem::take(&mut self.replaced)
+    }
+
+    /// What was pressed of the settings and the level of a slot in its editor's window since the
+    /// last call, in order: the window does it.
+    pub fn take_editor_presses(&mut self) -> Vec<(FxId, crate::BarPress)> {
+        std::mem::take(&mut self.pressed)
     }
 
     /// What the host bar over the editor of slot `fx` shows: kept for one yet to open, told

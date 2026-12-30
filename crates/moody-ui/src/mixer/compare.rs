@@ -131,7 +131,7 @@ impl App {
         self.act(SET_LEVEL, json!({ "fx": fx.to_string(), "db": db }));
     }
 
-    pub(super) fn drag_fx_level(&mut self, fx: FxId, db: f64) {
+    pub(crate) fn drag_fx_level(&mut self, fx: FxId, db: f64) {
         self.preview(SET_LEVEL, json!({ "fx": fx.to_string(), "db": db }));
     }
 

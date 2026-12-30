@@ -24,10 +24,16 @@
 //! name, when Moody gave what may take the plug-in's place, opens them in a menu under it
 //! (the design page's `replace`), and the one chosen is kept for Moody (`take_replace`); a
 //! press anywhere else in the bar moves the panel.
+//!
+//! After the switch come the plug-in's two settings, *A | B*, and under its interface a line
+//! with its level and *Match* (the design page's `compare`), of a slot that has them. The line
+//! makes the content taller than the plug-in's: its view is then in a view of its own above the
+//! line, and what it is asked and told of its size leaves the line out. What is pressed is kept
+//! for Moody (`take_presses`).
 
 use super::{CYCLE, CYCLE_BACK, away, in_helper, off_screen};
 use crate::PluginError;
-use crate::editor::{EditorBar, Place, View};
+use crate::editor::{BarPress, EditorBar, Place, View, level_text};
 use crate::host::Waker;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -133,12 +139,37 @@ struct Shared {
     replace: RefCell<Option<String>>,
     /// Where the name and its arrow were drawn, left and right: what opens the menu.
     name: Cell<(f64, f64)>,
+    /// What was pressed of the settings and the level, until Moody takes it.
+    presses: RefCell<Vec<BarPress>>,
+    /// The level's line under the plug-in's view, how high; 0 without one.
+    foot: Cell<f64>,
+    /// The ratio of width to height the plug-in's view keeps, while the line keeps AppKit from
+    /// keeping it.
+    ratio: Cell<Option<(u32, u32)>>,
+    /// The level while it is dragged, where the pointer was, and whether it has moved: Moody says
+    /// the level back later.
+    drag: Cell<Option<(f64, f64, bool)>>,
     /// Where the bar's own parts start: after the system's lights.
     lead: Cell<f64>,
     waker: Option<Waker>,
 }
 
 impl Shared {
+    fn pressed(&self, press: BarPress) {
+        self.presses.borrow_mut().push(press);
+        self.wake();
+    }
+
+    /// The plug-in's part of a content `size`: without the line.
+    fn above_foot(&self, size: NSSize) -> (u32, u32) {
+        round(NSSize::new(size.width, size.height - self.foot.get()))
+    }
+
+    /// The content around the plug-in's `size`.
+    fn with_foot(&self, content: (u32, u32)) -> NSSize {
+        NSSize::new(content.0 as f64, content.1 as f64 + self.foot.get())
+    }
+
     /// The view, lent out of the cell so that a call into the plug-in borrows nothing.
     fn view(&self) -> Option<Rc<dyn View>> {
         self.view.borrow().clone()
@@ -290,6 +321,12 @@ const CHIP_DOT: f64 = 3.0;
 const CHIP_GAP: f64 = 5.0;
 const CHIP_SIZE: f64 = 11.0;
 const CHIP_MOST: f64 = 140.0;
+/// *A | B* as the kit's `twosettings`: a ground of 40 by 20, two cells of 18 by 16 in it.
+const SETTINGS_W: f64 = 40.0;
+const SETTINGS_H: f64 = 20.0;
+const CELL_W: f64 = 18.0;
+const CELL_H: f64 = 16.0;
+const LETTER_SIZE: f64 = 10.0;
 /// The room of the arrow after the name, when it opens the menu.
 const ARROW_W: f64 = 14.0;
 
@@ -339,10 +376,32 @@ define_class!(
                 let shared = self.ivars();
                 shared.bypass.set(shared.bypass.get() + 1);
                 shared.wake();
+            } else if self.settings().is_some_and(|r| r.contains(p)) {
+                // A press with ⌃ is a right click.
+                match event.modifierFlags().contains(NSEventModifierFlags::Control) {
+                    true => self.offer_settings(),
+                    false => self.press_setting(p),
+                }
             } else if p.x >= left && p.x < right && !self.ivars().bar.borrow().replace.is_empty() {
                 self.offer_replacements(left);
             } else {
                 window.performWindowDragWithEvent(event);
+            }
+        }
+
+        #[unsafe(method(rightMouseDown:))]
+        fn right_mouse_down(&self, event: &NSEvent) {
+            let p = self.convertPoint_fromView(event.locationInWindow(), None);
+            if self.settings().is_some_and(|r| r.contains(p)) {
+                self.offer_settings();
+            }
+        }
+
+        /// A line of the menu of *A | B* was chosen: its tag is its place in `SETTINGS_LINES`.
+        #[unsafe(method(chooseSetting:))]
+        fn choose_setting(&self, item: &NSMenuItem) {
+            if let Some(press) = SETTINGS_LINES.get(item.tag() as usize) {
+                self.ivars().pressed(*press);
             }
         }
 
@@ -358,6 +417,9 @@ define_class!(
         }
     }
 );
+
+/// What the menu of *A | B* can ask for.
+const SETTINGS_LINES: [BarPress; 3] = [BarPress::Other, BarPress::Copy, BarPress::Forget];
 
 trait Contains {
     fn contains(&self, p: NSPoint) -> bool;
@@ -407,6 +469,81 @@ impl BarView {
         menu.popUpMenuPositioningItem_atLocation_inView(None, below, Some(self));
     }
 
+    /// Where *A | B* is, for a slot that has it: after the switch.
+    fn settings(&self) -> Option<NSRect> {
+        self.ivars().bar.borrow().settings?;
+        let switch = self.switch();
+        let at = NSPoint::new(switch.origin.x + PART + 6.0, (self.bounds().size.height - SETTINGS_H) / 2.0);
+        Some(NSRect::new(at, NSSize::new(SETTINGS_W, SETTINGS_H)))
+    }
+
+    /// The cells of A and of B in `rect`.
+    fn cells(rect: NSRect) -> [NSRect; 2] {
+        [0.0, 1.0].map(|n| {
+            let at = NSPoint::new(rect.origin.x + 2.0 + n * CELL_W, rect.origin.y + 2.0);
+            NSRect::new(at, NSSize::new(CELL_W, CELL_H))
+        })
+    }
+
+    /// A press at `p` on A or B: on the one that is not heard, to that one.
+    fn press_setting(&self, p: NSPoint) {
+        let settings = self.ivars().bar.borrow().settings;
+        let (Some(rect), Some(settings)) = (self.settings(), settings) else { return };
+        let [a, b] = Self::cells(rect);
+        let other = if settings.on_b { a } else { b };
+        if other.contains(p) {
+            self.ivars().pressed(BarPress::Other);
+        }
+    }
+
+    /// The menu of *A | B*, hanging from it.
+    fn offer_settings(&self) {
+        let settings = self.ivars().bar.borrow().settings;
+        let (Some(rect), Some(settings)) = (self.settings(), settings) else { return };
+        let (own, other) = if settings.on_b { ("B", "A") } else { ("A", "B") };
+        let lines = match settings.two {
+            false => vec![(0, "New setting B, a copy of this one".to_owned())],
+            true => vec![(1, format!("Copy {own} to {other}")), (2, format!("Forget {other}"))],
+        };
+        let mtm = self.mtm();
+        let menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Settings"));
+        menu.setAutoenablesItems(false);
+        for (tag, title) in lines {
+            // SAFETY: `chooseSetting:` is a method of the target, which the item is given.
+            let line = unsafe {
+                let line = NSMenuItem::initWithTitle_action_keyEquivalent(
+                    mtm.alloc(),
+                    &NSString::from_str(&title),
+                    Some(objc2::sel!(chooseSetting:)),
+                    &NSString::new(),
+                );
+                line.setTarget(Some(self));
+                line
+            };
+            line.setTag(tag);
+            menu.addItem(&line);
+        }
+        let below = NSPoint::new(rect.origin.x, self.bounds().size.height);
+        menu.popUpMenuPositioningItem_atLocation_inView(None, below, Some(self));
+    }
+
+    fn draw_settings(&self, bar: &EditorBar) {
+        let (Some(rect), Some(settings)) = (self.settings(), bar.settings) else { return };
+        colour(bar.groove).setFill();
+        NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(rect, 5.0, 5.0).fill();
+        let (bold, plain) = (NSFont::boldSystemFontOfSize(LETTER_SIZE), NSFont::systemFontOfSize(LETTER_SIZE));
+        for (n, (letter, cell)) in ["A", "B"].into_iter().zip(Self::cells(rect)).enumerate() {
+            let on = settings.on_b == (n == 1);
+            if on {
+                colour(bar.off).setFill();
+                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(cell, 4.0, 4.0).fill();
+            }
+            let ink = Text::new(if on || settings.two { &bold } else { &plain }, if on { bar.lit_ink } else { bar.dim });
+            let left = cell.origin.x + (CELL_W - ink.width(letter)) / 2.0;
+            ink.draw(letter, left, cell.origin.y + CELL_H / 2.0, CELL_W);
+        }
+    }
+
     fn switch(&self) -> NSRect {
         let h = self.bounds().size.height;
         NSRect::new(NSPoint::new(self.ivars().lead.get() + INSET, (h - PART) / 2.0), NSSize::new(PART, PART))
@@ -432,6 +569,7 @@ impl BarView {
             ring.setLineWidth(1.3);
             ring.stroke();
         }
+        self.draw_settings(&bar);
         // The track at the right end, as a chip: its colour's dot and its name; the master's
         // and the monitor's have no dot.
         let b = self.bounds().size;
@@ -455,7 +593,7 @@ impl BarView {
             track.draw(&bar.track, x, mid, track_w);
         }
         // The plug-in's name after the switch, cut short with an ellipsis where it does not fit.
-        let left = switch.origin.x + PART + 4.0;
+        let left = self.settings().map_or(switch.origin.x + PART + 4.0, |r| r.origin.x + SETTINGS_W + 6.0);
         let right = if bar.track.is_empty() { b.width - 2.0 * INSET } else { chip.origin.x - 8.0 };
         // With what may replace it, the name is a button: an arrow after it opens the menu.
         let arrow = if bar.replace.is_empty() { 0.0 } else { ARROW_W };
@@ -473,6 +611,147 @@ impl BarView {
             path.setLineWidth(1.4);
             colour(bar.dim).setStroke();
             path.stroke();
+        }
+    }
+}
+
+/// The line with the level under the plug-in's interface, and its parts in points: the word, the
+/// switch, the bar and the value, from the left.
+const FOOT_H: f64 = 24.0;
+const FOOT_PAD: f64 = 10.0;
+const FOOT_SIZE: f64 = 11.0;
+const FOOT_SWITCH: (f64, f64, f64) = (46.0, 46.0, 16.0);
+const FOOT_BAR_X: f64 = 102.0;
+const FOOT_BAR_MOST: f64 = 220.0;
+const FOOT_VALUE_W: f64 = 74.0;
+
+define_class!(
+    // SAFETY: NSView has no subclassing requirements, and `FootView` has no Drop.
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "MoodyEditorLevelLine"]
+    #[ivars = Rc<Shared>]
+    struct FootView;
+
+    impl FootView {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(mouseDownCanMoveWindow))]
+        fn mouse_down_can_move_window(&self) -> bool {
+            false
+        }
+
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _: NSRect) {
+            self.draw();
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &NSEvent) {
+            let p = self.convertPoint_fromView(event.locationInWindow(), None);
+            let shared = self.ivars();
+            let Some(db) = shared.bar.borrow().level.as_ref().map(|l| l.db) else { return };
+            if Self::switch().contains(p) {
+                shared.pressed(BarPress::Match);
+            } else if event.clickCount() == 2 {
+                self.let_go(0.0);
+            } else if p.x >= FOOT_BAR_X - 6.0 {
+                shared.drag.set(Some((db, p.x, false)));
+            }
+        }
+
+        /// Along the bar, as far as it is wide for all of the level's way; finer with ⇧.
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            let p = self.convertPoint_fromView(event.locationInWindow(), None);
+            let shared = self.ivars();
+            let Some(most) = shared.bar.borrow().level.as_ref().map(|l| l.most) else { return };
+            let Some((db, x)) = shared.drag.get().filter(|(_, x, _)| *x != p.x).map(|(db, x, _)| (db, x)) else { return };
+            let fine = if event.modifierFlags().contains(NSEventModifierFlags::Shift) { 0.1 } else { 1.0 };
+            let db = (db + (p.x - x) / self.bar_w() * 2.0 * most * fine).clamp(-most, most);
+            shared.drag.set(Some((db, p.x, true)));
+            shared.pressed(BarPress::Level { db, done: false });
+            self.setNeedsDisplay(true);
+        }
+
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, _: &NSEvent) {
+            // A click alone sets nothing.
+            if let Some((db, _, true)) = self.ivars().drag.take() {
+                self.let_go(db);
+            }
+        }
+    }
+);
+
+impl FootView {
+    fn new(mtm: MainThreadMarker, shared: Rc<Shared>, frame: NSRect) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(shared);
+        // SAFETY: NSView's designated initialiser.
+        unsafe { msg_send![super(this), initWithFrame: frame] }
+    }
+
+    /// The level is `db`, for good: shown so at once, until Moody says what it became.
+    fn let_go(&self, db: f64) {
+        let shared = self.ivars();
+        if let Some(level) = &mut shared.bar.borrow_mut().level {
+            level.db = db;
+            level.says.clear();
+        }
+        shared.pressed(BarPress::Level { db, done: true });
+        self.setNeedsDisplay(true);
+    }
+
+    fn switch() -> NSRect {
+        let (x, w, h) = FOOT_SWITCH;
+        NSRect::new(NSPoint::new(x, (FOOT_H - h) / 2.0), NSSize::new(w, h))
+    }
+
+    /// How wide the level's bar is: less in a narrow window.
+    fn bar_w(&self) -> f64 {
+        (self.bounds().size.width - FOOT_BAR_X - FOOT_VALUE_W - FOOT_PAD).clamp(20.0, FOOT_BAR_MOST)
+    }
+
+    fn draw(&self) {
+        let shared = self.ivars();
+        let bar = shared.bar.borrow();
+        colour(bar.ground).setFill();
+        NSBezierPath::fillRect(self.bounds());
+        let Some(level) = &bar.level else { return };
+        let mid = FOOT_H / 2.0;
+        let font = NSFont::systemFontOfSize(FOOT_SIZE);
+        let word = Text::new(&font, bar.dim);
+        word.draw("Level", FOOT_PAD, mid, FOOT_SWITCH.0 - FOOT_PAD);
+        // The switch: a button's ground, a tint of the accent while it is on.
+        let switch = Self::switch();
+        let [r, g, b, _] = bar.off;
+        colour(if level.matched { [r, g, b, 0x48] } else { bar.chip }).setFill();
+        NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(switch, CHIP_R, CHIP_R).fill();
+        let ink = Text::new(&font, if level.matched { bar.off } else { bar.dim });
+        ink.draw("Match", switch.origin.x + (switch.size.width - ink.width("Match")) / 2.0, mid, switch.size.width);
+        let dragged = shared.drag.get().map(|(db, ..)| db);
+        let db = dragged.unwrap_or(level.db);
+        let w = self.bar_w();
+        let strip = |x: f64, y: f64, w: f64, h: f64| NSBezierPath::fillRect(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
+        colour(bar.groove).setFill();
+        strip(FOOT_BAR_X, mid - 2.0, w, 4.0);
+        colour(bar.text).setFill();
+        strip(FOOT_BAR_X, mid - 2.0, w * ((db / level.most + 1.0) / 2.0).clamp(0.0, 1.0), 4.0);
+        // Where it starts: nothing turned.
+        colour(bar.dim).setFill();
+        strip(FOOT_BAR_X + w / 2.0 - 0.5, mid - 5.0, 1.0, 10.0);
+        let left = FOOT_BAR_X + w + 8.0;
+        match level.says.is_empty() || dragged.is_some() {
+            true => Text::new(&font, bar.text).draw(&level_text(db), left, mid, FOOT_VALUE_W),
+            false => Text::new(&font, bar.off).draw(&level.says, left, mid, FOOT_VALUE_W),
         }
     }
 }
@@ -546,8 +825,19 @@ define_class!(
             let shared = self.ivars();
             let Some(view) = shared.view().filter(|_| shared.resizable.get()) else { return frame };
             let content = window.contentRectForFrameRect(NSRect::new(NSPoint::ZERO, frame)).size;
-            let adjusted = view.adjust(round(content));
-            window.frameRectForContentRect(NSRect::new(NSPoint::ZERO, size(adjusted))).size
+            let mut wanted = shared.above_foot(content);
+            // The side that is dragged further says how large it is to be.
+            if let Some((w, h)) = shared.ratio.get() {
+                let now = shared.above_foot(window.contentRectForFrameRect(window.frame()).size);
+                let ratio = w as f64 / h as f64;
+                let across = (wanted.0 as f64 - now.0 as f64).abs() >= (wanted.1 as f64 - now.1 as f64).abs() * ratio;
+                wanted = match across {
+                    true => (wanted.0, (wanted.0 as f64 / ratio).round().max(1.0) as u32),
+                    false => ((wanted.1 as f64 * ratio).round().max(1.0) as u32, wanted.1),
+                };
+            }
+            let adjusted = shared.with_foot(view.adjust(wanted));
+            window.frameRectForContentRect(NSRect::new(NSPoint::ZERO, adjusted)).size
         }
 
         #[unsafe(method(windowDidResize:))]
@@ -555,7 +845,7 @@ define_class!(
             let shared = self.ivars();
             let Some(view) = shared.view().filter(|_| shared.resizable.get() && !shared.ours.get()) else { return };
             let Some(window) = notification.object().and_then(|o| o.downcast::<NSWindow>().ok()) else { return };
-            view.set_size(round(window.contentRectForFrameRect(window.frame()).size));
+            view.set_size(shared.above_foot(window.contentRectForFrameRect(window.frame()).size));
         }
     }
 );
@@ -613,16 +903,21 @@ pub(crate) struct EditorWindow {
     _delegate: Retained<Delegate>,
     /// In the panel's title bar; none where AppKit has no title bar to put it in.
     bar: Option<Retained<BarView>>,
+    /// What the plug-in's view goes into: the content, or what of it is above the line.
+    view: Retained<ContentView>,
+    /// The line with the level, of a slot that has one to set.
+    foot: Option<Retained<FootView>>,
     shared: Rc<Shared>,
 }
 
 impl EditorWindow {
-    /// A panel whose content is `size` points, not shown yet. Its content view is the
-    /// plug-in's parent.
+    /// A panel whose content is `size` points, with the level's line under it where `bar` has a
+    /// level, not shown yet. Its content view is the plug-in's parent, or the view above the line.
     pub fn new(
         title: &str,
         content: (u32, u32),
         place: Option<Place>,
+        bar: &EditorBar,
         view: Rc<dyn View>,
         waker: Option<Waker>,
     ) -> Result<Self, PluginError> {
@@ -637,14 +932,18 @@ impl EditorWindow {
             was_key: Cell::new(false),
             space: Cell::new(0),
             keys: RefCell::new(Vec::new()),
-            bar: RefCell::new(EditorBar::default()),
+            bar: RefCell::new(bar.clone()),
             bypass: Cell::new(0),
             replace: RefCell::new(None),
             name: Cell::new((0.0, 0.0)),
+            presses: RefCell::new(Vec::new()),
+            foot: Cell::new(if bar.level.is_some() { FOOT_H } else { 0.0 }),
+            ratio: Cell::new(None),
+            drag: Cell::new(None),
             lead: Cell::new(0.0),
             waker,
         });
-        let rect = NSRect::new(NSPoint::ZERO, size(content));
+        let rect = NSRect::new(NSPoint::ZERO, shared.with_foot(content));
         // A document window's bar and lights, as Moody's main window has them, not a
         // utility panel's smaller ones.
         let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable;
@@ -667,8 +966,22 @@ impl EditorWindow {
             );
         }
         panel.setTitle(&NSString::from_str(title));
-        let view = ContentView::new(mtm, shared.clone(), rect);
-        panel.setContentView(Some(&view));
+        let above = NSRect::new(NSPoint::new(0.0, shared.foot.get()), size(content));
+        let view = ContentView::new(mtm, shared.clone(), above);
+        let foot = bar.level.is_some().then(|| {
+            let whole = NSView::initWithFrame(mtm.alloc(), rect);
+            view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+            let line = NSRect::new(NSPoint::ZERO, NSSize::new(rect.size.width, FOOT_H));
+            let foot = FootView::new(mtm, shared.clone(), line);
+            foot.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMaxYMargin);
+            whole.addSubview(&view);
+            whole.addSubview(&foot);
+            panel.setContentView(Some(&whole));
+            foot
+        });
+        if foot.is_none() {
+            panel.setContentView(Some(&view));
+        }
         panel.makeFirstResponder(Some(&view));
         let delegate = Delegate::new(mtm, shared.clone());
         panel.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -680,7 +993,7 @@ impl EditorWindow {
             }
             _ => panel.center(),
         }
-        Ok(EditorWindow { panel, _delegate: delegate, bar, shared })
+        Ok(EditorWindow { panel, _delegate: delegate, bar, view, foot, shared })
     }
 
     /// What the host bar shows from now on.
@@ -693,6 +1006,14 @@ impl EditorWindow {
         if let Some(view) = &self.bar {
             view.setNeedsDisplay(true);
         }
+        if let Some(foot) = &self.foot {
+            foot.setNeedsDisplay(true);
+        }
+    }
+
+    /// What was pressed of the settings and the level since the last call, in order.
+    pub fn take_presses(&self) -> Vec<BarPress> {
+        self.shared.presses.take()
     }
 
     /// Presses of the bar's switch since the last call.
@@ -707,7 +1028,7 @@ impl EditorWindow {
 
     /// The `NSView*` the plug-in's view goes into.
     pub fn parent(&self) -> *mut c_void {
-        self.panel.contentView().map_or(std::ptr::null_mut(), |v| Retained::as_ptr(&v) as *mut c_void)
+        Retained::as_ptr(&self.view) as *mut c_void
     }
 
     pub fn set_title(&self, title: &str) {
@@ -741,7 +1062,10 @@ impl EditorWindow {
         style.set(NSWindowStyleMask::Resizable, resizable);
         self.panel.setStyleMask(style);
         grey_zoom(&self.panel);
-        match aspect {
+        // AppKit would keep the ratio of the content, the line with it.
+        let has_line = self.shared.foot.get() > 0.0;
+        self.shared.ratio.set(aspect.filter(|_| has_line));
+        match aspect.filter(|_| !has_line) {
             Some(ratio) => self.panel.setContentAspectRatio(size(ratio)),
             // Setting increments is what clears an aspect ratio.
             None => self.panel.setContentResizeIncrements(NSSize::new(1.0, 1.0)),
@@ -757,7 +1081,7 @@ impl EditorWindow {
     pub fn resize(&self, content: (u32, u32)) {
         let top_left = self.place();
         self.shared.ours.set(true);
-        self.panel.setContentSize(size(content));
+        self.panel.setContentSize(self.shared.with_foot(content));
         self.panel.setFrameTopLeftPoint(NSPoint::new(top_left.0, top_left.1));
         self.shared.ours.set(false);
     }
