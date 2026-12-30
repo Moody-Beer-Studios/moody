@@ -3,9 +3,11 @@
 #
 #   tools/ci-systems.sh <base> [<head>]   what a pull request of <head> (HEAD) onto <base> runs on
 #   tools/ci-systems.sh --all             every system
+#   tools/ci-systems.sh --code [<commit>] the code of a commit (HEAD) as one hash: its files without
+#                                         the design, the site and the notes (tools/ci-passed.sh)
 #
-# A change of the design, the site or the notes alone is not built: its Linux says `"docs":true`, and
-# the workflow then passes without running the check. Linux stays in the list because master's
+# A change of the design, the site or the notes alone is not built: its Linux says `"skip"` and why,
+# and the workflow then passes without running the check. Linux stays in the list because master's
 # ruleset waits for a check of that name.
 #
 # Any other change runs on Linux always. Windows takes twice as long and macOS runners are scarce, so a pull request gets
@@ -40,10 +42,15 @@ systems='{"name":"Linux","os":"ubuntu-24.04"}'
 
 case "$1" in
 "" | -h | --help)
-    echo "usage: tools/ci-systems.sh <base> [<head>] | --all" >&2
+    echo "usage: tools/ci-systems.sh <base> [<head>] | --all | --code [<commit>]" >&2
     exit 2
     ;;
 --all) echo "[$systems,$windows,$macos]" && exit ;;
+--code)
+    set -o pipefail
+    git ls-tree -r "${2:-HEAD}" | DOCS="$docs" awk -F'\t' '$2 !~ ENVIRON["DOCS"]' | git hash-object --stdin
+    exit
+    ;;
 esac
 
 change="$1...${2:-HEAD}"
@@ -51,7 +58,7 @@ files=$(git diff --name-only --no-renames "$change") || exit 2
 
 if [ -n "$files" ] && ! grep -qvE "$docs" <<<"$files"; then
     echo "nothing to build: only the design, the site or the notes changed" >&2
-    echo '[{"name":"Linux","os":"ubuntu-24.04","docs":true}]'
+    echo '[{"name":"Linux","os":"ubuntu-24.04","skip":"only the design, the site or the notes changed"}]'
     exit
 fi
 

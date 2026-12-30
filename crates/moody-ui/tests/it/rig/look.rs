@@ -58,8 +58,8 @@ impl<R: TestRenderer, I: Fn()> TestRenderer for Patient<R, I> {
 /// How long a frame that was given up on may still take before the next try.
 const IDLE: Duration = Duration::from_secs(60);
 
-/// Pictures at one pixel per point: `MOODY_LOOK_COARSE=1`, for CI's Windows, whose machines have
-/// no graphics card. Most take over two seconds for a picture at the Retina resolution, and a
+/// Pictures at one pixel per point: `MOODY_LOOK_COARSE=1`, for CI's Windows and Linux, whose machines
+/// have no graphics card. Most take over two seconds for a picture at the Retina resolution, and a
 /// third of that for one of a quarter of the pixels. Text in it is less sharp.
 fn coarse() -> bool {
     std::env::var_os("MOODY_LOOK_COARSE").is_some_and(|v| !v.is_empty())

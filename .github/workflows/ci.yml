@@ -1,7 +1,10 @@
-# What tools/check.sh runs before every commit (rustfmt, the tests, clippy), on Linux, Windows
-# and macOS. Every push to master runs on all three. A pull request runs on Linux, and on Windows
+# What tools/check.sh runs before every commit, on Linux, Windows and macOS: the tests and clippy
+# on each, and on Linux alone what comes out the same everywhere (rustfmt, the licences, the web's
+# builds). Every push to master is for all three. A pull request runs on Linux, and on Windows
 # and macOS only where its change can well behave differently there; one that changes only the
-# design, the site or the notes is not built at all. tools/ci-systems.sh says which. By hand (`gh workflow run ci.yml --ref <branch>`) it runs on all three.
+# design, the site or the notes is not built at all. tools/ci-systems.sh says which. What passed
+# already on the same code, mostly a merge's in its pull request, is not checked again
+# (tools/ci-passed.sh). By hand (`gh workflow run ci.yml --ref <branch>`) it runs on all three.
 #
 # A failed run keeps its logs and what the rig drew and wrote (target/tmp/look, target/tmp/listen)
 # as an artifact: how Windows draws a test's window, without a Windows machine.
@@ -31,6 +34,9 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: 0
+  # No debug info: nobody steps through a test here, and a panic says its line without. The test
+  # programs are a third of the size. tools/debug.toml goes before it (the `debug` input).
+  CARGO_PROFILE_DEV_DEBUG: 0
   # No colour: check.sh reads the logs with grep.
   CARGO_TERM_COLOR: never
   RUST_BACKTRACE: 1
@@ -40,17 +46,31 @@ jobs:
     name: Which systems
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       systems: ${{ steps.pick.outputs.systems }}
+      code: ${{ steps.pick.outputs.code }}
+      cache: ${{ steps.pick.outputs.cache }}
     steps:
       # A pull request is checked out as its merge into the base: the first parent is the base.
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 2
+      # By hand it runs whatever has passed.
       - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ON_MASTER: ${{ github.event_name == 'push' && '1' || '' }}
         run: |
           systems=$(tools/ci-systems.sh ${{ github.event_name == 'pull_request' && 'HEAD^1' || '--all' }})
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+              systems=$(tools/ci-passed.sh "$systems")
+          fi
           echo "$systems"
+          echo "code=$(tools/ci-systems.sh --code)" >>"$GITHUB_OUTPUT"
+          echo "cache=$(tools/ci-passed.sh --cache)" >>"$GITHUB_OUTPUT"
           echo "systems=$systems" >>"$GITHUB_OUTPUT"
 
   check:
@@ -70,32 +90,35 @@ jobs:
       # The job still runs, and passes: were it skipped, its name would never become "Linux", and
       # the pull request would wait for that check for ever.
       - name: Nothing to build
-        if: matrix.docs
-        run: echo "Only the design, the site or the notes changed (tools/ci-systems.sh)."
+        if: matrix.skip
+        run: echo "Not checked, because ${{ matrix.skip }} (tools/ci-systems.sh, tools/ci-passed.sh)."
 
       - uses: actions/checkout@v7.0.1
-        if: ${{ !matrix.docs }}
+        if: ${{ !matrix.skip }}
 
       # ALSA for cpal and midir; Mesa's software Vulkan (lavapipe) for the rig's offscreen
       # frames. Windows draws through WARP, which every Windows has.
       - name: Linux libraries
-        if: runner.os == 'Linux' && !matrix.docs
+        if: runner.os == 'Linux' && !matrix.skip
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q libasound2-dev mesa-vulkan-drivers
 
       - name: Rust
-        if: ${{ !matrix.docs }}
+        if: ${{ !matrix.skip }}
         run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup toolchain install stable --profile minimal --component clippy
           rustup default stable
-          # check.sh builds moody-draw, and the whole app, for the web too.
-          rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
+          # On Linux check.sh also formats, and builds moody-draw and the whole app for the web.
+          if [ "$RUNNER_OS" = Linux ]; then
+              rustup component add rustfmt
+              rustup target add wasm32-unknown-unknown wasm32-wasip1-threads
+          fi
           rustc --version
 
       # cargo-deny for check.sh's licences, as a built binary: building it took two minutes.
       - uses: taiki-e/install-action@v2
-        if: ${{ !matrix.docs }}
+        if: runner.os == 'Linux' && !matrix.skip
         with:
           tool: cargo-deny@0.22.1
 
@@ -106,7 +129,7 @@ jobs:
       # lower crates, and it is untried on GitHub's macOS, so those keep rust-cache. Every
       # merge also adds 0.4 GB per system to the 10 GB GitHub gives a repository's caches.
       - name: Cache (mr-boxington)
-        if: runner.os == 'Linux' && !matrix.docs
+        if: runner.os == 'Linux' && !matrix.skip
         uses: jdx/mr-boxington-action@07f898513763cc2e72480bbaf7f85ba651ebfc95 # v1.9.0
         with:
           version: 2.5.1
@@ -132,13 +155,33 @@ jobs:
           cache-on-failure: true
 
       - name: tools/check.sh
-        if: ${{ !matrix.docs }}
+        if: ${{ !matrix.skip }}
         env:
           CHECK_CARGO: ${{ runner.os == 'Linux' && 'mbx' || 'cargo' }}
-          # The window tests' pictures at one pixel per point: drawing them at Retina size was
-          # most of Windows' time (rig/look.rs).
-          MOODY_LOOK_COARSE: ${{ runner.os == 'Windows' && '1' || '' }}
-        run: tools/check.sh ${{ inputs.debug && '--debug' || '' }} ${{ inputs.verbose && '--verbose' || '' }}
+          # The window tests' pictures at one pixel per point where the processor draws them: at
+          # Retina size they were most of Windows' time (rig/look.rs). macOS has a graphics card.
+          MOODY_LOOK_COARSE: ${{ runner.os != 'macOS' && '1' || '' }}
+        run: tools/check.sh ${{ runner.os != 'Linux' && '--system' || '' }} ${{ matrix.build && '--no-run' || '' }} ${{ inputs.debug && '--debug' || '' }} ${{ inputs.verbose && '--verbose' || '' }}
+
+      # For tools/ci-passed.sh. Only a week, so that a new Rust is tried on old code as well.
+      - name: Say that this code has passed
+        if: ${{ !matrix.skip && !inputs.debug }}
+        run: echo "${{ github.sha }}" >passed.txt
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !matrix.skip && !inputs.debug }}
+        with:
+          name: passed-${{ matrix.name }}-${{ needs.systems.outputs.code }}
+          path: passed.txt
+          retention-days: 7
+          # The same job run again.
+          overwrite: true
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.event_name == 'push' && !matrix.skip
+        with:
+          name: cached-${{ matrix.name }}-${{ needs.systems.outputs.cache }}
+          path: passed.txt
+          retention-days: 7
+          overwrite: true
 
       - name: Keep what the failure left
         if: failure()
