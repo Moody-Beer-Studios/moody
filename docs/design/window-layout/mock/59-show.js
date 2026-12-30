@@ -1,4 +1,4 @@
-// The mock of the window, 59: a show's files (proposal, #show). Render with a count-in in every file, the click and the
+// The mock of the window, 59: a show's files (#show). Render with a count-in in every file, the click and the
 // pedals in the matrix, all pedals in one MIDI file, the programs and controllers by bar beside the names of the files, what is wrong with the
 // routing over them, and the files read back once they are written.
 'use strict';

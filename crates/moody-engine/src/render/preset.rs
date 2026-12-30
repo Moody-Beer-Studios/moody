@@ -2,8 +2,8 @@
 //! (N-5). A preset names its sources and ranges by what they are ("all-stems", "section:
 //! Verse"), not by ids, so that one preset serves every project. A preset of one project may
 //! add the id after a `#` ("track:Bass#0190…"): the track or section is then found by it
-//! first, so that renaming it does not lose it, and by its name in any other project. Three
-//! are built in, "Master", "Stems" and "Click"; a file of the same name shadows them, and a
+//! first, so that renaming it does not lose it, and by its name in any other project. Four
+//! are built in, "Master", "Stems", "Click" and "Show"; a file of the same name shadows them, and a
 //! project's file shadows a global one.
 
 use super::{
@@ -223,6 +223,7 @@ struct PresetFile {
     through_master: Option<bool>,
     channels: Option<String>,
     pattern: Option<String>,
+    plain_names: Option<bool>,
     folder: Option<String>,
     midi: Option<String>,
     plugins: Option<String>,
@@ -243,6 +244,7 @@ const HEADER: &str = "\
 # A name may end in #<id>: that track or section of this project, whatever it is called.
 # Left out: rate is the project's, dither is on for 16-bit, tail comes from the fx.
 # Tokens in pattern: {project} {source} {range} {date} {rate} {bits} {format} {n}
+# plain_names = true: names of letters, digits and !@#$%^_=+-&() only, a space as _, for a live player
 # midi: no, also (a .mid beside each MIDI track's audio) or only (.mid files alone)
 # plugins: playing (lent by playback, which waits) or own (made again, in memory twice)
 # format: wav, flac or mp3; bitrate: an MP3's, kbps (320 when left out)
@@ -256,7 +258,9 @@ const HEADER: &str = "\
 impl Preset {
     /// "Master" (the master over the song), "Stems" (every top-level track over the song,
     /// before the master) and "Click" (each click track over the song, mono, with no
-    /// tail: the file a live rig plays to the band, M-6).
+    /// tail: the file a live rig plays to the band, M-6). "Show" is all that a live player
+    /// takes at once (#426): the stems, the click and one `.mid` for the devices, a bar counted
+    /// in, as such players read them, and nothing while something is missing.
     pub fn builtins() -> Vec<Preset> {
         let preset = |name: &str, source| Preset {
             name: name.into(),
@@ -269,7 +273,19 @@ impl Preset {
         let mut click = preset("Click", SourceSpec::Click);
         click.settings.channels = Channels::Mono;
         click.settings.tail = Some(0.0);
-        vec![preset("Master", SourceSpec::Master), preset("Stems", SourceSpec::AllStems), click]
+        let mut show = preset("Show", SourceSpec::AllStems);
+        show.sources.push(SourceSpec::Click);
+        show.settings = Settings {
+            depth: Depth::Int16,
+            rate: Some(44_100),
+            one_mid: true,
+            pattern: "{project}_{source}_{range}".into(),
+            plain_names: true,
+            count_in: 1,
+            missing: WhenMissing::Stop,
+            ..show.settings
+        };
+        vec![preset("Master", SourceSpec::Master), preset("Stems", SourceSpec::AllStems), click, show]
     }
 
     pub fn parse(name: &str, place: Place, text: &str) -> Result<Preset, String> {
@@ -318,6 +334,7 @@ impl Preset {
             settings.channels = Channels::parse(channels).ok_or(format!("channels are stereo or mono, not \"{channels}\""))?;
         }
         settings.pattern = file.pattern.unwrap_or_else(|| DEFAULT_PATTERN.into());
+        settings.plain_names = file.plain_names.unwrap_or(false);
         settings.folder = file.folder.unwrap_or_else(|| DEFAULT_FOLDER.into());
         if let Some(midi) = &file.midi {
             settings.midi = MidiFiles::parse(midi).ok_or(format!("midi is no, also or only, not \"{midi}\""))?;
@@ -383,6 +400,9 @@ impl Preset {
         out += &format!("through_master = {}\n", s.through_master);
         out += &format!("channels = {}\n", quote(s.channels.name()));
         out += &format!("pattern = {}\n", quote(&s.pattern));
+        if s.plain_names {
+            out += "plain_names = true\n";
+        }
         out += &format!("folder = {}\n", quote(&s.folder));
         // Written only when asked for, so that the presets from before it read the same.
         if s.midi != MidiFiles::No {
@@ -439,7 +459,12 @@ impl Preset {
         };
         let mut sources = Vec::new();
         for spec in &self.sources {
-            sources.extend(spec.resolve(scope)?);
+            match spec.resolve(scope) {
+                Ok(found) => sources.extend(found),
+                // Beside the stems a click is asked for where there is one.
+                Err(_) if *spec == SourceSpec::Click && self.sources.contains(&SourceSpec::AllStems) => {}
+                Err(why) => return Err(why),
+            }
         }
         let mut ranges = Vec::new();
         for spec in &self.ranges {

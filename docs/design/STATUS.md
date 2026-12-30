@@ -76,7 +76,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Render, click and Media files](details/panels.md) | `#panels` | Built, the files fx play from too | 24, 111, this PR |  |
 | [Render: dry stems, normalize, the file you made](details/renders.md) | `#renders` | Built: speed, stem fx, normalize, waveforms that draw in as the progress, clips, the speed readout | 229, 230, this PR | Nothing; not tried on a Mac yet. |
 | [Render says what is missing](details/rendermissing.md) | `#rendermissing` | Built | 438, this PR | |
-| [A show's files](details/show.md) | `#show` | Proposal; the engine's part and `moody render --count-in`, `--one-mid`, `--cues`, `--check` built | 449, this PR | The window's part, once decided. |
+| [A show's files](details/show.md) | `#show` | Built: the *Count-in* and *Devices* rows, *Pedal changes*, what would spoil a set with what helps, the files read back, the *Show* preset; `moody render --count-in`, `--one-mid`, `--cues`, `--check` | PRs 449, 468, this PR | To try on an Idoru and with real pedals. |
 | [Play live from a setlist](details/setlist.md) | `#setlist` | Proposal; the setlist file, preparing the songs and `moody setlist` built | this PR | The Setlist window, the stage view and the pedal's actions, once decided. |
 | [Prepare for sharing](details/sharing.md) | `#sharing` | Built: the copy, its check, the window and the printed tracks | this PR | Printing one track from its header's menu, if Beer wants it. |
 | [Undo history](details/history.md) | `#history` | Built | 99, 101, 110, 112, 446 | The window's foot shows the size in memory, not on disk.<br>Lines taken back alone are not kept after reopening.<br>Tried with Helix Native: does it drop out while loading a state? |

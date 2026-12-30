@@ -160,7 +160,7 @@ pub use mixer::{
 };
 pub use referencewindow::{ReferenceLayout, ReferenceRow};
 pub use relink::How;
-pub use render::{Control, Field, MissingLayout, Named, RenderLayout};
+pub use render::{Control, Field, MissingLayout, Named, RenderLayout, RenderTab, ShowLayout};
 pub use replacelist::ReplaceListLayout;
 pub use reports::Reports;
 pub use rpp::{Brought, bring_over};

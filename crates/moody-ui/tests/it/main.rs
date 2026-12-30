@@ -36,6 +36,7 @@ mod plugins;
 mod rates;
 mod render;
 mod render_missing;
+mod render_show;
 mod sample;
 mod setlist;
 mod sharing;

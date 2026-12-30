@@ -70,6 +70,49 @@ fn safe(name: &str) -> String {
     if trimmed.is_empty() { "Render".into() } else { trimmed.into() }
 }
 
+/// `name` in the characters any live player reads: letters and digits without accents,
+/// `_` for a space, `-` for anything else but a few signs.
+fn plain(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        let as_plain = match c {
+            'à'..='å' => "a",
+            'À'..='Å' => "A",
+            'è'..='ë' => "e",
+            'È'..='Ë' => "E",
+            'ì'..='ï' => "i",
+            'Ì'..='Ï' => "I",
+            'ò'..='ö' | 'ø' => "o",
+            'Ò'..='Ö' | 'Ø' => "O",
+            'ù'..='ü' => "u",
+            'Ù'..='Ü' => "U",
+            'ç' => "c",
+            'Ç' => "C",
+            'ñ' => "n",
+            'Ñ' => "N",
+            'æ' => "ae",
+            'Æ' => "AE",
+            'ß' => "ss",
+            '’' | '\'' => "",
+            c if c.is_whitespace() => "_",
+            c if c.is_ascii_alphanumeric() || "!@#$%^_=+-&()".contains(c) => {
+                out.push(c);
+                continue;
+            }
+            _ => "-",
+        };
+        out.push_str(as_plain);
+    }
+    out
+}
+
+impl Settings {
+    /// What stands between a name that is taken and its number.
+    pub(super) fn name_gap(&self) -> char {
+        if self.plain_names { '_' } else { ' ' }
+    }
+}
+
 fn rate_text(rate: u32) -> String {
     match rate % 1000 {
         0 => format!("{}k", rate / 1000),
@@ -115,10 +158,11 @@ pub fn file_names(scope: &Scope, settings: &Settings, cells: &[(Source, Range)],
                 _ => return None,
             })
         }));
+        let (stem, gap) = (if settings.plain_names { plain(&stem) } else { stem }, settings.name_gap());
         // Told apart without case, as the Mac's disks do.
         let mut k = 1;
         let name = loop {
-            let name = if k == 1 { format!("{stem}.{ext}") } else { format!("{stem} {k}.{ext}") };
+            let name = if k == 1 { format!("{stem}.{ext}") } else { format!("{stem}{gap}{k}.{ext}") };
             if !taken.contains(&name.to_lowercase()) && !folder.join(&name).exists() {
                 break name;
             }

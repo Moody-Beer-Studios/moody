@@ -69,11 +69,16 @@ pub(crate) const RENDER_PRESET: Place = Place(R, "Load or Save button of the pre
 pub(crate) const RENDER_START: Place = Place(R, "Render button");
 pub(crate) const RENDER_HELP: Place = Place(R, "Find… or Show of something missing");
 pub(crate) const RENDER_ASK: Place = Place(R, "Answer to rendering without what is missing");
+pub(crate) const RENDER_NOTE: Place = Place(R, "What helps with something that would spoil a show");
+pub(crate) const RENDER_TAB: Place = Place(R, "Files or Pedal changes");
+pub(crate) const RENDER_CUE: Place = Place(R, "Line of a pedal change");
 pub(crate) const RENDER_FILE: Place = Place(R, "File of a job");
 pub(crate) const RENDER_CANCEL: Place = Place(R, "Cross of a running job");
 pub(crate) const RENDER_MATRIX: Place = Place(R, "Anywhere over the matrix");
 pub(crate) const RENDER_SETTINGS: Place = Place(R, "Anywhere over the settings");
 pub(crate) const RENDER_MISSING: Place = Place(R, "Anywhere over what is missing");
+pub(crate) const RENDER_NOTES: Place = Place(R, "Anywhere over what would spoil a show");
+pub(crate) const RENDER_CUES: Place = Place(R, "Anywhere over the pedal changes");
 pub(crate) const RENDER_NAMES: Place = Place(R, "Anywhere over the names to be written");
 pub(crate) const RENDER_JOBS: Place = Place(R, "Anywhere over the jobs");
 pub(crate) const RENDER_REST: Place = Place(R, "Render panel elsewhere");
@@ -128,6 +133,9 @@ const ACTED: &[Place] = &[
     RENDER_START,
     RENDER_HELP,
     RENDER_ASK,
+    RENDER_NOTE,
+    RENDER_TAB,
+    RENDER_CUE,
     RENDER_FILE,
     RENDER_CANCEL,
     RENDER_REST,
@@ -180,6 +188,9 @@ const PRESSED: &[Place] = &[
     RENDER_START,
     RENDER_HELP,
     RENDER_ASK,
+    RENDER_NOTE,
+    RENDER_TAB,
+    RENDER_CUE,
     RENDER_FILE,
     RENDER_CANCEL,
     RENDER_REST,
@@ -336,7 +347,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Within 4 points of the cell"),
     on(&[RENDER_ROW], Click, Keys::ANY, "Ticks the source for every range, or for none when all were ticked: those scrolled out of sight too. On the press."),
     on(&[RENDER_COLUMN], Click, Keys::ANY, "Ticks every source for that range, or none when all were ticked. On the press."),
-    on(&[RENDER_SETTING], Click, Keys::ANY, "Sets that value of the format, the bits, the rate, the dither, the tail, the master, the channels, the MIDI, the plug-ins or what a missing file does. On the press."),
+    on(&[RENDER_SETTING], Click, Keys::ANY, "Sets that value of the format, the bits, the rate, the dither, the tail, the master, the channels, the MIDI, the plug-ins, what a missing file does, the count-in or the devices. On the press."),
     on(&[RENDER_FIELD], Click, Keys::ANY, "Opens the field for typing, its text selected. Enter keeps what is typed, Escape drops it.")
         .when("A press in the field being typed in does nothing; a press anywhere else in the window ends the typing and keeps the text")
         .cursor("Text"),
@@ -347,11 +358,16 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[RENDER_START], Click, Keys::ANY, "Starts rendering what is ticked, or asks first when something is missing. On the press."),
     on(&[RENDER_HELP], Click, Keys::ANY, "Find… looks for the file as Media files does; Show selects the plug-in's track. On the press."),
     on(&[RENDER_ASK], Click, Keys::ANY, "Renders without what is missing, or does not render. On the press."),
+    on(&[RENDER_NOTE], Click, Keys::ANY, "Unmutes the track, ticks what is left out, unticks what is there twice, or shows the track. On the press."),
+    on(&[RENDER_TAB], Click, Keys::ANY, "Shows the files, or what every pedal gets by bar. On the press."),
+    on(&[RENDER_CUE], Click, Keys::ANY, "Moves the playhead to that change in the song. On the press.").cursor("PointingHand"),
     on(&[RENDER_FILE], Click, Keys::ANY, "Shows the written file in the Finder. On the press.").cursor("PointingHand"),
     on(&[RENDER_CANCEL], Click, Keys::ANY, "Cancels that render. On the press.").cursor("PointingHand"),
     on(&[RENDER_MATRIX], Wheel, Keys::ANY, "Scrolls the matrix down and across."),
     on(&[RENDER_SETTINGS], Wheel, Keys::ANY, "Scrolls the settings."),
     on(&[RENDER_MISSING], Wheel, Keys::ANY, "Scrolls what is missing."),
+    on(&[RENDER_NOTES], Wheel, Keys::ANY, "Scrolls what would spoil a show."),
+    on(&[RENDER_CUES], Wheel, Keys::ANY, "Scrolls the pedal changes."),
     on(&[RENDER_NAMES], Wheel, Keys::ANY, "Scrolls the names to be written."),
     on(&[RENDER_JOBS], Wheel, Keys::ANY, "Scrolls the jobs."),
     nothing(&[RENDER_REST], Click, Keys::ANY, "the labels, the names to be written, a job's bar and the room around them take no press"),

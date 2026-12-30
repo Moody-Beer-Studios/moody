@@ -2367,8 +2367,8 @@ background while you keep working.
   `section:<name>`, or single cells), so it serves any project. A project's preset saved
   from the panel adds each track's and section's id (`track:Bass#0190…`): found by it
   first, a renamed one is still found, and in another project the name serves. "Master",
-  "Stems" (every top-level track over the song, before the master) and "Click" are built
-  in; a file of the same name takes their place, and a project's a global one's. The
+  "Stems" (every top-level track over the song, before the master), "Click" and "Show"
+  (stems, click and one `.mid` of all pedals, counted in) are built in; a file of the same name takes their place, and a project's a global one's. The
   same names reach `moody render --preset`.
 - **The panel** (`⌘3`): the matrix (sources down, the track tree indented with a folder's
   rows tinted in its colour; ranges across, a section's colour under its name), where a
