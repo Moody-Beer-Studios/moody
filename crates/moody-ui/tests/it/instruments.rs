@@ -229,6 +229,35 @@ fn a_piano_track_shows_the_pianos_settings_as_rows() {
     rig.look_at("rows-scrolled", rig.mixer().params.unwrap().rect);
 }
 
+#[test]
+fn a_handpan_track_sounds_and_its_window_shows_its_scale_and_lowest_note() {
+    let mut rig = with_instrument("instruments-handpan", "handpan");
+    assert_eq!(rig.tracks()[1].props.name, "Handpan");
+    let id = rig.tracks()[1].props.fx[0].id;
+    rig.app.run_menu_with("fx.open_window", json!({ "fx": id.to_string() }));
+    rig.frame(vec![], NONE);
+    let window = rig.app.fx_window(id).unwrap();
+    rig.look_at("window", window.rect);
+    let seen = rig.texts_in(window.rect);
+    for want in [
+        "Stroke",
+        "Mixed",
+        "Touch",
+        "Place",
+        "Scale",
+        "Kurd",
+        "Lowest note",
+        "D3",
+        "Ring",
+        "Bloom",
+        "Sympathetic",
+        "Room",
+        "Level",
+    ] {
+        assert!(seen.iter().any(|t| t == want), "{want} in {seen:?}");
+    }
+}
+
 /// Where white key `white` (from A0, 0 to 51) of a Piano's face in `view` is, low on the key
 /// where only the white keys are: the keys lie between a band for the dampers over them and
 /// one for the names under them.

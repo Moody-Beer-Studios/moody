@@ -429,10 +429,40 @@ const PHRASE: [(i64, u8, u8, i64); 13] = [
     (19, 71, 88, 9),
 ];
 
+/// A handpan's groove, two bars and a last note, with knocks on the shell between.
+const KURD: [(i64, u8, u8, i64); 25] = [
+    (0, 50, 104, 1),
+    (2, 57, 86, 1),
+    (3, 38, 45, 1),
+    (4, 62, 92, 1),
+    (6, 65, 88, 1),
+    (7, 38, 42, 1),
+    (9, 64, 84, 1),
+    (11, 62, 82, 1),
+    (12, 57, 90, 1),
+    (13, 38, 45, 1),
+    (14, 60, 86, 1),
+    (16, 50, 106, 1),
+    (18, 58, 88, 1),
+    (19, 38, 44, 1),
+    (20, 62, 92, 1),
+    (21, 65, 84, 1),
+    (23, 67, 88, 1),
+    (24, 69, 98, 1),
+    (26, 67, 84, 1),
+    (27, 65, 82, 1),
+    (28, 62, 92, 1),
+    (29, 38, 45, 1),
+    (30, 57, 86, 1),
+    (32, 50, 102, 1),
+    (32, 62, 90, 1),
+];
+
 #[test]
 #[ignore = "writes the site's sounds: run by tools/site.sh"]
 fn instrument_sounds() {
     write(instrument("piano", &[], None, &PHRASE, 6.0), "piano", 6.0);
+    write(instrument("handpan", &[("ring", 180.0)], None, &KURD, 9.0), "handpan", 9.0);
     write(instrument("sampler", SAMPLER, Some(pluck()), &PHRASE, 5.0), "sampler", 5.0);
     for kit in Kit::ALL {
         let has = |key: u8| kit.pads().iter().any(|p| p.0 == key);
@@ -552,6 +582,7 @@ fn instrument_pictures() {
     std::fs::create_dir_all(site().join("img/fx")).unwrap();
     for (kind, name) in [
         ("piano", "piano"),
+        ("handpan", "handpan"),
         ("drums", "drums"),
         ("sampler", "sampler"),
         ("modular", "modular"),

@@ -291,7 +291,7 @@ fn mute(track: &Track, fed: &[TrackId]) -> bool {
         moody_model::FxKind::Plugin { .. } => true,
         // By name: this is asked for every file named, far too often to make an instrument.
         moody_model::FxKind::Builtin { name, .. } if name == moody_model::board::BOARD => s.board().takes_notes(),
-        moody_model::FxKind::Builtin { name, .. } => matches!(name.as_str(), "drums" | "sampler" | "piano"),
+        moody_model::FxKind::Builtin { name, .. } => matches!(name.as_str(), "drums" | "sampler" | "piano" | "handpan"),
     };
     let instrument = track.props.midi_out.is_none() && track.props.fx.iter().any(|s| !track.props.fx_out(s) && plays(s));
     let sound = track.items().any(|i| !i.is_midi());

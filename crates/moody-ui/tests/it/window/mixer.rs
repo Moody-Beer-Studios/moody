@@ -288,6 +288,7 @@ fn the_plus_row_adds_utility_through_the_palette() {
         "Drum machine",
         "Sampler",
         "Piano",
+        "Handpan",
         "Pedal board",
         "Utility",
         "Tuner",

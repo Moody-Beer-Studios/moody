@@ -961,10 +961,12 @@ fn own_instruments() -> Vec<Choice> {
     let sampler = Choice::new("Sampler", moody_core::drums::SAMPLER).noted("Moody's own: one sound over the keys");
     let piano =
         Choice::new("Piano", moody_core::drums::PIANO).noted("Moody's own: a grand modelled from its strings, no samples");
+    let handpan = Choice::new("Handpan", moody_core::drums::HANDPAN)
+        .noted("Moody's own: a steel shell of tuned fields, modelled, no samples");
     let kits = moody_dsp::fx::drums::Kit::ALL[1..].iter().map(|k| {
         Choice::new(format!("Drum machine, {}", k.title()), format!("{}:{}", moody_core::drums::DRUMS, k.name())).noted(k.about())
     });
-    [piano, drums].into_iter().chain(kits).chain([sampler, modular]).collect()
+    [piano, handpan, drums].into_iter().chain(kits).chain([sampler, modular]).collect()
 }
 
 /// A line for an instrument, its note led by `lead`.
@@ -1264,7 +1266,8 @@ impl App {
                         .chain(own_instruments())
                         .collect(),
                     false => {
-                        let own = [moody_core::drums::DRUMS, moody_core::drums::SAMPLER, moody_core::drums::PIANO];
+                        use moody_core::drums::{DRUMS, HANDPAN, PIANO, SAMPLER};
+                        let own = [DRUMS, SAMPLER, PIANO, HANDPAN];
                         self.plugins
                             .effects()
                             .into_iter()

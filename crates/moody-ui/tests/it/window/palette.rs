@@ -569,6 +569,7 @@ fn the_highlight_follows_the_pointer_over_the_lines_as_it_does_the_arrows() {
         [
             "Test Synth",
             "Piano",
+            "Handpan",
             "Drum machine",
             "Drum machine, Boom kit",
             "Drum machine, Punch kit",
@@ -583,6 +584,8 @@ fn the_highlight_follows_the_pointer_over_the_lines_as_it_does_the_arrows() {
     rig.move_to(rows[9].center() + vec2(0.0, 1.0), NONE);
     rig.frame(vec![], NONE);
     assert_eq!(rig.app.palette_selected(), Some(9));
+    rig.key(Key::ArrowDown, NONE);
+    assert_eq!(rig.app.palette_selected(), Some(10), "and the arrows go on from there");
     rig.key(Key::Enter, NONE);
     let tracks = rig.tracks();
     let last = tracks.last().unwrap();
