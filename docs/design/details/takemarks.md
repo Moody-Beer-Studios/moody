@@ -25,12 +25,16 @@ dropped out at bar 14 · playback dropped out at bar 15 · peak 0.0 dB · round 
 
 ## To build
 
-The page's `#takemarks`, mock `takemarks`, `takemarksclose`, `takemarkslist`, `takemarksrec`, `takemarksclean`.
+The page's `#takemarks`, mock `takemarkspeak`, `takemarksedge`, `takemarkscap`, `takemarksclose`, `takemarkslist`, `takemarksrec`, `takemarksclean`.
 
-- **Each clipped peak is a mark of its own**, never wider than it was: a red line 1.5 wide from the middle of the waveform to the side it hit,
-  a pale edge on both sides of it, and a head (a triangle 8 wide, 6 high) over the waveform. Peaks closer than a head share its room, a line each.
-  Where a sample is wider than a pixel, the flat stretch is red instead of the line.
-- An input's hole is a dashed line, or its true width where that is more; a gap in the playback a head in outline, with no line.
+- **Each clipped peak is a mark of its own**, red, at its own time, on the side it hit. Three looks are drawn, Beer chooses (the first had
+  triangles over the take: the wrong shape, the red was right):
+  - *peak*: the peak's column, 2 wide, from the middle of the waveform to the top or bottom;
+  - *edge*: that, and a tick of 5 × 4 on the item's upper edge, an outline for a gap in the playback;
+  - *cap*: a flat line of 7 × 3 where the top was cut off; the wave keeps its colour.
+  On the red of a recording a mark has a light edge. Where a sample is wider than a pixel, the flat stretch itself is red.
+- An input's hole: the wave stops, 5 wide or its true width where that is more, with a flat red line through it. A gap in the playback is a
+  dotted line.
 - **While recording** a mark comes at the moment it happens, on the take as it grows; the status line's count with it.
 - `Take::clips` joins what clips within a quarter of a second: right for the count, too coarse for the marks. The recorder has to keep each
   stretch of clipped samples with its side, and hand them over while it records. A long distortion gives very many: join those less than a few

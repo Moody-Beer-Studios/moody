@@ -1,11 +1,11 @@
-// The mock of the window, 53: what went wrong with a take, on the take (proposal, #takemarks). A clip is drawn as the
-// spike it is: a red peak at its own time with a small head over it, never wider; a hard strum has a few side by side. A
-// hole the input left is a dashed line; a gap in the playback is a head in outline. They come while it records. The status
+// The mock of the window, 53: what went wrong with a take, on the take (proposal, #takemarks). A clip is the
+// peak of the wave it was, in red, at its own time; three looks to choose from. Where the input left a hole the wave stops
+// and a flat line goes on; a gap in the playback is a dotted line. They come while it records. The status
 // line counts the places; a click opens the list, with each armed track's input and the delay a take is moved back by.
 'use strict';
 
 document.head.insertAdjacentHTML('beforeend', `<style>
-.win .tmk { position: absolute; z-index: 4; height: 13px; }
+.win .tmk { position: absolute; z-index: 4; height: 42px; }
 .win .pc.tmc { color: var(--armed); gap: 5px; } .tmc svg.tmi { width: 9px; height: 13px; }
 .tmw { position: absolute; z-index: 40; right: 12px; bottom: 34px; width: 392px; max-height: 560px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; padding: 4px 0 8px; }
 .tmw h6 { margin: 10px 14px 4px; font: 500 10px var(--f-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--dim); display: flex; align-items: center; } .tmw h6 button { margin-left: auto; }
@@ -19,19 +19,26 @@ const TM = { on: false, marks: [], open: false, measured: false, live: 0, gone: 
 const tmBar = b => { const n = Math.floor(b), q = Math.floor((b - n) * 4); return `${n + 1}.${q + 1}`; };
 const tmLen = m => m.k === 'clip' ? (m.at ? `${m.at.length} peaks in ${((m.at[m.at.length - 1][0] - m.b) * 1.89).toFixed(1)} s` : `${m.n === 1 ? 'one sample' : `${m.n || 3} samples`}, ${((m.n || 3) / 48).toFixed(2)} ms`) : m.k === 'input' ? 'silence, 11 ms' : 'the take is whole';
 const tmTip = m => `${TMSAY[m.k]} at ${tmBar(m.b)}: ${tmLen(m)}`;
-const tmIcon = k => `<svg class="tmi" viewBox="0 0 11 14">${k === 'clip' ? '<path d="M5.5 6V14" stroke="var(--armed)" stroke-width="1.5"/>' : k === 'input' ? '<path d="M5.5 6V14" stroke="var(--armed)" stroke-width="1.5" stroke-dasharray="2.5 2"/>' : ''}<path d="M1.5 1H9.5L5.5 7Z" fill="${k === 'play' ? 'none' : 'var(--armed)'}" stroke="var(--armed)" stroke-linejoin="round"/></svg>`;
+const tmIcon = k => `<svg class="tmi" viewBox="0 0 11 14">${(k === 'clip' ? [[0, 5, 4], [2.5, 3, 8], [5, 0, 14, 1], [7.5, 4, 6], [10, 5.5, 3]] : k === 'input' ? [[0, 3, 8], [2.5, 6.3, 1.4, 1], [4.4, 6.3, 1.4, 1], [6.3, 6.3, 1.4, 1], [10, 3, 8]] : [[0, 4, 6], [2.5, 2, 10], [5, 0, 2, 1], [5, 4, 2, 1], [5, 8, 2, 1], [5, 12, 2, 1], [7.5, 2, 10], [10, 4, 6]]).map(([x, y, h, r]) => `<rect x="${x}" y="${y}" width="1.6" height="${h}" fill="${r ? 'var(--armed)' : 'var(--faint)'}"/>`).join('')}</svg>`;
 
 // The spikes of a place, each at its own time: one sample or a few is all a clip mostly is, a hard strum has some close together.
 const tmSpikes = m => m.at || [[m.b, m.up ?? 1]];
-const TMTIP = 4; // half the width of a mark's head
+// Three looks to choose from. peak: the clipped peak itself is red and nothing is added. edge: that, with a tick on the
+// take's upper edge. cap: the peak keeps its colour, and a flat red cap lies where its top was
+// cut off, as it does close in.
+let TMLOOK = 'cap';
+const tmTick = (x, X, y, c, out) => { x.beginPath(); x.roundRect(X - 2.5, y, 5, 4, 1); x.fillStyle = c; x.strokeStyle = c; x.lineWidth = 1; if (out) x.stroke(); else x.fill(); };
 function tmSpike(x, C, red, m, r, rec) {
-  const strip = r.kind === 'track' && r.h >= 40 && !rec, head = r.y + (strip ? 11 : 3), top = r.y + (strip ? 17 : 8), bot = r.y + r.h - (rec ? 6 : 4), mid = rec ? r.y + r.h / 2 - .5 : (top + bot) / 2;
-  const tri = (X, out) => { x.beginPath(); x.moveTo(X - TMTIP, head); x.lineTo(X + TMTIP, head); x.lineTo(X, head + 6); x.closePath(); x.lineJoin = 'round'; x.strokeStyle = out ? red : C.panel; x.lineWidth = out ? 1.3 : 2; if (out) { x.fillStyle = C.panel; x.fill(); x.stroke(); } else { x.stroke(); x.fillStyle = red; x.fill(); } };
-  const P = tmSpikes(m).map(([b, up]) => [Math.round(C.bx(b)) + .5, up]).filter(([X]) => X > 0 && X < C.W && (!rec || X <= C.bx(S.pos)));
-  if (m.k === 'clip') { P.forEach(([X, up]) => { x.fillStyle = C.panel; x.globalAlpha = rec ? .8 : .5; x.fillRect(X - 1.5, up > 0 ? top : mid, 3, up > 0 ? mid - top : bot - mid); x.globalAlpha = 1; }); P.forEach(([X, up]) => { x.fillStyle = red; x.fillRect(X - .75, up > 0 ? top : mid, 1.5, up > 0 ? mid - top : bot - mid); }); }
-  if (m.k === 'input') P.forEach(([X]) => { x.fillStyle = C.panel; x.fillRect(X - 2, top, 4, bot - top); x.strokeStyle = red; x.lineWidth = 1.5; x.setLineDash([3, 2.5]); x.beginPath(); x.moveTo(X, top); x.lineTo(X, bot); x.stroke(); x.setLineDash([]); });
-  P.forEach(([X]) => tri(X, m.k === 'play'));
-  return P.length ? { l: P[0][0] - TMTIP - 2, r: P[P.length - 1][0] + TMTIP + 2, y: head - 3 } : null;
+  const strip = r.kind === 'track' && r.h >= 40 && !rec, y0 = r.y + 2, top = r.y + (strip ? 17 : 5), bot = r.y + r.h - (rec ? 6 : 4), mid = (top + bot) / 2, c = C.track(r.t);
+  const P = tmSpikes(m).map(([b, up]) => [Math.round(C.bx(b)), up]).filter(([X]) => X > 0 && X < C.W && (!rec || X <= C.bx(S.pos))); if (!P.length) return null;
+  if (m.k === 'clip') { // the attack that hit the top, in the track's colour, and its peak in red
+    P.forEach(([X, up]) => { x.fillStyle = c; for (let d = -2; d <= 8; d++) { const h = (d < 0 ? .5 + d * .12 : Math.exp(-d / 4)) * (bot - top) / 2; x.fillRect(X + d, mid - h * (up > 0 ? 1 : .7), 1, h * 1.7); } });
+    P.forEach(([X, up]) => { const y = up > 0 ? top : bot; if (rec) { x.fillStyle = '#fff'; x.globalAlpha = .55; if (TMLOOK === 'cap') x.fillRect(X - 4, y - 2.5, 9, 5); else x.fillRect(X - 1.5, up > 0 ? top : mid, 4, (bot - top) / 2); x.globalAlpha = 1; }
+      x.fillStyle = red; if (TMLOOK === 'cap') x.fillRect(X - 3, y - 1.5, 7, 3); else x.fillRect(X - .5, up > 0 ? top : mid, 2, (bot - top) / 2); }); }
+  if (m.k === 'input') P.forEach(([X]) => { x.fillStyle = C.lane; x.fillRect(X - 2, top, 5, bot - top); x.fillStyle = rec ? red : c; x.globalAlpha = rec ? .3 : .18; x.fillRect(X - 2, top, 5, bot - top); x.globalAlpha = 1; x.fillStyle = red; x.fillRect(X - 2, mid - 1, 5, 2); });
+  if (m.k === 'play') P.forEach(([X]) => { x.fillStyle = red; for (let y = top; y < bot; y += 4) x.fillRect(X, y, 1, 2); });
+  if (TMLOOK === 'edge') P.forEach(([X]) => tmTick(x, X + .5, y0, red, m.k === 'play'));
+  return { l: P[0][0] - 6, r: P[P.length - 1][0] + 7, y: y0 };
 }
 // Close in, where a sample is wider than a pixel: the line of the wave, flat and red where it met the top.
 const TMSMP = 90700; // samples in a bar at this tempo
@@ -41,14 +48,15 @@ function tmClose(x, C, r, red, c) {
   x.fillStyle = C.text; x.font = '500 11px Inter, sans-serif'; x.fillText('Guitar Left', 6, r.y + 13);
   const px = PXB / TMSMP, k0 = (S.viewStart - TM.zoom) * TMSMP, Y = v => mid - Math.max(-1, Math.min(1, v)) * amp; let a = null, z = null;
   x.strokeStyle = c; x.lineWidth = 1.5; x.beginPath(); for (let k = Math.floor(k0); (k - k0) * px < C.W; k++) { const v = at(k); x.lineTo((k - k0) * px, Y(v)); if (v >= 1) { a ??= k; z = k; } } x.stroke();
-  if (a != null) { const X = (a - k0) * px, E = (z - k0) * px; x.fillStyle = red; x.fillRect(X, y0 - 1, E - X, 3); const M = (X + E) / 2; x.beginPath(); x.moveTo(M - TMTIP, r.y + 9); x.lineTo(M + TMTIP, r.y + 9); x.lineTo(M, r.y + 15); x.fill(); }
+  if (a != null) { const X = (a - k0) * px, E = (z - k0) * px; x.fillStyle = red; x.fillRect(X, y0 - 1, E - X, 3);
+    if (TMLOOK === 'edge') tmTick(x, (X + E) / 2, r.y + 2, red); }
 }
 
 const drawLanesBeforeTm = drawLanes;
 drawLanes = () => { // eslint-disable-line no-func-assign
   drawLanesBeforeTm(); win.querySelectorAll('.rowsin > .tmk').forEach(x => x.remove()); if (!TM.on) return;
   const cv = win.querySelector('#lanes'), host = win.querySelector('.rowsin'); if (!cv || !host) return;
-  const st = getComputedStyle(win), v = n => st.getPropertyValue(n), x = cv.getContext('2d'), hw = parseInt(v('--hw')), W = cv.clientWidth, C = { W, bx: b => (b - S.viewStart) * PXB, panel: v('--panel'), lane: v('--lane'), text: v('--text') }, red = v('--armed');
+  const st = getComputedStyle(win), v = n => st.getPropertyValue(n), x = cv.getContext('2d'), hw = parseInt(v('--hw')), W = cv.clientWidth, C = { W, bx: b => (b - S.viewStart) * PXB, panel: v('--panel'), lane: v('--lane'), text: v('--text'), track: t => v(`--t${t.c}`) }, red = v('--armed');
   if (TM.zoom != null) { const r = S._rows.find(q => q.kind === 'track' && q.t.id === 'gl'); if (r) tmClose(x, C, r, red, v(`--t${r.t.c}`)); return; }
   const mark = (m, i, r, rec) => { const at = tmSpike(x, C, red, m, r, rec); if (!at) return; if (TM.hot === i) { x.strokeStyle = red; x.lineWidth = 1.5; x.beginPath(); x.roundRect(at.l - 2, r.y + 1, at.r - at.l + 4, r.h - 3, 4); x.stroke(); }
     host.insertAdjacentHTML('beforeend', `<span class="tmk" style="left:${hw + at.l}px;top:${at.y}px;width:${at.r - at.l}px" ${tip(tmTip(m))}></span>`); };
@@ -98,7 +106,9 @@ const resetExtrasBeforeTkm = resetExtras;
 resetExtras = () => { resetExtrasBeforeTkm(); Object.assign(TM, { on: false, marks: [], open: false, measured: false, live: 0, gone: '', hot: null, zoom: null }); PXB = 30; }; // eslint-disable-line no-func-assign
 const tmDemo = (o, msg) => { calm(); S.recording = S.playing = S._rec = false; S.lower = false; S.loop = false; S.viewStart = 0; S.pos = 18; Object.assign(TM, { on: true }, o); S.msg = msg; };
 const TMSET = () => [{ tid: 'gl', b: 4.2, k: 'clip', n: 6 }, { tid: 'gl', b: 7.6, k: 'clip', n: 1, up: -1 }, { tid: 'gl', b: 11.5, k: 'clip', at: [[11.5, 1], [11.62, -1], [11.74, 1], [11.87, 1]] }, { tid: 'gl', b: 13, k: 'input' }, { tid: 'gl', b: 15.5, k: 'play' }];
+const tmLook = l => () => { TMLOOK = l; DEMOS.takemarks(); };
 Object.assign(DEMOS, {
+  takemarkspeak: tmLook('peak'), takemarksedge: tmLook('edge'), takemarkscap: tmLook('cap'),
   takemarks: () => tmDemo({ marks: TMSET() }, 'Clipped 3 times, first at bar 5 · the input dropped out at bar 14 · playback dropped out at bar 16'),
   takemarksclose: () => { tmDemo({ marks: TMSET(), zoom: 4.2 }, 'The first of them, close in: 6 samples lost their top'); PXB = 200000; S.viewStart = 4.2 - .0014; S.pos = 4.2 - .0005; },
   takemarkslist: () => tmDemo({ marks: TMSET(), open: true, hot: 2 }, 'A click on a line shows its place'),
