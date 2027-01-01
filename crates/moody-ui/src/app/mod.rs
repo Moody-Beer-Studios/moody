@@ -75,6 +75,9 @@ pub(crate) struct LiveWave {
     pub channels: Vec<Vec<(f32, f32)>>,
     /// Once the recording is over: the item's source, and the stretch it covers.
     ended: Option<(SourceId, f64, f64)>,
+    /// What went wrong so far, in frames of the file, and its rate.
+    pub flaws: Vec<moody_model::Flaw>,
+    pub rate: u32,
 }
 
 impl LiveWave {
@@ -124,16 +127,17 @@ struct Recording {
     tail: Option<(Instant, f64)>,
     /// The loop it runs round, a take a pass (R-6): the range as it was when it began.
     looped: Option<(f64, f64)>,
-    /// Whether the loop has gone round, and where the transport was a frame ago.
-    wrapped: bool,
+    /// How often the loop has gone round, and where the transport was a frame ago.
+    rounds: usize,
     last_pos: f64,
     /// Where the playhead was when it was asked for: a retry starts from there (`retry.rs`).
     at: f64,
     /// Which try at this take it is.
     tried: u32,
-    /// The dropouts the output had counted, and where the transport was at each since.
+    /// The dropouts the output had counted, and where the transport was at each since, in
+    /// which round of the loop.
     dropouts: u32,
-    gaps: Vec<f64>,
+    gaps: Vec<(f64, usize)>,
 }
 
 impl Recording {
@@ -432,6 +436,8 @@ pub struct App {
     /// The section being practised, and what is drawn for it (`practice.rs`).
     practice: Option<practice::Running>,
     practice_ui: practice::PracticeUi,
+    /// What went wrong with the last recording, and its list (`trouble.rs`).
+    trouble: trouble::TroubleUi,
     /// Whether the engine has been heard playing since playback was asked for: once it
     /// has, its stopping by itself is the end of the arrangement.
     engine_played: bool,
@@ -853,6 +859,7 @@ impl App {
             route_sent: None,
             practice: None,
             practice_ui: Default::default(),
+            trouble: Default::default(),
             engine_played: false,
             entry_now: None,
             stepped: None,
@@ -1814,6 +1821,7 @@ impl App {
         self.fx_list_pointer();
         self.io_list_pointer();
         self.practice_card_pointer();
+        self.trouble_card_pointer();
         self.colour_picker_pointer();
         self.updates_pointer();
         self.conversation_pointer();
@@ -1893,6 +1901,7 @@ impl App {
         self.name_line_ui(ctx);
         self.io_list_ui(ctx);
         self.practice_card_ui(ctx);
+        self.trouble_card_ui(ctx);
         self.colour_picker_ui(ctx);
         self.comment_list_ui(ctx);
         self.agent_ui(ctx);
@@ -1998,7 +2007,7 @@ mod record_mute_tests {
             midi: Vec::new(),
             tail: None,
             looped: None,
-            wrapped: false,
+            rounds: 0,
             last_pos: 0.0,
             at: 4.0,
             tried: 1,

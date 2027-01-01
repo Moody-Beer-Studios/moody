@@ -7,7 +7,8 @@
 use crate::Error;
 use crate::session::Txn;
 use moody_model::{
-    AutoTarget, Content, Item, Lane, Op, Parent, Project, ProjectProps, Source, SourceId, TempoMap, Track, TrackId, TrackSlot,
+    AutoTarget, Content, Flaw, Item, Lane, Op, Parent, Project, ProjectProps, Source, SourceId, TempoMap, Track, TrackId,
+    TrackSlot,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -83,6 +84,7 @@ pub fn drop_items(project: &mut Project) {
 pub fn drop_unused_sources(project: &mut Project) {
     let used: HashSet<SourceId> = sources_used(&project.tracks);
     project.sources.retain(|s| used.contains(&s.id));
+    project.flaws.retain(|id, _| used.contains(id));
 }
 
 fn sources_used(tracks: &[Track]) -> HashSet<SourceId> {
@@ -160,19 +162,27 @@ pub fn import(t: &mut Txn, from: &Project, keep: &HashSet<TrackId>, song: bool) 
     from.tracks = prune(std::mem::take(&mut from.tracks), keep);
     drop_unused_sources(&mut from);
     let from = &from;
+    let mark = |t: &mut Txn, source, flaws: Vec<Flaw>| match flaws.is_empty() {
+        true => Ok(()),
+        false => t.apply(Op::SetFlaws { source, flaws }),
+    };
     // The sources: one already here by its sound is used as it is.
     let mut source_ids: HashMap<SourceId, SourceId> = HashMap::new();
     for source in &from.sources {
+        let flaws = from.flaws.get(&source.id).cloned().unwrap_or_default();
         match t.project().sources.iter().find(|s| s.hash == source.hash || s.id == source.id) {
             Some(here) if here.hash == source.hash => _ = source_ids.insert(source.id, here.id),
             Some(_) => {
                 let fresh = Source { id: SourceId::new(), ..source.clone() };
-                source_ids.insert(source.id, fresh.id);
+                let id = fresh.id;
+                source_ids.insert(source.id, id);
                 t.apply(Op::AddSource(fresh))?;
+                mark(t, id, flaws)?;
             }
             None => {
                 source_ids.insert(source.id, source.id);
                 t.apply(Op::AddSource(source.clone()))?;
+                mark(t, source.id, flaws)?;
             }
         }
     }

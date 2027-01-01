@@ -10,6 +10,7 @@ mod click;
 pub mod comments;
 mod cue;
 pub mod devicemap;
+pub mod flaws;
 pub mod follow;
 mod fxfiles;
 mod gain;
@@ -50,6 +51,7 @@ pub use comments::{
 };
 pub use cue::{Cue, CueLevel};
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
+pub use flaws::{Flaw, FlawKind, Flaws, Trouble, troubles};
 pub use follow::{Fills, Follow, PadPoint, Pieces};
 pub use fxfiles::FxFile;
 pub use gain::{GAIN_LINE_RANGE, GAIN_POINT_GAP, GainLine};

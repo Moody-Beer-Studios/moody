@@ -5,8 +5,8 @@
 use crate::automation::check_automation;
 use crate::mix::{check_chain, check_gain, check_output, check_sends};
 use crate::{
-    AutoOwner, Automation, Content, Error, Item, ItemId, Lane, LaneId, Project, ProjectProps, Source, SourceId, Track, TrackId,
-    TrackProps, TrackSlot,
+    AutoOwner, Automation, Content, Error, Flaw, Item, ItemId, Lane, LaneId, Project, ProjectProps, Source, SourceId, Track,
+    TrackId, TrackProps, TrackSlot,
 };
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +20,11 @@ pub enum Op {
     /// Replaces the source with the same id: where its file is, after a relink or a
     /// collect (S-7, S-8). Its items stay as they are.
     SetSource(Source),
+    /// Replaces what is marked as gone wrong in a source (`flaws`); none takes the marks off.
+    SetFlaws {
+        source: SourceId,
+        flaws: Vec<Flaw>,
+    },
     /// Replaces the settings of the timeline: tempo, sections, arrangements, master, sets,
     /// groups, keys.
     SetProject {
@@ -107,6 +112,14 @@ impl Op {
                 let id = source.id;
                 let old = project.sources.iter_mut().find(|s| s.id == id).ok_or(Error::missing("source", id))?;
                 Ok(Op::SetSource(std::mem::replace(old, source)))
+            }
+            Op::SetFlaws { source, flaws } => {
+                project.source(source).ok_or(Error::missing("source", source))?;
+                let old = match flaws.is_empty() {
+                    true => project.flaws.remove(&source),
+                    false => project.flaws.insert(source, flaws),
+                };
+                Ok(Op::SetFlaws { source, flaws: old.unwrap_or_default() })
             }
             Op::SetProject { mut props } => {
                 crate::section::tidy(&mut props.sections)?;

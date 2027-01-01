@@ -36,6 +36,8 @@ pub enum Part {
     /// An icon in the accent with a dot at its top right: something waits for the person
     /// (a new version of Moody).
     Lit(Icon),
+    /// The small wave of what went wrong with a take.
+    Trouble(moody_model::FlawKind),
     /// Words as long as they are, cut with an ellipsis past `max`, in `ink` or the piece's.
     Words {
         text: String,
@@ -66,7 +68,7 @@ impl Part {
 
     fn width(&self, painter: &Painter) -> f32 {
         match self {
-            Part::Icon(_) | Part::Lit(_) => ICON,
+            Part::Icon(_) | Part::Lit(_) | Part::Trouble(_) => ICON,
             Part::Words { text, max, .. } => text_w(painter, text, words()).min(*max),
             Part::Figures { room, .. } => text_w(painter, room, figures()),
             Part::Name { room, .. } => *room,
@@ -121,6 +123,7 @@ pub fn piece(painter: &Painter, t: &Theme, rect: Rect, parts: &[Part], state: St
                 icon.draw(painter, pos2(x + ICON / 2.0, y), ICON, t.accent);
                 painter.circle_filled(pos2(x + ICON, y - ICON / 2.0), 2.5, t.accent);
             }
+            Part::Trouble(kind) => super::trouble::icon(painter, t, pos2(x + ICON / 2.0, y), *kind),
             Part::Words { text, ink: own, .. } => cut(painter, pos2(x, y), w, text, words(), own.unwrap_or(ink)),
             Part::Figures { text, .. } => {
                 painter.text(pos2(x + w, y), Align2::RIGHT_CENTER, text, figures(), ink);

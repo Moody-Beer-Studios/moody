@@ -23,6 +23,9 @@ pub struct Project {
     /// only sample rate a project stores (E-3).
     pub record_rate: Option<u32>,
     pub sources: Vec<Source>,
+    /// What went wrong while they were recorded, until the marks are cleared.
+    #[serde(default, skip_serializing_if = "crate::Flaws::is_empty")]
+    pub flaws: crate::Flaws,
     /// What the one timeline is set to, apart from its tracks: written beside them, at the
     /// top of the document.
     #[serde(flatten)]
@@ -709,6 +712,7 @@ impl Project {
             format: FORMAT,
             record_rate: None,
             sources: Vec::new(),
+            flaws: Default::default(),
             props: ProjectProps {
                 tempo: TempoMap::default(),
                 sections: Vec::new(),

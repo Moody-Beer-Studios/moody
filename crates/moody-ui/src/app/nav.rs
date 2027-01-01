@@ -162,7 +162,7 @@ impl App {
 
     /// Scrolls the timeline so that `start` to `end`, and the row from `top` `h` high, are
     /// in sight, moving as little as it can.
-    fn reveal_span(&mut self, start: f64, end: f64, row: Option<(f32, f32)>) {
+    pub(super) fn reveal_span(&mut self, start: f64, end: f64, row: Option<(f32, f32)>) {
         let margin = 0.05 * self.view_dur;
         let left = self.scroll_t;
         let mut to = left;

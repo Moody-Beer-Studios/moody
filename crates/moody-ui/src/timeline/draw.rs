@@ -76,7 +76,7 @@ impl Paint<'_> {
     }
 
     fn canvas(&self) -> Canvas<'_> {
-        Canvas { lanes: self.f.lanes, lane_clip: &self.lane_clip, head_clip: &self.head_clip }
+        Canvas { lanes: self.f.lanes, lane_clip: &self.lane_clip, head_clip: &self.head_clip, pointer: &self.f.pointer }
     }
 }
 
@@ -704,6 +704,7 @@ impl App {
             self.draw_transients(&mut later.mesh, item, held, span);
             self.draw_warp_markers(&mut later.mesh, item, held, span, self.theme.accent.gamma_multiply(strength));
             self.draw_gain_line(&mut later.mesh, item, held, span);
+            self.draw_marks(&mut later.mesh, item, (r, held), span, body, &d.f.pointer);
         }
 
         // Linked with others: the chain at the strip's end.
@@ -784,14 +785,11 @@ impl App {
     /// What is being recorded on a track, growing with the playhead, and its waveform so far.
     fn draw_recording(&self, d: &Paint, t: &TrackRow, mesh: &mut Mesh) {
         let (lanes, id, (y0, y1)) = (d.f.lanes, t.track.id, (t.y0, t.y1));
+        let red = tint([self.theme.armed.r(), self.theme.armed.g(), self.theme.armed.b()], 0.5, self.theme.lane);
         if let Some((from, until)) = self.recording_span(id) {
             let x0 = d.to_x(from);
             let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(d.to_x(until).max(x0 + 1.0), y1 - 3.0));
-            d.lane_clip.rect_filled(
-                r,
-                ITEM_R,
-                tint([self.theme.armed.r(), self.theme.armed.g(), self.theme.armed.b()], 0.5, self.theme.lane),
-            );
+            d.lane_clip.rect_filled(r, ITEM_R, red);
         }
         // Its notes so far, from a MIDI keyboard, as the item they make will draw them.
         if let (Some((from, until)), Some(take)) = (self.recording_span(id), self.live_midi.iter().find(|m| m.track == id)) {
@@ -809,7 +807,9 @@ impl App {
             let x0 = d.to_x(from);
             let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(d.to_x(until).max(x0 + 1.0), y1 - 3.0));
             let ink = self.theme.item(t.colour, false, false).wave;
-            self.draw_live_wave(mesh, wave, r, (x0.max(lanes.left()).floor(), r.right().min(lanes.right())), ink, from);
+            let span = (x0.max(lanes.left()).floor(), r.right().min(lanes.right()));
+            self.draw_live_wave(mesh, wave, r, span, ink, from);
+            self.draw_live_marks(mesh, wave, r, span, (from, until), red, &d.f.pointer);
         }
     }
 

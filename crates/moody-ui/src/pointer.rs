@@ -52,6 +52,8 @@ pub(crate) enum Part {
     IoList,
     /// The card of how a section is practised, under the loop's button (`app/practice.rs`).
     Practice,
+    /// What went wrong with the last recording, over the status line (`app/trouble.rs`).
+    Trouble,
     /// A track's colour picker, opened from the inspector's swatch or a header's menu.
     ColourPicker,
     /// The Properties window while it is drawn inside the main one: it covers a part of it.

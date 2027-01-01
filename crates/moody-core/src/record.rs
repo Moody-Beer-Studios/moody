@@ -4,7 +4,7 @@ use crate::Error;
 use crate::attacks::Waiting;
 use crate::retakes::Matching;
 use crate::session::Session;
-use moody_model::{Clip, Control, Item, ItemId, MIN_ITEM_LEN, Note, Op, Source, TempoMap, TrackId};
+use moody_model::{Clip, Control, Flaws, Item, ItemId, MIN_ITEM_LEN, Note, Op, Source, TempoMap, TrackId};
 
 /// The steps the session makes by itself once a take is analysed: they belong to the
 /// recording they follow (`Session::undos_to`).
@@ -156,7 +156,7 @@ pub fn passes(file_start: f64, rate: u32, wraps: &[(u64, f64)], from: f64, until
 /// the first lane of its track that is free there and plays; what played there is cut at
 /// its ends and muted (R-5, `Track::land`).
 pub fn add_recordings(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, Vec::new(), None)
+    add(session, "Record", takes, Vec::new(), None, Flaws::new())
 }
 
 /// What a recording round a loop left of the pass that was stopped (R-6): takes that are
@@ -170,14 +170,15 @@ pub struct CutShort {
 /// Adds a recording round a loop (R-6) as one undo step: the complete passes in the order
 /// played, each landing as a recording does, so that each gets a lane and the last one
 /// plays; then the pass that was cut short by stopping, muted. Passes of one file share
-/// its source.
+/// its source. `flaws` are what went wrong in the sources, marked in the same step.
 pub fn add_loop_recordings(
     session: &mut Session,
     takes: Vec<Recorded>,
     midi: Vec<RecordedMidi>,
     short: CutShort,
+    flaws: Flaws,
 ) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, midi, Some(short))
+    add(session, "Record", takes, midi, Some(short), flaws)
 }
 
 /// As `add_recordings`, with the MIDI recorded on tracks that take MIDI: items of
@@ -187,7 +188,7 @@ pub fn add_recordings_with_midi(
     takes: Vec<Recorded>,
     midi: Vec<RecordedMidi>,
 ) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, midi, None)
+    add(session, "Record", takes, midi, None, Flaws::new())
 }
 
 /// As `add_captures`, with the MIDI capture handed out.
@@ -196,14 +197,14 @@ pub fn add_captures_with_midi(
     takes: Vec<Recorded>,
     midi: Vec<RecordedMidi>,
 ) -> Result<Vec<ItemId>, Error> {
-    add(session, "Capture", takes, midi, None)
+    add(session, "Capture", takes, midi, None, Flaws::new())
 }
 
 /// Adds what a capture handed out (R-7) as `add_recordings` adds a recording, as one undo
 /// step named "Capture": in the order given, so that where stretches overlap on a track
 /// each later one lands over the one before and the last one played is what plays.
 pub fn add_captures(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
-    add(session, "Capture", takes, Vec::new(), None)
+    add(session, "Capture", takes, Vec::new(), None, Flaws::new())
 }
 
 fn add(
@@ -212,6 +213,7 @@ fn add(
     takes: Vec<Recorded>,
     midi: Vec<RecordedMidi>,
     short: Option<CutShort>,
+    mut flaws: Flaws,
 ) -> Result<Vec<ItemId>, Error> {
     // A recording's takes are fitted to their attacks (R-10) and matched to the level of
     // what they replaced (R-11) once analysed; not a loop's passes, nor a capture, which
@@ -247,7 +249,11 @@ fn add(
             added.push(item.id);
             // The passes of a loop are stretches of one file.
             if let Some(source) = source.filter(|s| t.project().source(s.id).is_none()) {
+                let id = source.id;
                 t.apply(Op::AddSource(source))?;
+                if let Some(flaws) = flaws.remove(&id) {
+                    t.apply(Op::SetFlaws { source: id, flaws })?;
+                }
             }
             if plays {
                 if let Some(source) = item.source() {

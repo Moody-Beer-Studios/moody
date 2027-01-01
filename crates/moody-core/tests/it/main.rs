@@ -15,6 +15,7 @@ mod cues;
 mod document;
 mod draft;
 mod drums;
+mod flaws;
 mod follow;
 mod formats;
 mod free;

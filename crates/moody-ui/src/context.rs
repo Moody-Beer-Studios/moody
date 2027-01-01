@@ -152,6 +152,7 @@ const ITEM: &[&str] = &[
     "item.select_linked",
     "item.make_independent",
     "item.remove_silence",
+    CLEAR_MARKS,
     "-",
     "item.toggle_mute",
     "item.toggle_reverse",
@@ -406,6 +407,8 @@ const STRIP: &[&str] = &[
 /// After a line per lane, which `context_lines` puts first.
 const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
 const GAIN_LINE: &[&str] = &["item.clear_gain_line", "item.even_out_words"];
+/// On an item with a mark where it clipped or dropped out.
+const CLEAR_MARKS: &str = "item.clear_marks";
 const LINKED: &[&str] = &["item.select_linked", "item.make_independent"];
 const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output", "-", TOGGLE_HIDDEN];
 const MONITOR: &[&str] = &[
@@ -827,6 +830,9 @@ impl App {
             }
             // The linked items' lines only on one of them.
             if LINKED.contains(&id) && self.linked_count() == 0 {
+                return Vec::new();
+            }
+            if id == CLEAR_MARKS && !self.session.has_marks() {
                 return Vec::new();
             }
             // Not of what only measures, nor of an instrument, which nothing goes into.

@@ -45,7 +45,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Copies that stay the same](details/linked.md) | `#linked` | Built | 434 (design), 441 | Built as drawn (2026-12-28), with the differences in the details. |
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
 | [An input that is not there](details/inputs.md) | `#inputs` | Built | 344, 348 (design), this PR | Built as drawn (2026-12-22). Nothing left to build. |
-| [What went wrong with a take](details/takemarks.md) | `#takemarks` | Built in part | PR 435: the status line says where a take clipped or dropped out, and how its round trip is known | The marks on the take and the list (the page's proposal) |
+| [What went wrong with a take](details/takemarks.md) | `#takemarks` | Built | PR 435: the status line says where a take clipped or dropped out, and how its round trip is known. Then the marks on the take, while recording too, the count with its list, and *Clear the marks* | Touching up such a place, a proposal of its own |
 | [Settings › Audio, laid out again](details/audioset.md) | `#audioset` | Built | 349 (design), this PR | Built as drawn (2026-12-22), with the differences in the details. Left: the MIDI ports move to Settings › MIDI with `#velocity`. |
 | [Drop the take, record again](details/retry.md) | `#retry` | Built | 405 |  |
 | [A headphone mix for each musician](details/cues.md) | `#cues` | Built, as decided: the window with a column a mix, *Phones* in the monitor's row and strip, *Listen*, the notice of outputs that are not there | PR 448, this PR | Nothing; to try on an interface with more than two outputs. |

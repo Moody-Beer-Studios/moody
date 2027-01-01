@@ -111,6 +111,7 @@ const MODULES: &[(fn() -> Vec<ActionDef>, &[(&str, &str)])] = &[
     (crate::transients::actions, &[]),
     (crate::levels::actions, &[]),
     (crate::silence::actions, crate::silence::ALSO),
+    (crate::flaws::actions, crate::flaws::ALSO),
     (crate::reverse::actions, &[]),
     (crate::groups::actions, crate::groups::ALSO),
     (crate::midi::actions, crate::midi::ALSO),

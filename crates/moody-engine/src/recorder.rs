@@ -11,6 +11,7 @@
 use crate::Error;
 use crate::capture::{Capture, CaptureSpec, Piece};
 use crate::monitor::MonitorOut;
+use moody_model::{Flaw, FlawKind};
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::BufWriter;
@@ -126,6 +127,8 @@ pub struct LiveTake {
     /// ⌊i·rate/LIVE_BINS_PER_SECOND⌋ up to the next bin's first, and always includes 0,
     /// as `Peaks` does. Only whole bins are listed.
     pub channels: Vec<Vec<(f32, f32)>>,
+    /// What went wrong so far, as `Take::flaws`.
+    pub flaws: Vec<Flaw>,
 }
 
 /// The live takes as the worker leaves them for the window.
@@ -138,6 +141,9 @@ struct Live {
     frames: u64,
     /// Per take, per channel, every whole bin.
     takes: Vec<Vec<Vec<(f32, f32)>>>,
+    /// Per take, and how many times they had changed when they were copied here.
+    flaws: Vec<Vec<Flaw>>,
+    seen: u64,
 }
 
 /// Bins the worker is filling, before they are handed to `Live`.
@@ -199,19 +205,19 @@ pub struct Take {
     pub lost: u64,
     /// The highest level in the file, linear: what the input gave, as the meter showed it.
     pub peak: f32,
-    /// Where in the file the input clipped, from its first such frame to past its last. What
-    /// clips again within `CLIP_APART` is one place.
-    pub clips: Vec<(u64, u64)>,
-    /// The frames where the input dropped out: its device said so, or audio was lost on
-    /// the way to the disk.
-    pub dropouts: Vec<u64>,
+    /// What went wrong, in the order of the file: each clipped peak on its own, and each hole
+    /// where the input dropped out, because its device said so or the disk was too slow.
+    pub flaws: Vec<Flaw>,
 }
 
 /// A sample this high was cut off by the converter: a hair under 1, as the highest value of
 /// a 16-bit input is.
 pub const CLIPPED: f32 = 0.9999;
-/// Seconds between two clipped places of a take.
-pub const CLIP_APART: f64 = 0.25;
+/// Seconds within which a channel that clips again on the same side does so at the same peak.
+const PEAK_APART: f64 = 0.001;
+/// The most flaws a take keeps: past it, clipped peaks that are near each other become one, so
+/// that an hour of distortion does not fill the document.
+const MOST_FLAWS: usize = 1000;
 
 enum Msg {
     Open {
@@ -253,23 +259,63 @@ struct Writing {
     fits: bool,
     writer: Result<hound::WavWriter<BufWriter<File>>, Error>,
     peak: f32,
-    clips: Vec<(u64, u64)>,
+    clips: Clips,
+}
+
+/// The clipped peaks of a take.
+struct Clips {
+    found: Vec<Flaw>,
+    /// Which of `found` each channel clipped at last, at the top and at the bottom.
+    last: Vec<[Option<usize>; 2]>,
+    /// How many frames apart two of them are at least.
+    apart: u64,
+    /// How often they changed.
+    changes: u64,
+}
+
+impl Clips {
+    fn new(rate: u32, channels: u16) -> Self {
+        let apart = (PEAK_APART * rate as f64) as u64;
+        Self { found: Vec::new(), last: vec![[None; 2]; channels as usize], apart, changes: 0 }
+    }
+
+    fn add(&mut self, flaw: Flaw) {
+        let Some(last) = self.last.get_mut(flaw.channel as usize) else { return };
+        let last = &mut last[(flaw.kind == FlawKind::Bottom) as usize];
+        self.changes += 1;
+        if let Some(n) = last.filter(|n| flaw.at <= self.found[*n].end() + self.apart) {
+            self.found[n].len = flaw.end() - self.found[n].at;
+            return;
+        }
+        *last = Some(self.found.len());
+        self.found.push(flaw);
+        if self.found.len() > MOST_FLAWS {
+            self.thin();
+        }
+    }
+
+    /// Joins what is near each other until half of the most are left.
+    fn thin(&mut self) {
+        while self.found.len() > MOST_FLAWS / 2 {
+            self.apart *= 2;
+            self.last.fill([None; 2]);
+            for flaw in std::mem::take(&mut self.found) {
+                self.add(flaw);
+            }
+        }
+    }
 }
 
 impl Writing {
-    /// Writes `samples`, whose first is of frame `at` of the file. What clips within `apart`
-    /// frames of the last is one place with it.
-    fn write(&mut self, samples: impl Iterator<Item = f32>, at: u64, apart: u64) {
+    /// Writes `samples`, whose first is of frame `at` of the file.
+    fn write(&mut self, samples: impl Iterator<Item = f32>, at: u64) {
         let Ok(writer) = &mut self.writer else { return };
         let width = self.spec.count.max(1) as u64;
         for (n, s) in samples.enumerate() {
             self.peak = self.peak.max(s.abs());
             if s.abs() >= CLIPPED {
-                let frame = at + n as u64 / width;
-                match self.clips.last_mut() {
-                    Some((_, end)) if frame <= *end + apart => *end = frame + 1,
-                    _ => self.clips.push((frame, frame + 1)),
-                }
+                let kind = if s > 0.0 { FlawKind::Top } else { FlawKind::Bottom };
+                self.clips.add(Flaw { at: at + n as u64 / width, len: 1, channel: (n as u64 % width) as u16, kind });
             }
             if let Err(e) = writer.write_sample(s) {
                 self.writer = Err(Error(format!("{}: {e}", self.spec.path.display())));
@@ -286,7 +332,8 @@ struct Job {
     channels: u16,
     frames: u64,
     lost: u64,
-    dropouts: Vec<u64>,
+    /// Where the input dropped out, and how many frames of silence stand there.
+    holes: Vec<Flaw>,
     /// The input said it dropped out, and the hole in its stamps is not yet met.
     hole: bool,
     /// When the last buffer ended, on the device's clock.
@@ -326,7 +373,8 @@ impl Job {
                     };
                     hound::WavWriter::create(&spec.path, wav).map_err(|e| Error(format!("{}: {e}", spec.path.display())))
                 };
-                Writing { fits: writer.is_ok(), spec, writer, peak: 0.0, clips: Vec::new() }
+                let clips = Clips::new(rate, spec.count);
+                Writing { fits: writer.is_ok(), spec, writer, peak: 0.0, clips }
             })
             .collect();
         let width = |t: &Writing| if t.fits { t.spec.count as usize } else { 0 };
@@ -339,6 +387,8 @@ impl Job {
                 rate,
                 frames: 0,
                 takes: takes.iter().map(|t| vec![Vec::new(); width(t)]).collect(),
+                flaws: vec![Vec::new(); takes.len()],
+                seen: 0,
             };
         }
         let bins = Binner::new(rate, takes.iter().map(width).sum());
@@ -348,7 +398,7 @@ impl Job {
             channels,
             frames: 0,
             lost: 0,
-            dropouts: Vec::new(),
+            holes: Vec::new(),
             hole: false,
             ended_ns: None,
             unflushed: 0,
@@ -434,6 +484,11 @@ impl Job {
             live.passes.clone_from(&self.passes);
         }
         live.frames = self.frames;
+        let holes = self.holes.iter().map(|h| 1 + h.len).sum::<u64>();
+        let changes = holes + self.takes.iter().map(|t| t.clips.changes).sum::<u64>();
+        if std::mem::replace(&mut live.seen, changes) != changes {
+            live.flaws = self.takes.iter().map(|t| flaws_of(&t.clips, &self.holes)).collect();
+        }
         let width = self.bins.open.len();
         if width > 0 {
             for bin in self.bins.ready.chunks_exact(width) {
@@ -446,10 +501,15 @@ impl Job {
         self.bins.ready.clear();
     }
 
-    /// The input dropped out here. What the same hole makes known twice is said once.
-    fn dropped(&mut self) {
-        if self.dropouts.last().is_none_or(|last| self.frames > last + self.rate as u64 / 10) {
-            self.dropouts.push(self.frames);
+    /// The input dropped out here, and `frames` of silence follow. What the same hole makes
+    /// known twice is said once.
+    fn dropped(&mut self, frames: u64) {
+        match self.holes.last_mut().filter(|last| self.frames <= last.end() + self.rate as u64 / 10) {
+            // Known before its length was.
+            Some(last) if last.len == 0 => (last.at, last.len) = (self.frames, frames),
+            Some(last) if frames > 0 => last.len = self.frames + frames - last.at,
+            Some(_) => {}
+            None => self.holes.push(Flaw { at: self.frames, len: frames, channel: 0, kind: FlawKind::Input }),
         }
     }
 
@@ -470,14 +530,13 @@ impl Job {
     }
 
     fn write(&mut self, chunk: &Chunk, samples: &[f32], syncs: &VecDeque<Sync>) {
-        let apart = (CLIP_APART * self.rate as f64) as u64;
         let lost = chunk.lost + self.hole_before(chunk);
         if lost > 0 {
-            self.dropped();
+            self.dropped(lost as u64);
             // Keep later audio in its place.
             for take in &mut self.takes {
                 let n = lost as usize * take.spec.count as usize;
-                take.write(std::iter::repeat_n(0.0, n), self.frames, apart);
+                take.write(std::iter::repeat_n(0.0, n), self.frames);
             }
             self.bin(lost as u64, None);
             self.frames += lost as u64;
@@ -500,7 +559,7 @@ impl Job {
         for take in &mut self.takes {
             let (first, count) = (take.spec.first as usize, take.spec.count as usize);
             let samples = samples.chunks_exact(channels).flat_map(|frame| frame[first..first + count].iter().copied());
-            take.write(samples, self.frames, apart);
+            take.write(samples, self.frames);
         }
         self.bin(chunk.frames as u64, Some(samples));
         self.frames += chunk.frames as u64;
@@ -530,7 +589,7 @@ impl Job {
         *live = Live { recording: live.recording, ..Live::default() };
         drop(live);
         let (rate, frames, lost, round_trip) = (self.rate, self.frames, self.lost, self.used_round_trip);
-        let (passes, dropouts) = (self.passes, self.dropouts);
+        let (passes, holes) = (self.passes, self.holes);
         let done = |take: Writing| {
             let Writing { spec, writer, peak, clips, .. } = take;
             writer?.finalize().map_err(|e| Error(format!("{}: {e}", spec.path.display())))?;
@@ -544,12 +603,18 @@ impl Job {
                 round_trip,
                 lost,
                 peak,
-                clips,
-                dropouts: dropouts.clone(),
+                flaws: flaws_of(&clips, &holes),
             })
         };
         self.takes.into_iter().map(done).collect()
     }
+}
+
+/// What went wrong in one take, in the order of the file.
+fn flaws_of(clips: &Clips, holes: &[Flaw]) -> Vec<Flaw> {
+    let mut all: Vec<Flaw> = clips.found.iter().chain(holes).copied().collect();
+    all.sort_by_key(|f| f.at);
+    all
 }
 
 struct Worker {
@@ -606,7 +671,7 @@ impl Worker {
             self.capture.take(chunk.lost, &self.scratch, chunk.at_ns, chunk.latency_ns, &self.recent, recording);
         }
         if let Some(job) = self.job.as_mut().filter(|job| dropped && job.hole) {
-            job.dropped();
+            job.dropped(0);
         }
     }
 
@@ -801,7 +866,7 @@ impl Recorder {
     /// left out, so a caller that keeps what it was given only copies what is new.
     pub fn live(&self, from: usize) -> Vec<LiveTake> {
         let live = lock(&self.live);
-        let take = |channels: &Vec<Vec<(f32, f32)>>| LiveTake {
+        let take = |(n, channels): (usize, &Vec<Vec<(f32, f32)>>)| LiveTake {
             recording: live.recording,
             start: live.start,
             passes: live.passes.clone(),
@@ -809,7 +874,8 @@ impl Recorder {
             frames: live.frames,
             first: from,
             channels: channels.iter().map(|c| c.get(from..).unwrap_or_default().to_vec()).collect(),
+            flaws: live.flaws.get(n).cloned().unwrap_or_default(),
         };
-        live.takes.iter().map(take).collect()
+        live.takes.iter().enumerate().map(take).collect()
     }
 }

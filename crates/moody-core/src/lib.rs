@@ -14,6 +14,7 @@ pub mod controllers;
 mod crossfade;
 mod cues;
 mod flatten;
+pub mod flaws;
 pub mod follow;
 pub mod free;
 mod frozen;

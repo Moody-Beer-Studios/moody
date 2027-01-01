@@ -20,6 +20,7 @@ pub(crate) mod header;
 mod input;
 mod items;
 pub(crate) mod listen;
+mod marks;
 pub(crate) mod notes;
 mod overview;
 mod pinned;

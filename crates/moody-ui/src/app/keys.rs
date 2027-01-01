@@ -262,6 +262,7 @@ impl App {
         if self.controller_escape()
             || self.io_list_escape()
             || self.close_practice_card()
+            || self.close_trouble_card()
             || self.close_fx_list()
             || self.close_colour_picker()
             || self.inspector.held.take().is_some()
