@@ -1,7 +1,8 @@
 //! Recording without a device: buffers are handed to the processor and to the recorder
 //! with made-up timestamps, as the two callbacks would.
 
-use moody_engine::{Audio, Cmd, Drive, Engine, Plan, Processor, Recorder, TakeSpec};
+use moody_engine::{Audio, Cmd, Drive, Engine, LiveTake, Plan, Processor, Recorder, Take, TakeSpec};
+use moody_model::{Flaw, FlawKind, troubles};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -132,8 +133,10 @@ fn audio_the_ring_had_no_room_for_becomes_silence_of_the_same_length() {
     let audio = Audio::load_wav(&dir.join("take.wav")).unwrap();
     assert_eq!(audio.frames() as u64, pushed);
     assert_eq!(audio.channels[0].iter().filter(|s| **s == 0.0).count() as u64, take.lost);
-    assert_eq!(take.dropouts, [2_000], "where the ring was full");
-    assert_eq!(take.clips, [(0, 2_000), (3_000, 3_001)], "at full scale but for the silence");
+    let flaw = |at, len, kind| Flaw { at, len, channel: 0, kind };
+    let clipped = [flaw(0, 2_000, FlawKind::Top), flaw(3_000, 1, FlawKind::Top)];
+    let hole = flaw(2_000, 1_000, FlawKind::Input);
+    assert_eq!(take.flaws, [clipped[0], hole, clipped[1]], "at full scale but for where the ring was full");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -179,15 +182,16 @@ fn a_take_says_where_it_clipped_and_a_hole_the_input_reports_becomes_silence() {
     engine.advance(1.0);
     let take = engine.finish().remove(0).unwrap();
     let rate = take.rate as f64;
-    assert_eq!(take.clips.len(), 1, "{take:?}");
-    assert!((take.clips[0].0 as f64 / rate - 1.0).abs() < 0.05, "{take:?}");
-    assert_eq!(take.dropouts.len(), 1, "{take:?}");
-    assert!((take.dropouts[0] as f64 / rate - 2.0).abs() < 0.02, "{take:?}");
+    let [clip, hole] = troubles(&take.flaws, take.rate)[..] else { panic!("{take:?}") };
+    assert!(clip.kind.clipped() && clip.count > 10, "each peak is kept: {clip:?}");
+    assert!((clip.from as f64 / rate - 1.0).abs() < 0.05, "{clip:?}");
+    assert_eq!((hole.kind, hole.to - hole.from), (FlawKind::Input, 256), "{hole:?}");
+    assert!((hole.from as f64 / rate - 2.0).abs() < 0.02, "{hole:?}");
     // One buffer never came. What follows it lies where it would have without the hole.
     assert_eq!(take.lost, 256);
     assert_eq!(take.frames, 3 * 48_000);
     let audio = Audio::load_wav(&dir.join("take.wav")).unwrap();
-    let at = take.dropouts[0] as usize;
+    let at = hole.from as usize;
     assert!(audio.channels[0][at..at + 256].iter().all(|s| *s == 0.0));
     let early = &audio.channels[0][at + 24_000 - 48_000..at + 40_000 - 48_000];
     let late = &audio.channels[0][at + 24_000..at + 40_000];
@@ -195,4 +199,49 @@ fn a_take_says_where_it_clipped_and_a_hole_the_input_reports_becomes_silence() {
     let far = early.iter().zip(late).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
     assert!(far < 1e-3, "{far}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A recording of `frames` frames on two channels as `sample` has them, and what was known of it
+/// just before it ended.
+fn recorded(name: &str, frames: u64, sample: impl Fn(u64, usize) -> f32) -> (Take, LiveTake) {
+    let dir = scratch(name);
+    let (_processor, mut control) = Processor::new(Arc::new(Plan::empty(OUT_RATE as f64)));
+    let recorder = Recorder::spawn(control.syncs.take().unwrap());
+    let mut feed = recorder.open(48_000, 2);
+    recorder.start(vec![TakeSpec { path: dir.join("take.wav"), first: 0, count: 2 }], None);
+    recorder.pump();
+    for n in 0..frames.div_ceil(480) {
+        let block: Vec<f32> = (n * 480..(n + 1) * 480).flat_map(|i| [sample(i, 0), sample(i, 1)]).collect();
+        feed.push(&block, n * 10_000_000, 0);
+        recorder.pump();
+    }
+    let live = recorder.live(0).remove(0);
+    let take = recorder.stop().remove(0).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    (take, live)
+}
+
+#[test]
+fn each_clipped_peak_is_kept_with_its_channel_and_side_and_known_while_it_records() {
+    let sample = |i, c| match (i, c) {
+        // Three samples at the top, with a ripple between them.
+        (1_000 | 1_002 | 1_003, 0) => 1.0,
+        // The swing back of the same note is a peak of its own.
+        (1_100, 0) => -1.0,
+        (4_000, 1) => 1.0,
+        _ => 0.2,
+    };
+    let (take, live) = recorded("peaks", 4_800, sample);
+    let flaw = |at, len, channel, kind| Flaw { at, len, channel, kind };
+    let all = [flaw(1_000, 4, 0, FlawKind::Top), flaw(1_100, 1, 0, FlawKind::Bottom), flaw(4_000, 1, 1, FlawKind::Top)];
+    assert_eq!(take.flaws, all);
+    assert_eq!(live.flaws, all, "the window has them before it ends");
+}
+
+#[test]
+fn an_hour_of_distortion_keeps_no_more_marks_than_can_be_read() {
+    // A square wave of 100 Hz for a minute: 12 000 peaks.
+    let (take, _) = recorded("distorted", 48_000 * 60, |i, _| if i / 240 % 2 == 0 { 1.0 } else { -1.0 });
+    assert!((4..=1_000).contains(&take.flaws.len()), "{}", take.flaws.len());
+    assert_eq!(take.flaws.iter().map(Flaw::end).max(), Some(48_000 * 60), "to the end of it");
 }

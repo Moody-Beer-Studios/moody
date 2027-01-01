@@ -224,6 +224,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 crate::commands::NORMALISE,
                 "item.set_gains",
                 "item.even_out_levels",
+                "item.clear_marks",
                 "-",
                 "item.set_fade_in",
                 "item.set_fade_out",

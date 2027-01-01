@@ -48,6 +48,15 @@ impl Away {
             Away::Channel { input, device, has } => format!("{device} has {}, not input {}", count(*has), figures(*input)),
         }
     }
+
+    /// As much of it as stands beside the input's name.
+    pub(crate) fn in_short(&self) -> &'static str {
+        match self {
+            Away::Shut(_) => "not available",
+            Away::Channel { .. } => "no such input",
+            _ => "not connected",
+        }
+    }
 }
 
 impl App {

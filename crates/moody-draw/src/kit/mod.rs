@@ -64,6 +64,7 @@
 //! | practising a section: the card of its settings, the bar over the foot of the lanes, the loop's edge | `practice.rs` | `practice` | as built |
 //! | what is said to Moody, the answer and the words to say next, at the foot of the lanes | `spoken.rs` | `agent` | as built |
 //! | an effect's two settings, *A \| B*, and what its level's row says while it is matched | `twosettings.rs` | `compare` | as built |
+//! | what went wrong with a take: the marks on its wave, a small wave for each kind, the list behind the count | `trouble.rs` | `takemarks` | as built |
 //! | what the mix is held against: *Mix \| Reference*, its waveform with the passage, the bar that says it is not the mix | `reference.rs` | `reference` | as built |
 
 pub mod button;
@@ -91,6 +92,7 @@ pub mod status;
 pub mod swatch;
 pub mod tag;
 pub mod trackpad;
+pub mod trouble;
 pub mod twosettings;
 pub mod value;
 pub mod voice;

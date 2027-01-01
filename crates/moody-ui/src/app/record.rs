@@ -12,7 +12,7 @@ impl App {
     pub fn recording_span(&self, track: TrackId) -> Option<(f64, f64)> {
         let r = self.recording.as_ref().filter(|r| r.tracks.contains(&track) || r.midi.contains(&track))?;
         // Round a loop: the pass that is being played.
-        let from = r.looped.filter(|_| r.wrapped).map_or(r.punch.from, |(start, _)| start);
+        let from = r.looped.filter(|_| r.rounds > 0).map_or(r.punch.from, |(start, _)| start);
         Some((from, r.tail.map_or_else(|| r.punch.end_at(self.cursor()), |(_, until)| until)))
     }
 
@@ -56,13 +56,22 @@ impl App {
                     start: take.start.or(Some(fallback)),
                     channels: vec![Vec::new(); take.channels.len()],
                     ended: None,
+                    flaws: Vec::new(),
+                    rate: take.rate,
                 });
             }
         }
+        let (until, loop_end) = (self.cursor(), recording.looped.map_or(f64::INFINITY, |(_, end)| end));
+        let until = recording.tail.map_or_else(|| recording.punch.end_at(until), |(_, until)| until);
+        let mut last = super::trouble::LastTake::default();
         for (wave, take) in self.live.iter_mut().zip(takes) {
             // Round a loop the bins are placed as the pass being played has them.
             let pass = take.passes.last().map(|(frame, pos)| pos - *frame as f64 / take.rate.max(1) as f64);
             wave.start = pass.or(take.start).or(Some(fallback));
+            let start = take.start.unwrap_or(fallback);
+            let went = passes(start, take.rate, &take.passes, recording.punch.from, until, loop_end);
+            wave.flaws = recording.flaws(take.flaws, start, &take.passes, take.rate);
+            last.add(wave.track, None, &wave.flaws, take.rate, &went);
             wave.channels.resize(take.channels.len(), Vec::new());
             for (mine, new) in wave.channels.iter_mut().zip(take.channels) {
                 // Only whole runs of bins are added; if the engine's do not follow ours, start over.
@@ -74,6 +83,7 @@ impl App {
                 }
             }
         }
+        self.trouble.last = last;
     }
 
     pub fn recording(&self) -> bool {
@@ -304,6 +314,7 @@ impl App {
         }
         let midi = self.start_midi_recording();
         self.live.clear();
+        self.trouble.last = Default::default();
         let at = self.cursor();
         let mut punch = self.record_plan();
         // Round a loop there is no punch-out: every pass is a take, until it is stopped. Only
@@ -322,7 +333,7 @@ impl App {
             midi,
             tail: None,
             looped,
-            wrapped: false,
+            rounds: 0,
             last_pos,
             at,
             tried: 1,
@@ -350,7 +361,7 @@ impl App {
         // Past a punch-out the input went on being kept: that much of the post-roll is had.
         let post = self.settings.num("post_roll") - (self.cursor() - until).max(0.0);
         // Round a loop the punch-in was passed, wherever in a later pass this is.
-        let begun = until > recording.punch.from || recording.wrapped || recording.went_round(self.cursor());
+        let begun = until > recording.punch.from || recording.rounds > 0 || recording.went_round(self.cursor());
         if recording.tail.is_some() || post <= 0.0 || !begun {
             return self.finish_recording();
         }
@@ -371,8 +382,8 @@ impl App {
         let pos = self.cursor();
         let dropouts = self.engine.load().xruns;
         if let Some(recording) = self.recording.as_mut().filter(|r| r.tail.is_none()) {
+            recording.rounds += recording.went_round(pos) as usize;
             recording.hear_dropouts(dropouts, pos);
-            recording.wrapped |= recording.went_round(pos);
             recording.last_pos = pos;
         }
         let Some(recording) = &self.recording else { return };
@@ -406,8 +417,8 @@ impl App {
         let done = self.engine.finish();
         let measured = self.round_trip_now().0.is_some();
         let mut notes = Vec::new();
-        // What went wrong comes first: the line may be cut short.
-        let mut trouble = Vec::new();
+        let mut last = super::trouble::LastTake::default();
+        let mut flaws = moody_model::Flaws::new();
         let (midi, short_midi) =
             self.finish_midi_recording(recording.punch.start, recording.punch.from, until, recording.looped, &mut notes);
         self.engine.stop();
@@ -450,12 +461,6 @@ impl App {
                 notes.push("stopped before the take began".to_string());
                 continue;
             };
-            let name = self.session.project().track(*track).filter(|_| recording.tracks.len() > 1).map(|t| t.props.name.as_str());
-            for said in self.take_trouble(&take, &passes, name) {
-                if !trouble.contains(&said) {
-                    trouble.push(said);
-                }
-            }
             let source = Source {
                 id: SourceId::new(),
                 path: store.source_path(&take.path),
@@ -464,6 +469,12 @@ impl App {
                 channels: take.channels,
                 frames: take.frames,
             };
+            let found = recording.flaws(take.flaws, file_start, &take.passes, take.rate);
+            last.add(*track, Some(source.id), &found, take.rate, &passes);
+            last.peaks.push((*track, take.peak));
+            if !found.is_empty() {
+                flaws.insert(source.id, found);
+            }
             files.push((source.id, take.path.clone(), hash));
             notes.push(take_level(take.peak));
             notes.push(super::trouble::round_trip(take.round_trip, measured));
@@ -488,25 +499,27 @@ impl App {
         }
         waves.retain(|w| w.ended.is_some());
         notes.dedup();
-        trouble.extend(self.playback_trouble(&recording, until));
-        notes.splice(0..0, trouble);
-        let went_round = recording.wrapped || !short.takes.is_empty() || !short.midi.is_empty();
-        Some(Ended { recorded, midi, short, waves, files, notes, went_round, at: recording.at, tried: recording.tried })
+        // What went wrong comes first: the line may be cut short.
+        notes.splice(0..0, self.trouble_says(&last, &recording.tracks));
+        let went_round = recording.rounds > 0 || !short.takes.is_empty() || !short.midi.is_empty();
+        let (at, tried) = (recording.at, recording.tried);
+        Some(Ended { recorded, midi, short, waves, files, notes, flaws, last, went_round, at, tried })
     }
 
     /// Puts what a recording made on its tracks, as one undo step.
     pub(super) fn land(&mut self, ended: Ended) {
-        let Ended { recorded, midi, short, waves, files, notes, at, tried, .. } = ended;
+        let Ended { recorded, midi, short, waves, files, notes, flaws, last, at, tried, .. } = ended;
         for (id, path, hash) in files {
             self.loader.load(id, path, hash, self.store.as_ref().map(Store::dir));
         }
         // Kept until the item's own peaks are loaded, so that its waveform does not blink.
         self.live = waves;
+        self.trouble.last = last;
         self.message = notes.join(" · ");
         if recorded.is_empty() && midi.is_empty() {
             return;
         }
-        match add_loop_recordings(&mut self.session, recorded, midi, short) {
+        match add_loop_recordings(&mut self.session, recorded, midi, short, flaws) {
             Ok(_) => {
                 self.landed = self.session.last_step().map(|step| Landed { step, at, tried });
                 self.forget_dropped();

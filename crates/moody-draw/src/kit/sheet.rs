@@ -11,16 +11,17 @@ use super::state::{Look, State};
 use super::status::{self, Part};
 use super::{
     Icon, comment, control, icon, level, menu, meter, pad, param, pick, practice, reference, span, spoken, swatch, tag, trackpad,
-    twosettings, value, voice,
+    trouble, twosettings, value, voice,
 };
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
-use egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
+use egui::{self, Align2, Color32, FontId, Mesh, Painter, Pos2, Rect, pos2, vec2};
+use moody_model::FlawKind;
 
 /// The sheet's size in points: two columns, since a texture is no taller than 8192 pixels. No
 /// taller than its rows need, or a slow software renderer (Windows on CI) times out on it.
-pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2750.0);
+pub const SIZE: egui::Vec2 = egui::vec2(2.0 * COLUMN, 2940.0);
 const COLUMN: f32 = 1060.0;
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
@@ -1194,6 +1195,74 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         if let Some(waits) = waits {
             twosettings::says(p, &t, row, waits);
         }
+    }
+    // What went wrong with a take: the marks on a wave, as it is and on the red of a recording; the list.
+    let kinds = [FlawKind::Top, FlawKind::Bottom, FlawKind::Input, FlawKind::Playback];
+    let places = [
+        ("Clipped", "Guitar Left, 6 samples, 0.13 ms", "5.1"),
+        ("The input dropped out", "silence, 11 ms", "14.1"),
+        ("Playback dropped out", "the take is whole", "16.3"),
+    ];
+    let places: Vec<trouble::Place> = places
+        .iter()
+        .zip([FlawKind::Top, FlawKind::Input, FlawKind::Playback])
+        .enumerate()
+        .map(|(n, ((says, note, at), kind))| trouble::Place { kind, says, note, at, hot: n == 0 })
+        .collect();
+    let armed = |name, level, colour, bad| trouble::Armed { name, input: "input 1 · Helix", level, colour, bad, away: bad };
+    let armed = [armed("Guitar Left", "−6.1 dB", t.accent, false), armed("Guitar Right", "not connected", t.accent, true)];
+    let at = rows.row(
+        "trouble::Mark, tick, icon, card",
+        "kit/trouble.rs",
+        trouble::card_height(2, 3) + trouble::card_height(0, 0) + 24.0,
+    );
+    for (row, light) in [false, true].into_iter().enumerate() {
+        let take = Rect::from_min_size(at + vec2(0.0, row as f32 * 70.0), vec2(200.0, 56.0));
+        let ground = if light { t.armed.lerp_to_gamma(t.lane, 0.5) } else { t.accent.lerp_to_gamma(t.lane, 0.7) };
+        p.rect_filled(take, 3.0, ground);
+        let mut mesh = Mesh::default();
+        for (n, kind) in kinds.into_iter().enumerate() {
+            let x = take.left() + 24.0 + n as f32 * 36.0;
+            let mark = trouble::Mark { kind, x0: x, x1: x, mid: take.center().y, reach: 24.0 };
+            if light {
+                mark.paint_edge(&mut mesh, ground);
+            }
+            mark.paint(&mut mesh, &t, ground);
+            trouble::tick(&mut mesh, &t, x, take.top(), kind);
+        }
+        let wide = trouble::Mark {
+            kind: FlawKind::Top,
+            x0: take.right() - 30.0,
+            x1: take.right() - 10.0,
+            mid: take.center().y,
+            reach: 24.0,
+        };
+        if light {
+            wide.paint_edge(&mut mesh, ground);
+        }
+        wide.paint(&mut mesh, &t, ground);
+        p.add(mesh);
+    }
+    for (n, kind) in [FlawKind::Top, FlawKind::Input, FlawKind::Playback].into_iter().enumerate() {
+        trouble::icon(p, &t, at + vec2(10.0 + n as f32 * 24.0, 160.0), kind);
+    }
+    for clean in [false, true] {
+        let card = trouble::Card {
+            armed: if clean { &[] } else { &armed },
+            delay: if clean {
+                ("12.6 ms", "measured · the devices report 12.0", "Measure again")
+            } else {
+                ("12.0 ms", "as the devices report, not measured", "Measure")
+            },
+            last: "The last recording",
+            places: if clean { &[] } else { &places },
+            can_clear: true,
+            none: "Nothing is marked: the take is clean",
+        };
+        let h = trouble::card_height(card.armed.len(), card.places.len());
+        let top = if clean { trouble::card_height(2, 3) + 14.0 } else { 0.0 };
+        let laid = trouble::lay_card(p, at + vec2(230.0 + trouble::CARD_W, top + h), &card);
+        trouble::card(p, &t, &laid, &card, (!clean).then(|| laid.measure.center()));
     }
     // The trackpad's pads: still; one lit by a hit, one empty; chosen in Set pads.
     let at = rows.row("trackpad::pads", "kit/trackpad.rs", 164.0);

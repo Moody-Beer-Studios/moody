@@ -81,3 +81,195 @@ fn an_input_that_goes_away_while_recording_still_says_where_the_take_clipped() {
     gone.push_str(rig.app.message());
     assert!(gone.starts_with("the audio input went away; the recording so far was kept · clipped at bar 3"), "{gone}");
 }
+
+/// The ticks on the upper edges of the takes in row `row`, left to right: their middles. Each is
+/// drawn as a tall red piece with a wide one over it.
+fn ticks(rig: &Rig, row: usize) -> Vec<f32> {
+    ticks_in(rig, rig.row_rect(row))
+}
+
+fn ticks_in(rig: &Rig, rect: egui::Rect) -> Vec<f32> {
+    let red = rig.app.theme_token("armed").unwrap();
+    let red = egui::Color32::from_hex(&red).unwrap();
+    let mut out = Vec::new();
+    for clipped in &rig.output.shapes {
+        let egui::Shape::Mesh(mesh) = &clipped.shape else { continue };
+        for quad in mesh.vertices.windows(4).filter(|q| q.iter().all(|v| v.color == red)) {
+            let r = egui::Rect::from_points(&quad.iter().map(|v| v.pos).collect::<Vec<_>>());
+            let tall = (r.width() - 3.0).abs() < 0.01 && (r.height() - 4.0).abs() < 0.01;
+            if tall && rect.contains(r.center()) {
+                out.push(r.center().x);
+            }
+        }
+    }
+    out.sort_by(f32::total_cmp);
+    out.dedup();
+    out
+}
+
+fn count(rig: &Rig) -> Vec<String> {
+    rig.app.layout().status_piece("trouble").map(|r| rig.texts_in(r)).unwrap_or_default()
+}
+
+#[test]
+fn a_clip_is_marked_and_counted_while_it_still_records_and_stays_on_the_take() {
+    let mut rig = armed("trouble-live");
+    rig.app.session_mut().view_mut().cursor = 4.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    rig.wait(1.0);
+    assert!(ticks(&rig, 0).is_empty() && count(&rig).is_empty());
+    rig.app.simulate_input_level(4.0);
+    rig.wait(0.1);
+    rig.app.simulate_input_level(1.0);
+    rig.wait(0.5);
+    let live = ticks(&rig, 0);
+    assert!(!live.is_empty(), "marked as it happens");
+    assert_eq!(count(&rig), ["1"]);
+    let x = rig.at(5.0, 0, 0.5).x;
+    assert!((live[0] - x).abs() < 12.0, "{live:?} near {x}");
+    rig.key(Key::R, NONE);
+    rig.wait(0.02);
+    assert!(!rig.app.recording());
+    assert!((ticks(&rig, 0)[0] - live[0]).abs() < 2.0, "while its file is read: {:?} {live:?}", ticks(&rig, 0));
+    rig.media_done();
+    rig.frame(vec![], NONE);
+    assert!((ticks(&rig, 0)[0] - live[0]).abs() < 2.0, "where it was: {:?} {live:?}", ticks(&rig, 0));
+    assert_eq!(count(&rig), ["1"]);
+    let flaws = &rig.app.session().project().flaws;
+    assert_eq!(flaws.keys().copied().collect::<Vec<_>>(), [rig.items(0).last().unwrap().source().unwrap()]);
+}
+
+#[test]
+fn the_list_says_what_happened_shows_a_place_and_clears_the_marks_in_one_step() {
+    let mut rig = armed("trouble-list");
+    record(&mut rig, |rig| {
+        rig.app.simulate_input_level(4.0);
+        rig.wait(0.1);
+        rig.app.simulate_input_level(1.0);
+        rig.wait(0.4);
+        rig.app.simulate_input_xrun();
+        rig.wait(0.3);
+        rig.app.simulate_xrun();
+    });
+    rig.media_done();
+    rig.frame(vec![], NONE);
+    assert_eq!(count(&rig), ["3"]);
+    let piece = rig.app.layout().status_piece("trouble").unwrap().center();
+    rig.click(piece, NONE);
+    rig.frame(vec![], NONE);
+    let card = rig.app.trouble_card().unwrap().clone();
+    let said = rig.texts_in(card.rect).join(" | ");
+    for words in ["ARMED", "clipped", "12.0 ms", "as the devices report, not measured", "Clipped", "The input dropped out"] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    assert!(said.contains("silence, 5 ms") && said.contains("the take is whole"), "{said}");
+
+    // A place out of sight comes into view.
+    rig.app.session_mut().view_mut().cursor = 0.0;
+    rig.click(card.places[1].center(), NONE);
+    rig.frame(vec![], NONE);
+    assert!(rig.app.trouble_card().is_some(), "the list stays");
+
+    rig.click(card.clear.unwrap().center(), NONE);
+    rig.frame(vec![], NONE);
+    assert!(ticks(&rig, 0).is_empty() && count(&rig).is_empty());
+    assert_eq!(rig.undo_title().as_deref(), Some("Clear the marks"));
+    rig.click(piece, NONE);
+    rig.frame(vec![], NONE);
+    assert!(rig.app.trouble_card().is_none(), "the piece folds it");
+    rig.key(Key::Z, CMD);
+    rig.frame(vec![], NONE);
+    assert_eq!(count(&rig), ["3"]);
+    assert!(!ticks(&rig, 0).is_empty());
+}
+
+#[test]
+fn the_marks_show_on_a_take_that_does_not_play_too() {
+    let mut rig = armed("trouble-lanes");
+    record(&mut rig, |rig| {
+        rig.app.simulate_input_level(4.0);
+        rig.wait(0.1);
+        rig.app.simulate_input_level(1.0);
+    });
+    record(&mut rig, |_| {});
+    rig.media_done();
+    rig.frame(vec![], NONE);
+    assert!(count(&rig).is_empty(), "the last one is clean");
+    assert!(ticks(&rig, 0).is_empty(), "and plays");
+    rig.app.run_menu("lanes.toggle");
+    rig.frame(vec![], NONE);
+    let lanes: Vec<Vec<bool>> = rig.tracks()[0].lanes.iter().map(|l| l.items.iter().map(|i| i.mute).collect()).collect();
+    let all = ticks_in(&rig, egui::Rect::EVERYTHING);
+    assert!(!all.is_empty(), "{lanes:?}");
+}
+
+#[test]
+fn a_right_click_on_a_marked_take_offers_to_clear_it_and_on_another_does_not() {
+    let mut rig = armed("trouble-menu");
+    record(&mut rig, |rig| {
+        rig.app.simulate_input_level(4.0);
+        rig.wait(0.1);
+        rig.app.simulate_input_level(1.0);
+    });
+    rig.media_done();
+    rig.right_click(rig.at(5.0, 0, 0.7), NONE);
+    assert!(rig.menu_ids().contains(&"item.clear_marks"));
+    rig.click(rig.menu_row("Clear the marks"), NONE);
+    rig.frame(vec![], NONE);
+    assert!(ticks(&rig, 0).is_empty());
+    rig.right_click(rig.at(5.0, 0, 0.7), NONE);
+    assert!(!rig.menu_ids().contains(&"item.clear_marks"));
+}
+
+#[test]
+fn a_place_chosen_in_the_list_is_brought_into_view() {
+    let mut rig = armed("trouble-view");
+    record(&mut rig, |rig| {
+        rig.app.simulate_input_level(4.0);
+        rig.wait(0.5);
+        rig.app.simulate_input_level(1.0);
+    });
+    rig.media_done();
+    rig.scroll_by(60.0);
+    assert!(ticks(&rig, 0).is_empty());
+    let piece = rig.app.layout().status_piece("trouble").unwrap().center();
+    rig.click(piece, NONE);
+    let place = rig.app.trouble_card().unwrap().places[0].center();
+    rig.click(place, NONE);
+    rig.frame(vec![], NONE);
+    let (seen, lanes) = (ticks(&rig, 0), rig.app.layout().lanes);
+    assert!(seen.iter().any(|x| lanes.x_range().contains(*x)), "{seen:?} in {lanes:?}");
+}
+
+#[test]
+fn round_a_loop_a_clip_is_on_the_pass_it_was_in_and_a_dropped_try_brings_its_marks_back() {
+    let mut rig = armed("trouble-loop");
+    rig.app.session_mut().view_mut().range = Some((4.0, 6.0));
+    rig.frame(vec![], NONE);
+    rig.key(Key::L, NONE);
+    rig.key(Key::R, NONE);
+    let run = |rig: &mut Rig, secs: f64| (0..(secs / 0.25).round() as usize).for_each(|_| rig.wait(0.25));
+    // 4 s of pre-roll and two passes, then a hard strum in the third.
+    run(&mut rig, 8.5);
+    rig.app.simulate_input_level(4.0);
+    run(&mut rig, 0.5);
+    rig.app.simulate_input_level(1.0);
+    run(&mut rig, 0.5);
+    rig.key(Key::Period, CMD);
+    assert_eq!(count(&rig), Vec::<String>::new(), "the new try is clean so far");
+    rig.app.run_menu("transport.bring_back");
+    settle(&mut rig);
+    let project = rig.app.session().project();
+    let marked: Vec<(f64, f64, usize)> = rig.tracks()[0]
+        .lanes
+        .iter()
+        .flat_map(|lane| &lane.items)
+        .map(|i| (i.start, i.end(), moody_core::flaws::marks(project, i).len()))
+        .collect();
+    // Its start may be fitted to an attack by now.
+    let (marked, clean): (Vec<_>, Vec<_>) = marked.into_iter().partition(|(.., n)| *n > 0);
+    assert!(matches!(marked[..], [(start, end, _)] if (start - 4.0f64).abs() < 0.05 && end < 6.0), "{marked:?}");
+    assert!(clean.iter().filter(|(start, end, _)| (*start, *end) == (4.0, 6.0)).count() >= 2, "{clean:?}");
+    assert_eq!(count(&rig), ["1"]);
+}

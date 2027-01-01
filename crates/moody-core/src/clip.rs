@@ -8,8 +8,8 @@
 
 use crate::{Error, Session, Store, Txn};
 use moody_model::{
-    Clip, Content, Control, Item, ItemId, MIN_ITEM_LEN, Midi, MidiIn, Note, Op, Project, Source, SourceId, TempoMap, Timebase,
-    Track, TrackId, TrackSlot,
+    Clip, Content, Control, Flaws, Item, ItemId, MIN_ITEM_LEN, Midi, MidiIn, Note, Op, Project, Source, SourceId, TempoMap,
+    Timebase, Track, TrackId, TrackSlot,
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
@@ -62,6 +62,8 @@ pub struct ItemClip {
     pub tracks: Vec<ClipTrack>,
     /// What they play, each with the whole path of its file.
     pub sources: Vec<(Source, PathBuf)>,
+    /// What is marked as gone wrong in those.
+    pub flaws: Flaws,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,7 +115,8 @@ impl ItemClip {
         }
         let file = |s: &Source| store.map_or_else(|| PathBuf::from(&s.path), |store| store.resolve(&s.path));
         let sources = project.sources.iter().filter(|s| used.contains(&s.id)).map(|s| (s.clone(), file(s))).collect();
-        Some(ItemClip { tracks, sources })
+        let flaws = project.flaws.iter().filter(|(id, _)| used.contains(id)).map(|(id, f)| (*id, f.clone())).collect();
+        Some(ItemClip { tracks, sources, flaws })
     }
 
     /// Writes it at `path` in one step, so that another window never reads half of one.
@@ -129,7 +132,7 @@ impl ItemClip {
         let tracks: Vec<Value> =
             self.tracks.iter().map(|t| json!({ "track": t.id, "name": t.name, "items": items(t) })).collect();
         let sources: Vec<Value> = self.sources.iter().map(|(s, file)| json!({ "source": s, "file": file })).collect();
-        json!({ "tracks": tracks, "sources": sources })
+        json!({ "tracks": tracks, "sources": sources, "flaws": self.flaws })
     }
 
     /// The clip at `path`; none when there is none, or none this Moody can read.
@@ -152,7 +155,9 @@ impl ItemClip {
             |s: &Value| Some((serde_json::from_value(s.get("source")?.clone()).ok()?, PathBuf::from(s.get("file")?.as_str()?)));
         let tracks: Option<Vec<ClipTrack>> = whole.get("tracks")?.as_array()?.iter().map(track).collect();
         let sources: Option<Vec<_>> = whole.get("sources")?.as_array()?.iter().map(source).collect();
-        Some(ItemClip { tracks: tracks?, sources: sources? })
+        // None of a Moody from before the marks.
+        let flaws = whole.get("flaws").and_then(|f| serde_json::from_value(f.clone()).ok()).unwrap_or_default();
+        Some(ItemClip { tracks: tracks?, sources: sources?, flaws })
     }
 
     /// Whether it holds recordings, which need a project folder to go to.
@@ -228,9 +233,12 @@ impl ItemClip {
     }
 
     fn put(&self, t: &mut Txn, brought: &[(SourceId, Source)], at: f64) -> Result<Vec<ItemId>, Error> {
-        for (_, source) in brought {
+        for (was, source) in brought {
             if t.project().source(source.id).is_none() {
                 t.apply(Op::AddSource(source.clone()))?;
+                if let Some(flaws) = self.flaws.get(was) {
+                    t.apply(Op::SetFlaws { source: source.id, flaws: flaws.clone() })?;
+                }
             }
         }
         let ids: HashMap<SourceId, SourceId> = brought.iter().map(|(was, s)| (*was, s.id)).collect();

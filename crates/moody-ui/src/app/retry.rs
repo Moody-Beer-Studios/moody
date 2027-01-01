@@ -16,6 +16,9 @@ pub(super) struct Ended {
     /// The files, for the loader: the source, where it is and its hash.
     pub files: Vec<(SourceId, PathBuf, String)>,
     pub notes: Vec<String>,
+    /// What went wrong in the files, and where.
+    pub flaws: moody_model::Flaws,
+    pub last: super::trouble::LastTake,
     /// The loop went round, so that all but the pass that was stopped is complete.
     pub went_round: bool,
     pub at: f64,
@@ -69,6 +72,8 @@ impl App {
                     // The passes that stay are in the same file.
                     files: Vec::new(),
                     notes: Vec::new(),
+                    flaws: ended.flaws.clone(),
+                    last: ended.last.clone(),
                     went_round: false,
                     at,
                     tried,
@@ -176,7 +181,8 @@ impl App {
         let Some(recording) = &mut self.recording else { return self.session.view().cursor };
         let now = recording.punch.end_at(self.session.view().cursor);
         // Round a loop the pass before is not cut: it was played to its end.
-        let first = if recording.wrapped { recording.looped.map_or(recording.punch.from, |l| l.0) } else { recording.punch.from };
+        let first =
+            if recording.rounds > 0 { recording.looped.map_or(recording.punch.from, |l| l.0) } else { recording.punch.from };
         let end = (now - ago).max(first.min(now));
         recording.tail = Some((Instant::now(), end));
         self.finish_recording();

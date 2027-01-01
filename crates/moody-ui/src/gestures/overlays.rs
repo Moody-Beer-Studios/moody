@@ -35,6 +35,10 @@ pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "Input and Output
 pub(crate) const STATUS_LOAD: Place = Place(Zone::StatusLine, "DSP load");
 pub(crate) const STATUS_CAPTURE: Place = Place(Zone::StatusLine, "Capture");
 pub(crate) const STATUS_DROPOUTS: Place = Place(Zone::StatusLine, "Dropouts");
+pub(crate) const STATUS_TROUBLE: Place = Place(Zone::StatusLine, "What went wrong with the recording");
+pub(crate) const TROUBLE_PLACE: Place = Place(Zone::StatusLine, "Its list: a place");
+pub(crate) const TROUBLE_BUTTON: Place = Place(Zone::StatusLine, "Its list: Measure, Clear the marks");
+pub(crate) const TROUBLE_CARD: Place = Place(Zone::StatusLine, "Its list elsewhere");
 pub(crate) const STATUS_COMMENTS: Place = Place(Zone::StatusLine, "New comments");
 pub(crate) const STATUS_AGENT: Place = Place(Zone::StatusLine, "Moody at work, or its answer");
 pub(crate) const STATUS_TASK: Place = Place(Zone::StatusLine, "Rendering and offline files");
@@ -277,6 +281,10 @@ const ACTED: &[Place] = &[
     STATUS_LOAD,
     STATUS_CAPTURE,
     STATUS_DROPOUTS,
+    STATUS_TROUBLE,
+    TROUBLE_PLACE,
+    TROUBLE_BUTTON,
+    TROUBLE_CARD,
     STATUS_COMMENTS,
     STATUS_AGENT,
     STATUS_TASK,
@@ -398,6 +406,10 @@ const LEFT_ONLY: &[Place] = &[
     STATUS_LOAD,
     STATUS_CAPTURE,
     STATUS_DROPOUTS,
+    STATUS_TROUBLE,
+    TROUBLE_PLACE,
+    TROUBLE_BUTTON,
+    TROUBLE_CARD,
     STATUS_COMMENTS,
     STATUS_AGENT,
     STATUS_TASK,
@@ -573,6 +585,12 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STATUS_DROPOUTS], Click, Keys::ANY, "Sets the count back to none; the settings window's Audio still counts them all. On the press.")
         .when("Drawn, in the record colour, only while there are dropouts")
         .cursor("PointingHand"),
+    on(&[STATUS_TROUBLE], Click, Keys::ANY, "Opens the list over it, or folds it: each armed track with its input and how loud it has been, what a take is moved back by, and the places where the last recording clipped or dropped out. On the press.")
+        .when("There once a track that records audio is armed; in red, with how many places, while there are any"),
+    on(&[TROUBLE_PLACE], Click, Keys::ANY, "Brings that place into view and outlines it on its take. On the press; the list stays open."),
+    on(&[TROUBLE_BUTTON], Click, Keys::ANY, "Measures the delay, as ⇧⌘L does, or takes the marks of the last recording off its takes, as one undo step. On the press; the list stays open."),
+    on(&[TROUBLE_CARD], Wheel, Keys::ANY, "Scrolls the places, a line at a time, where there are more than fit."),
+    nothing(&[TROUBLE_CARD], Click, Keys::ANY, "the words only say; the press stays the list's. A press beside it closes it and goes to what it lands on"),
     on(&[STATUS_AGENT], Click, Keys::ANY, "Opens the window to talk to Moody in and brings it forward, as ⌘6 does. On the press.")
         .when("Shown while that window is closed and Moody is at work or has answered"),
     on(&[STATUS_COMMENTS], Click, Keys::ANY, "Opens the Comments window and brings it forward, as ⌘5 does. On the press.")
@@ -593,7 +611,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STATUS_MESSAGE], Click, Keys::ANY, "Lists the last twenty messages, the newest first, each cut to the menu's width; while tracks' MIDI is silent, first a line for each to give it an instrument and one to hide that word until another goes silent. On the press."),
     on(&[STATUS_UPDATE], Click, Keys::ANY, "Opens the new version's card over it, or folds it: Skip this version, What's new and Restart now (or Download… for a copy that can't replace itself). On the press.")
         .when("A new version is downloaded and waits, or is out"),
-    on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_COMMENTS, STATUS_AGENT, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING, STATUS_UPDATE], Hover, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
+    on(&[STATUS_AUDIO, STATUS_LOAD, STATUS_CAPTURE, STATUS_DROPOUTS, STATUS_TROUBLE, STATUS_COMMENTS, STATUS_AGENT, STATUS_TASK, STATUS_FOUND, STATUS_LAYOUT, STATUS_UNDO, STATUS_LOADING, STATUS_UPDATE], Hover, Keys::ANY, "The piece lifts at once; after a rest a tooltip names it, with its key and action.")
         .cursor("PointingHand"),
     on(&[STATUS_PIECE], Hover, Keys::ANY, "After a rest a tooltip names it."),
     nothing(&[STATUS_PIECE], Click, Keys::ANY, "the files load by themselves and there is nothing to choose"),

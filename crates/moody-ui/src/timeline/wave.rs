@@ -4,7 +4,7 @@ use super::fades::curve;
 use crate::app::{App, LiveWave};
 use eframe::egui::{Color32, Mesh, Rect, pos2, vec2};
 use moody_dsp::db_to_gain;
-use moody_model::{Content, Item, fader_pos};
+use moody_model::{Content, Fade, Item, fader_pos};
 
 /// Below this height a band of a multi-channel waveform is not readable.
 const MIN_BAND_H: f32 = 12.0;
@@ -16,8 +16,21 @@ const MIN_GAP: f32 = 6.0;
 /// How many bands a waveform of `channels` channels is drawn in within a row `height` high,
 /// and how high each is: one per channel, or one merged waveform over the full height for
 /// a mono source or a row too low for readable bands.
-fn bands(height: f32, channels: usize) -> (usize, f32) {
+pub(super) fn bands(height: f32, channels: usize) -> (usize, f32) {
     if channels >= 2 && height / channels as f32 >= MIN_BAND_H { (channels, height / channels as f32) } else { (1, height) }
+}
+
+/// How much smaller a wave is drawn for its item's gain line (16a) and fades, `local` seconds
+/// into the item and at `source` in its file: a dip shows as a smaller waveform.
+pub(super) fn wave_gain(item: &Item, [fade_in, fade_out]: &[Fade; 2], local: f64, source: f64) -> f32 {
+    let mut gain = if item.gain_line.is_empty() { 1.0 } else { item.gain_line.gain_at(source) };
+    if local < fade_in.len {
+        gain *= curve(fade_in, local / fade_in.len);
+    }
+    if item.len - local < fade_out.len {
+        gain *= curve(fade_out, (item.len - local) / fade_out.len);
+    }
+    gain
 }
 
 /// The clicks to draw when there is room for `room` of them: all if they fit, else the
@@ -56,7 +69,7 @@ impl App {
         let Content::Audio { source, offset } = &item.content else { return };
         let (Some(audio), Some(peaks)) = (self.media.get(*source), self.peaks.get(source)) else { return };
         let (pps, x0, offset) = (self.pps, r.left(), *offset);
-        let [fade_in, fade_out] = self.fades_seen(item);
+        let fades = self.fades_seen(item);
         let (bands, band_h) = bands(r.height(), peaks.channel_count());
         let gain = self.wave_zoom * db_to_gain(item.gain_db);
         let amp = (band_h * 0.5 - 1.0) * gain;
@@ -81,14 +94,7 @@ impl App {
                 } else {
                     peaks.range(audio.rate, &audio.channels, t0, t1)
                 };
-                // Drawn through its gain line (16a): a dip shows as a smaller waveform.
-                let mut fade = if item.gain_line.is_empty() { 1.0 } else { item.gain_line.gain_at(t0) };
-                if local < fade_in.len {
-                    fade *= curve(&fade_in, local / fade_in.len);
-                }
-                if item.len - local < fade_out.len {
-                    fade *= curve(&fade_out, (item.len - local) / fade_out.len);
-                }
+                let fade = wave_gain(item, &fades, local, t0);
                 let top = (hi * amp * fade).clamp(0.5, limit);
                 let bottom = (-lo * amp * fade).clamp(0.5, limit);
                 // Columns are on whole points, so that they do not shimmer when the view

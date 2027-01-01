@@ -204,6 +204,8 @@ const FREE: &[&str] = &[
     "groove.copy",
     "item.even_out_levels",
     "item.even_out_words",
+    // What its own file says went wrong.
+    "item.clear_marks",
     "item.rename",
     "item.set_transient_sensitivity",
     "lane.rename",

@@ -62,6 +62,7 @@ pub(super) fn payload(op: &Op) -> (String, Kind, Value) {
         Op::AddSource(source) => (format!("source:{}", source.id), Kind::Whole, json!(source)),
         Op::RemoveSource(id) => (format!("source:{id}"), Kind::Whole, Value::Null),
         Op::SetSource(source) => (format!("source:{}", source.id), Kind::Set, json!(source)),
+        Op::SetFlaws { source, flaws } => (format!("flaws:{source}"), Kind::Set, json!(flaws)),
         Op::SetProject { props } => ("project".into(), Kind::Set, json!(props)),
         Op::InsertTrack { track, .. } => (format!("track:{}", track.id), Kind::Whole, json!(track)),
         Op::RemoveTrack(id) => (format!("track:{id}"), Kind::Whole, Value::Null),
@@ -214,6 +215,7 @@ pub(super) fn current(op: &Op, project: &Project) -> Option<Value> {
     Some(match op {
         Op::SetRecordRate(_) => json!(&project.record_rate),
         Op::SetSource(s) => json!(project.source(s.id)?),
+        Op::SetFlaws { source, .. } => json!(project.flaws.get(source).cloned().unwrap_or_default()),
         Op::SetProject { .. } => json!(&project.props),
         Op::SetTrack { id, .. } => json!(&project.track(*id)?.props),
         Op::SetItem(item) => json!(project.item(item.id)?.item),
@@ -229,6 +231,7 @@ pub(super) fn rebuilt(op: &Op, value: Value) -> Result<Op, serde_json::Error> {
     Ok(match op {
         Op::SetRecordRate(_) => Op::SetRecordRate(serde_json::from_value(value)?),
         Op::SetSource(_) => Op::SetSource(serde_json::from_value(value)?),
+        Op::SetFlaws { source, .. } => Op::SetFlaws { source: *source, flaws: serde_json::from_value(value)? },
         Op::SetProject { .. } => Op::SetProject { props: serde_json::from_value(value)? },
         Op::SetTrack { id, .. } => Op::SetTrack { id: *id, props: serde_json::from_value(value)? },
         Op::SetItem(_) => Op::SetItem(serde_json::from_value(value)?),

@@ -143,6 +143,7 @@ pub(crate) struct Canvas<'a> {
     pub lanes: Rect,
     pub lane_clip: &'a Painter,
     pub head_clip: &'a Painter,
+    pub pointer: &'a crate::pointer::Pointer,
 }
 
 /// The place of the gesture table that a zone of a take is: what is not a zone is its body.
@@ -657,6 +658,8 @@ impl App {
                     self.draw_note_bars(mesh, item, r, span, self.theme.wave(tint(colour, 1.0, self.theme.lane)), notes);
                 }
                 self.draw_transients(mesh, item, r, span);
+                let ground = tint(colour, if plays { 0.24 } else { 0.10 * strength }, self.theme.lane);
+                self.draw_marks(mesh, item, (r, r), span, ground, c.pointer);
                 // For the caller to draw after the waveforms, which would otherwise cover it.
                 if selected.items.contains(&item.id) {
                     outlines.push((r, 3.0));

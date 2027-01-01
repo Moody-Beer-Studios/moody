@@ -234,6 +234,7 @@ impl App {
             Costs,
             Capture,
             Dropouts,
+            Trouble,
             Comments,
             Agent,
             Task(Lower),
@@ -269,6 +270,18 @@ impl App {
                 act: Act::Dropouts,
                 tip: ("Dropouts — a click sets the count back".into(), None, ""),
             });
+        }
+        // What went wrong with the recording that runs, or the last one.
+        if let Some(found) = self.trouble_piece() {
+            let (parts, tip) = match (found, self.recording.is_some()) {
+                (Some((n, kind)), runs) => {
+                    let figures = Bit::Words { text: n.to_string(), max: f32::INFINITY, ink: Some(t.armed) };
+                    let which = if runs { "This recording has trouble" } else { "The last recording had trouble" };
+                    (vec![Bit::Trouble(kind), figures], format!("{which} — a click lists where"))
+                }
+                (None, _) => (vec![Bit::Icon(Icon::Record)], "The armed inputs, their delay and the last recording".into()),
+            };
+            pieces.push(Piece { id: "trouble", parts, act: Act::Trouble, tip: (tip, None, "") });
         }
         let new = self.new_comments();
         if new > 0 {
@@ -483,6 +496,7 @@ impl App {
                     self.status_dropouts = Some(rect);
                     places::STATUS_DROPOUTS
                 }
+                Act::Trouble => places::STATUS_TROUBLE,
                 Act::Comments => places::STATUS_COMMENTS,
                 Act::Agent => places::STATUS_AGENT,
                 Act::Task(_) => places::STATUS_TASK,
@@ -530,6 +544,12 @@ impl App {
                 Act::Audio(_) => self.open_settings_at(crate::settingswindow::Place::Audio),
                 Act::Capture => self.run_command("transport.capture", Value::Null),
                 Act::Dropouts => self.xruns_seen = load.xruns,
+                Act::Trouble => {
+                    let piece = self.status_pieces.iter().find(|(id, _)| *id == "trouble").map(|(_, r)| *r);
+                    if let Some(piece) = piece {
+                        self.toggle_trouble_card(piece);
+                    }
+                }
                 Act::Comments => self.open_comment_window(),
                 Act::Agent => self.open_agent_window(),
                 Act::Task(lower) => self.open_task(lower),
