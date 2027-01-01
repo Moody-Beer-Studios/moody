@@ -45,8 +45,7 @@ dropped out at bar 14 · playback dropped out at bar 15 · peak 0.0 dB · round 
 - `Engine::sim_input_level`, `sim_input_xrun` and `sim_xrun` make each happen on the simulated device;
   `moody-ui/tests/it/window/trouble.rs` and `moody-engine/tests/it/recorder.rs` use them.
 
-**Later, a proposal of its own** (Beer, 2026-12-29): touching up such a place, as a photo editor fills in what is taken out: a clipped peak drawn
-round again from the wave on both sides of it, a hole filled from what is around it.
+Touching such a place up is a proposal of its own: [touchup.md](touchup.md).
 
 ## Still to find out
 
