@@ -11,7 +11,7 @@ use serde_json::json;
 const RATE: u32 = 1_000;
 
 fn flaw(at: u64, len: u64, kind: FlawKind) -> Flaw {
-    Flaw { at, len, channel: 0, kind }
+    Flaw { at, len, channel: 0, kind, touched: 0 }
 }
 
 /// A song with one recording of 10 seconds at 2 s, which clipped at 3 s and 7 s of the file and
@@ -100,4 +100,73 @@ fn a_take_pasted_into_another_song_brings_its_marks() {
     let mut other = Session::new(Project::new());
     let pasted = ItemClip::read(&file).unwrap().paste(&mut other, Some(&to), 1.0).unwrap();
     assert_eq!(starts(&other, other.project().item(pasted[0]).unwrap().item), [4.0, 6.0, 8.0]);
+}
+
+fn touched(s: &Session, id: SourceId) -> Vec<(u64, bool)> {
+    s.project().flaws.get(&id).map_or(&[][..], |f| f).iter().map(|f| (f.at, f.touched > 0)).collect()
+}
+
+#[test]
+fn a_take_is_touched_up_where_it_can_be_and_goes_back_each_in_one_undo_step() {
+    let (mut s, id, item) = recorded();
+    let long = Flaw { len: 200, ..flaw(8_000, 0, FlawKind::Input) };
+    let flaws = [s.project().flaws[&id].clone(), vec![long, flaw(9_000, 0, FlawKind::Playback)]].concat();
+    s.edit("more", |t| t.apply(Op::SetFlaws { source: id, flaws })).unwrap();
+    s.view_mut().selection.items = [item].into();
+    assert!(s.can_touch_up() && !s.is_touched_up());
+    s.run("item.touch_up", json!({})).unwrap();
+    assert_eq!(touched(&s, id), [(3_000, true), (5_000, true), (7_000, true), (8_000, false), (9_000, false)]);
+    assert_eq!((s.undo_title(), s.can_touch_up(), s.is_touched_up()), (Some("Touch up"), false, true));
+    // Clearing the marks leaves what is heard.
+    s.run("item.clear_marks", json!({})).unwrap();
+    assert_eq!(touched(&s, id), [(3_000, true), (5_000, true), (7_000, true)]);
+    assert!(!s.has_marks());
+    s.undo();
+    s.run("item.as_recorded", json!({})).unwrap();
+    assert!(touched(&s, id).iter().all(|(_, on)| !on));
+    s.undo();
+    s.undo();
+    assert!(!s.is_touched_up());
+}
+
+#[test]
+fn a_piece_of_a_take_touches_up_only_what_is_in_it() {
+    let (mut s, id, item) = recorded();
+    s.view_mut().cursor = 8.0;
+    s.run("item.split_at_cursor", json!({})).unwrap();
+    s.view_mut().selection.items = [item].into();
+    s.run("item.touch_up", json!({})).unwrap();
+    assert_eq!(touched(&s, id), [(3_000, true), (5_000, true), (7_000, false)]);
+}
+
+#[test]
+fn a_short_range_is_touched_up_where_the_take_plays_it_and_a_long_one_is_not() {
+    let (mut s, id, item) = recorded();
+    s.view_mut().range = Some((6.0, 6.051));
+    assert!(s.range_spots().is_empty() && s.run("range.touch_up", json!({})).is_err());
+    s.view_mut().range = Some((6.0, 6.03));
+    s.run("range.touch_up", json!({})).unwrap();
+    assert_eq!(s.project().flaws[&id][1], Flaw { touched: TOUCH_UP, ..flaw(4_000, 30, FlawKind::Chosen) });
+    // Once more, a little further: the two would not join.
+    s.view_mut().range = Some((6.02, 6.04));
+    s.run("range.touch_up", json!({})).unwrap();
+    assert_eq!(touched(&s, id), [(3_000, false), (4_020, true), (5_000, false), (7_000, false)]);
+    // Put back, it was never marked.
+    s.view_mut().selection.items = [item].into();
+    s.run("item.as_recorded", json!({})).unwrap();
+    assert_eq!(touched(&s, id), [(3_000, false), (5_000, false), (7_000, false)]);
+    // Backwards, what is heard there is elsewhere in the file.
+    let back = Item { reversed: true, ..s.project().item(item).unwrap().item.clone() };
+    s.edit("reverse", |t| t.apply(Op::SetItem(back))).unwrap();
+    s.view_mut().range = Some((11.5, 11.52));
+    assert_eq!(s.range_spots(), [(id, 480, 500)]);
+}
+
+#[test]
+fn what_is_touched_up_is_saved_with_the_song() {
+    let (mut s, id, _) = recorded();
+    s.touch_up(&[(id, 3_000, 3_002)], true).unwrap();
+    let opened = Project::from_json(&s.project().to_json()).unwrap();
+    assert_eq!(opened.flaws, s.project().flaws);
+    assert!(opened.flaws[&id][0].touched == TOUCH_UP && opened.flaws[&id][1].touched == 0);
 }

@@ -133,7 +133,7 @@ fn audio_the_ring_had_no_room_for_becomes_silence_of_the_same_length() {
     let audio = Audio::load_wav(&dir.join("take.wav")).unwrap();
     assert_eq!(audio.frames() as u64, pushed);
     assert_eq!(audio.channels[0].iter().filter(|s| **s == 0.0).count() as u64, take.lost);
-    let flaw = |at, len, kind| Flaw { at, len, channel: 0, kind };
+    let flaw = |at, len, kind| Flaw { at, len, channel: 0, kind, touched: 0 };
     let clipped = [flaw(0, 2_000, FlawKind::Top), flaw(3_000, 1, FlawKind::Top)];
     let hole = flaw(2_000, 1_000, FlawKind::Input);
     assert_eq!(take.flaws, [clipped[0], hole, clipped[1]], "at full scale but for where the ring was full");
@@ -232,7 +232,7 @@ fn each_clipped_peak_is_kept_with_its_channel_and_side_and_known_while_it_record
         _ => 0.2,
     };
     let (take, live) = recorded("peaks", 4_800, sample);
-    let flaw = |at, len, channel, kind| Flaw { at, len, channel, kind };
+    let flaw = |at, len, channel, kind| Flaw { at, len, channel, kind, touched: 0 };
     let all = [flaw(1_000, 4, 0, FlawKind::Top), flaw(1_100, 1, 0, FlawKind::Bottom), flaw(4_000, 1, 1, FlawKind::Top)];
     assert_eq!(take.flaws, all);
     assert_eq!(live.flaws, all, "the window has them before it ends");

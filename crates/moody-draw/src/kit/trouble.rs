@@ -1,5 +1,6 @@
-//! What went wrong with a take (the design page, section `takemarks`): the marks on its wave,
-//! the small wave that stands for each kind, and the list behind the status line's count.
+//! What went wrong with a take (the design page, sections `takemarks` and `touchup`): the marks on
+//! its wave, the small wave that stands for each kind, and the list behind the status line's count,
+//! with a button on each place that can be touched up.
 
 use super::font::bold;
 use super::{State, button, menu};
@@ -20,6 +21,7 @@ pub const TICK: Vec2 = vec2(5.0, 4.0);
 const HOLE_W: f32 = 5.0;
 const HOLE_H: f32 = 2.0;
 const DOTS: f32 = 2.0;
+const DOT_W: f32 = 1.5;
 
 /// A mark on a wave: from `x0` to `x1` on screen, the middle of the wave it is on, and how far
 /// that wave reaches from there.
@@ -61,7 +63,7 @@ impl Mark {
         let (red, middle) = (t.armed, (self.x0 + self.x1) * 0.5);
         match self.kind {
             FlawKind::Top | FlawKind::Bottom => fill(mesh, self.clipped(), red),
-            FlawKind::Input => {
+            FlawKind::Input | FlawKind::Chosen => {
                 let half = ((self.x1 - self.x0) * 0.5).max(HOLE_W * 0.5);
                 let rect = Rect::from_x_y_ranges(middle - half..=middle + half, self.mid - self.reach..=self.mid + self.reach);
                 fill(mesh, rect, ground);
@@ -79,20 +81,39 @@ impl Mark {
     }
 }
 
-/// The tick at `x` on the take's upper edge `y`: full, or an outline where the take is whole.
-pub fn tick(mesh: &mut Mesh, t: &Theme, x: f32, y: f32, kind: FlawKind) {
+/// What was recorded where a place is touched up, seen from close in: a dotted red line through
+/// `points`, over what is played there now.
+pub fn recorded(mesh: &mut Mesh, t: &Theme, points: &[Pos2]) {
+    let (mut along, mut dash) = (0.0f32, None);
+    for (a, b) in points.iter().zip(points.iter().skip(1)) {
+        let len = (*b - *a).length();
+        for n in 0..len.ceil() as usize {
+            // One in every other pair of points.
+            let at = ((along + n as f32) / DOTS) as u32;
+            if at.is_multiple_of(2) && dash.replace(at) != Some(at) {
+                fill(mesh, Rect::from_center_size(a.lerp(*b, n as f32 / len), Vec2::splat(DOT_W)), t.armed);
+            }
+        }
+        along += len;
+    }
+}
+
+/// The tick at `x` on the take's upper edge `y`: full, or an outline where the take is whole; grey
+/// where it is touched up.
+pub fn tick(mesh: &mut Mesh, t: &Theme, x: f32, y: f32, kind: FlawKind, touched: bool) {
+    let ink = if touched { t.faint } else { t.armed };
     let r = Rect::from_min_size(pos2((x - TICK.x * 0.5).round(), y), TICK);
     // Its corners are off by a point.
     let (tall, wide) = (r.shrink2(vec2(1.0, 0.0)), r.shrink2(vec2(0.0, 1.0)));
     if kind != FlawKind::Playback {
-        fill(mesh, tall, t.armed);
-        fill(mesh, wide, t.armed);
+        fill(mesh, tall, ink);
+        fill(mesh, wide, ink);
         return;
     }
-    fill(mesh, tall.with_max_y(r.top() + 1.0), t.armed);
-    fill(mesh, tall.with_min_y(r.bottom() - 1.0), t.armed);
-    fill(mesh, wide.with_max_x(r.left() + 1.0), t.armed);
-    fill(mesh, wide.with_min_x(r.right() - 1.0), t.armed);
+    fill(mesh, tall.with_max_y(r.top() + 1.0), ink);
+    fill(mesh, tall.with_min_y(r.bottom() - 1.0), ink);
+    fill(mesh, wide.with_max_x(r.left() + 1.0), ink);
+    fill(mesh, wide.with_min_x(r.right() - 1.0), ink);
 }
 
 /// A small wave with the bar or the gap in red that stands for `kind`.
@@ -115,7 +136,7 @@ pub fn icon(painter: &Painter, t: &Theme, centre: Pos2, kind: FlawKind) {
         (10.0, 4.0, 6.0, false),
     ];
     let bars: &[_] = match kind {
-        FlawKind::Top | FlawKind::Bottom => &CLIP,
+        FlawKind::Top | FlawKind::Bottom | FlawKind::Chosen => &CLIP,
         FlawKind::Input => &HOLE,
         FlawKind::Playback => &GAP,
     };
@@ -158,6 +179,18 @@ pub struct Place<'a> {
     pub at: &'a str,
     /// It was pressed last.
     pub hot: bool,
+    pub end: End<'a>,
+}
+
+/// What ends a place's line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum End<'a> {
+    /// Not while it still records.
+    Empty,
+    /// What the button does: touch it up, or have it as it was recorded.
+    Button(&'a str),
+    /// Why there is none.
+    Words(&'a str),
 }
 
 /// What the list says.
@@ -168,6 +201,8 @@ pub struct Card<'a> {
     /// Over the places: which of them are in sight where not all are.
     pub last: &'a str,
     pub places: &'a [Place<'a>],
+    /// What the button for all of them does; none where there is none to touch up.
+    pub all: Option<&'a str>,
     /// Not while it still records: the marks are on no take yet.
     pub can_clear: bool,
     /// Said where there are no places.
@@ -184,11 +219,16 @@ pub struct CardLayout {
     pub measure: Rect,
     /// There while there is anything to clear.
     pub clear: Option<Rect>,
+    /// The button for all places, and each place's own.
+    pub all: Option<Rect>,
+    pub buttons: Vec<Option<Rect>>,
     pub places: Vec<Rect>,
     none: Rect,
 }
 
 pub const CLEAR: &str = "Clear the marks";
+pub const TOUCH: &str = "Touch up";
+pub const BACK: &str = "As recorded";
 
 /// How high the list is with `armed` tracks and `places`.
 pub fn card_height(armed: usize, places: usize) -> f32 {
@@ -205,19 +245,37 @@ pub fn lay_card(painter: &Painter, corner: Pos2, card: &Card) -> CardLayout {
         y = r.bottom();
         r
     };
-    let button = |row: Rect, text: &str| {
+    let ending = |row: Rect, right: f32, text: &str| {
         let w = button::words_width(painter, text) + 2.0 * BUTTON_PAD;
-        Rect::from_center_size(pos2(row.right() - PAD - w * 0.5, row.center().y), vec2(w, BUTTON_H))
+        Rect::from_center_size(pos2(right - w * 0.5, row.center().y), vec2(w, BUTTON_H))
     };
+    let button = |row: Rect, text: &str| ending(row, row.right() - PAD, text);
     let first = take(HEAD_H);
     let armed = (0..card.armed.len().max(1)).map(|_| take(ROW_H)).collect();
     let second = take(HEAD_H);
     let delay = take(ROW_H);
     let third = take(HEAD_H);
     let clear = (card.can_clear && !card.places.is_empty()).then(|| button(third, CLEAR));
+    let all = card.all.map(|text| ending(third, clear.map_or(third.right() - PAD, |c| c.left() - 6.0), text));
     let none = Rect::from_min_size(third.left_bottom(), vec2(CARD_W, ROW_H));
-    let places = card.places.iter().map(|_| take(ROW_H)).collect();
-    CardLayout { rect, heads: [first, second, third], armed, delay, measure: button(delay, card.delay.2), clear, places, none }
+    let places: Vec<Rect> = card.places.iter().map(|_| take(ROW_H)).collect();
+    let ends = places.iter().zip(card.places).map(|(row, place)| match place.end {
+        End::Button(text) => Some(button(*row, text)),
+        _ => None,
+    });
+    let buttons = ends.collect();
+    CardLayout {
+        rect,
+        heads: [first, second, third],
+        armed,
+        delay,
+        measure: button(delay, card.delay.2),
+        clear,
+        all,
+        buttons,
+        places,
+        none,
+    }
 }
 
 /// `text` from the left of `row`, then `note` small beside it, cut before `right`.
@@ -234,7 +292,7 @@ fn says(painter: &Painter, t: &Theme, row: Rect, right: f32, text: (&str, FontId
 pub fn card(painter: &Painter, t: &Theme, at: &CardLayout, card: &Card, over: Option<Pos2>) {
     menu::frame(painter, t, at.rect);
     for (head, text) in at.heads.iter().zip(["Armed", "A take is moved back by", card.last]) {
-        let right = at.clear.filter(|c| head.contains(c.center())).map_or(head.right() - PAD, |c| c.left() - 6.0);
+        let right = at.all.or(at.clear).filter(|c| head.contains(c.center())).map_or(head.right() - PAD, |c| c.left() - 6.0);
         menu::heading_at(painter, head.with_min_x(head.left() + PAD).with_max_x(right), text, t.dim);
     }
     let small = |row: Rect, text: &str| {
@@ -258,15 +316,29 @@ pub fn card(painter: &Painter, t: &Theme, at: &CardLayout, card: &Card, over: Op
     if let Some(clear) = at.clear {
         button::text(painter, t, clear, CLEAR, State::hovered(clear, over), false);
     }
+    if let (Some(all), Some(text)) = (at.all, card.all) {
+        button::text(painter, t, all, text, State::hovered(all, over), false);
+    }
+    // The times stand under each other, left of the widest button there can be.
+    let ends = card.places.iter().any(|p| p.end != End::Empty);
+    let column = if ends { button::words_width(painter, BACK) + 2.0 * BUTTON_PAD + 10.0 } else { 0.0 };
     if card.places.is_empty() {
         small(at.none, card.none);
     }
-    for (row, place) in at.places.iter().zip(card.places) {
+    for ((row, button), place) in at.places.iter().zip(&at.buttons).zip(card.places) {
         if place.hot || over.is_some_and(|p| row.contains(p)) {
             painter.rect_filled(row.shrink2(vec2(1.0, 0.0)), 0.0, t.line);
         }
         icon(painter, t, pos2(row.left() + PAD + ICON.x * 0.5, row.center().y), place.kind);
         let end = pos2(row.right() - PAD, row.center().y);
+        match (place.end, button) {
+            (End::Button(text), Some(rect)) => button::text(painter, t, *rect, text, State::hovered(*rect, over), false),
+            (End::Words(why), _) => {
+                painter.text(end, Align2::RIGHT_CENTER, why, FontId::proportional(SMALL), t.faint);
+            }
+            _ => {}
+        }
+        let end = end - vec2(column, 0.0);
         let time = painter.text(end, Align2::RIGHT_CENTER, place.at, FontId::monospace(SMALL), t.dim);
         says(painter, t, *row, time.left() - 8.0, (place.says, FontId::proportional(FONT)), place.note);
     }

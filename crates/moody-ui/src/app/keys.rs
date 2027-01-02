@@ -43,6 +43,7 @@ impl App {
             crate::commands::COPY_ITEMS => self.copy_items(),
             crate::commands::PASTE_ITEMS => self.paste_items(),
             "project.import" => self.import_command(&args),
+            "item.touch_up" | "item.as_recorded" | "range.touch_up" => self.touch_up_command(id),
             "audio.measure_latency" => self.measure_latency(),
             "sim.unplug" => self.engine.sim_unplug(),
             "sim.unplug_input" => self.engine.sim_unplug_input(),

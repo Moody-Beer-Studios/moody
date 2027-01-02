@@ -1203,11 +1203,12 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         ("The input dropped out", "silence, 11 ms", "14.1"),
         ("Playback dropped out", "the take is whole", "16.3"),
     ];
+    let ends = [trouble::End::Button(trouble::TOUCH), trouble::End::Button(trouble::BACK), trouble::End::Words("nothing to do")];
     let places: Vec<trouble::Place> = places
         .iter()
         .zip([FlawKind::Top, FlawKind::Input, FlawKind::Playback])
         .enumerate()
-        .map(|(n, ((says, note, at), kind))| trouble::Place { kind, says, note, at, hot: n == 0 })
+        .map(|(n, ((says, note, at), kind))| trouble::Place { kind, says, note, at, hot: n == 0, end: ends[n] })
         .collect();
     let armed = |name, level, colour, bad| trouble::Armed { name, input: "input 1 · Helix", level, colour, bad, away: bad };
     let armed = [armed("Guitar Left", "−6.1 dB", t.accent, false), armed("Guitar Right", "not connected", t.accent, true)];
@@ -1228,8 +1229,13 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
                 mark.paint_edge(&mut mesh, ground);
             }
             mark.paint(&mut mesh, &t, ground);
-            trouble::tick(&mut mesh, &t, x, take.top(), kind);
+            trouble::tick(&mut mesh, &t, x, take.top(), kind, false);
         }
+        // Touched up: what was recorded over a wave, and the tick.
+        let x = take.right() - 46.0;
+        let peak = (0..9).map(|n| pos2(x - 6.0 + n as f32 * 1.5, take.center().y - 14.0 + (n as f32 - 4.0).abs()));
+        trouble::recorded(&mut mesh, &t, &peak.collect::<Vec<_>>());
+        trouble::tick(&mut mesh, &t, x, take.top(), FlawKind::Top, true);
         let wide = trouble::Mark {
             kind: FlawKind::Top,
             x0: take.right() - 30.0,
@@ -1256,6 +1262,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
             },
             last: "The last recording",
             places: if clean { &[] } else { &places },
+            all: (!clean).then_some("Touch up all"),
             can_clear: true,
             none: "Nothing is marked: the take is clean",
         };

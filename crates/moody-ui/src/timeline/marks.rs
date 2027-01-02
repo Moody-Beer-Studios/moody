@@ -1,12 +1,14 @@
 //! The marks of what went wrong with a take, on its wave (`#takemarks`): each clipped peak on
 //! its own in red, never wider than it was, with a tick on the take's upper edge that is found
-//! zoomed out too. They take no press; a tip says what each is.
+//! zoomed out too. They take no press; a tip says what each is. Where a place is touched up
+//! (`#touchup`) the wave is the take's own again, with a grey tick, and close in a dotted line of
+//! what was recorded.
 
 use super::wave::{bands, wave_gain};
 use crate::app::{App, LiveWave};
 use crate::kit::trouble::{self, TICK};
 use crate::pointer::Pointer;
-use eframe::egui::{Color32, Mesh, Rect, pos2, vec2};
+use eframe::egui::{Color32, Mesh, Pos2, Rect, pos2, vec2};
 use moody_core::flaws::{self, Mark};
 use moody_dsp::db_to_gain;
 use moody_model::{Flaw, Item, SourceId, troubles};
@@ -18,6 +20,8 @@ const REACH: f32 = 5.0;
 /// The outline around a place chosen in the list: the room in it and how thick it is.
 const HOT_ROOM: f32 = 6.0;
 const HOT_LINE: f32 = 1.5;
+/// From this width on, what was recorded is drawn where a place is touched up.
+const CLOSE: f64 = 6.0;
 
 /// The take the marks are on.
 struct On<'a> {
@@ -59,6 +63,36 @@ impl App {
         self.paint_marks(mesh, &on, &marks, |m| {
             gain * wave_gain(item, &fades, (m.start - item.start).max(0.0), m.flaw.at as f64 / rate.max(1) as f64)
         });
+        let close = |m: &&Mark| m.flaw.touched > 0 && (m.end - m.start) * self.pps >= CLOSE;
+        marks.iter().filter(close).for_each(|m| self.draw_recorded(mesh, item, &on, &m.flaw));
+    }
+
+    /// What was recorded at `flaw`, over what it is touched up to.
+    fn draw_recorded(&self, mesh: &mut Mesh, item: &Item, on: &On, flaw: &Flaw) {
+        let (Some(audio), Some(offset)) = (item.source().and_then(|id| self.media.recorded(id)), item.offset()) else { return };
+        let rate = on.rate.max(1) as f64;
+        let fades = self.fades_seen(item);
+        let (bands, band_h) = bands(on.held.height(), on.channels);
+        let amp = (band_h * 0.5 - 1.0) * self.wave_zoom * db_to_gain(item.gain_db);
+        for band in 0..bands {
+            let channel = if flaw.kind.clipped() { flaw.channel as usize } else { band };
+            if bands > 1 && channel != band {
+                continue;
+            }
+            let Some(samples) = audio.channels.get(channel) else { continue };
+            let cy = on.held.top() + band_h * (band as f32 + 0.5);
+            let point = |n: usize| {
+                let secs = n as f64 / rate;
+                let local = item.warp.position(secs) - offset;
+                let local = if item.reversed { item.len - local } else { local };
+                let y = samples[n] * amp * wave_gain(item, &fades, local.clamp(0.0, item.len), secs);
+                pos2(on.r.left() + (local * self.pps) as f32, cy - y.clamp(-band_h * 0.5, band_h * 0.5))
+            };
+            let (from, to) = ((flaw.at as usize).saturating_sub(1), (flaw.end() as usize + 1).min(samples.len()));
+            let seen = |p: &Pos2| p.x >= on.span.0 && p.x <= on.span.1;
+            let points: Vec<Pos2> = (from..to).map(point).filter(seen).collect();
+            trouble::recorded(mesh, &self.theme, &points);
+        }
     }
 
     /// The marks so far of a recording drawn in `r` from `from` to `until`, as they come.
@@ -92,21 +126,21 @@ impl App {
         let middle = |band: usize| on.held.top() + band_h * (band as f32 + 0.5);
         let mut last = None;
         let (mut drawn, mut ticks) = (Vec::new(), Vec::new());
-        let mut ticked = f32::NEG_INFINITY;
+        let (mut ticked, mut was_touched) = (f32::NEG_INFINITY, false);
         for m in marks {
             let (x0, x1) = (to_x(m.start), to_x(m.end));
             if x1 < on.span.0 - REACH || x0 > on.span.1 + REACH {
                 continue;
             }
             let (x0, x1) = (x0.max(on.span.0 - REACH), x1.min(on.span.1 + REACH));
-            let (kind, channel) = (m.flaw.kind, m.flaw.channel as usize);
+            let (kind, channel, touched) = (m.flaw.kind, m.flaw.channel as usize, m.flaw.touched > 0);
             // Peaks that share a column are one.
-            let at = (kind, channel, x0.round() as i32, x1.round() as i32);
+            let at = (kind, channel, touched, x0.round() as i32, x1.round() as i32);
             if last.replace(at) == Some(at) {
                 continue;
             }
             for band in 0..bands {
-                if kind.clipped() && bands > 1 && band != channel {
+                if touched || kind.clipped() && bands > 1 && band != channel {
                     continue;
                 }
                 let limit = band_h * 0.5;
@@ -116,16 +150,17 @@ impl App {
             }
             let x = ((x0 + x1) * 0.5)
                 .clamp(on.r.left() + TICK.x * 0.5, (on.r.right() - TICK.x * 0.5).max(on.r.left() + TICK.x * 0.5));
-            if x - ticked >= TICKS_APART || !kind.clipped() {
-                ticks.push((x, kind));
-                ticked = x;
+            // One that is not touched up is never left out for one that is.
+            if x - ticked >= TICKS_APART || !kind.clipped() || was_touched && !touched {
+                ticks.push((x, kind, touched));
+                (ticked, was_touched) = (x, touched);
             }
         }
         if on.recording {
             drawn.iter().for_each(|m| m.paint_edge(mesh, on.ground));
         }
         drawn.iter().for_each(|m| m.paint(mesh, &self.theme, on.ground));
-        ticks.iter().for_each(|(x, kind)| trouble::tick(mesh, &self.theme, *x, on.r.top(), *kind));
+        ticks.iter().for_each(|(x, kind, touched)| trouble::tick(mesh, &self.theme, *x, on.r.top(), *kind, *touched));
         self.outline_hot(mesh, on, marks, &to_x);
         self.tip_of_mark(on, marks, &to_x);
     }
@@ -153,7 +188,10 @@ impl App {
         let Some(under) = marks.iter().find(near) else { return };
         let all: Vec<Flaw> = marks.iter().map(|m| m.flaw).collect();
         let of_it = |t: &moody_model::Trouble| {
-            t.kind.clipped() == under.flaw.kind.clipped() && t.from <= under.flaw.at && t.to >= under.flaw.end()
+            t.kind.clipped() == under.flaw.kind.clipped()
+                && t.touched == (under.flaw.touched > 0)
+                && t.from <= under.flaw.at
+                && t.to >= under.flaw.end()
         };
         let Some(place) = troubles(&all, on.rate).into_iter().find(of_it) else { return };
         let says = self.trouble_tip(&place, on.rate, under.start);

@@ -1,12 +1,13 @@
 //! What went wrong while recording: said once the take has landed (where it clipped, where the
 //! input or the playback dropped out, and what the take was placed with), counted in the status
-//! line while it records and after, and listed behind that count (`#takemarks`).
+//! line while it records and after, and listed behind that count (`#takemarks`), where each place
+//! can be touched up (`#touchup`).
 
 use super::*;
 use crate::kit::trouble as kit;
 use eframe::egui::{Color32, Rect, pos2};
 use moody_core::{Pass, flaws};
-use moody_model::{Flaw, FlawKind, Trouble, troubles};
+use moody_model::{Flaw, FlawKind, Flaws, Project, TOUCH_MOST, Trouble, troubles};
 
 /// The most places of the list in sight at once, and the least; the rest scrolls.
 const MOST_SHOWN: usize = 10;
@@ -24,15 +25,43 @@ pub(crate) struct Place {
     source: Option<SourceId>,
     trouble: Trouble,
     rate: u32,
+    /// The same place in the other takes of the recording, where it is listed once.
+    also: Vec<flaws::Spot>,
     /// Where it was recorded, seconds on the timeline.
     pub at: f64,
     /// How long the first of it is, for a clip that is one peak.
     secs: f64,
 }
 
+impl Place {
+    /// Where it is in the files, to touch it up; none while it still records.
+    fn spots(&self) -> impl Iterator<Item = flaws::Spot> {
+        let own = self.source.map(|id| (id, self.trouble.from, self.trouble.to));
+        own.into_iter().chain(self.also.iter().copied())
+    }
+
+    fn can_touch_up(&self) -> bool {
+        // A place made of several flaws is clipped peaks, which can be.
+        let Trouble { from, to, kind, .. } = self.trouble;
+        Flaw { at: from, len: to - from, channel: 0, kind, touched: 0 }.can_touch_up(self.rate)
+    }
+
+    fn end(&self) -> kit::End<'static> {
+        match self.trouble.kind {
+            _ if self.source.is_none() => kit::End::Empty,
+            _ if self.trouble.touched => kit::End::Button(kit::BACK),
+            _ if self.can_touch_up() => kit::End::Button(kit::TOUCH),
+            FlawKind::Input if self.secs > TOUCH_MOST => kit::End::Words("too long"),
+            _ => kit::End::Words("nothing to do"),
+        }
+    }
+}
+
 /// The last recording, as the status line counts it and the list says it.
 #[derive(Clone, Default)]
 pub(super) struct LastTake {
+    /// Each take that landed: its track and file, the file's rate, and the passes heard of it.
+    takes: Vec<(TrackId, SourceId, u32, Vec<Pass>)>,
     pub places: Vec<Place>,
     /// The highest level of each track's take, linear.
     pub peaks: Vec<(TrackId, f32)>,
@@ -71,7 +100,15 @@ fn places(track: TrackId, source: Option<SourceId>, flaws: &[Flaw], rate: u32, p
             // A dropout whose length is not known is where it is.
             let to = trouble.to.max(trouble.from + 1);
             let (from, to) = ((p.file_start + secs(trouble.from)).max(p.from), (p.file_start + secs(to)).min(p.until));
-            (from < to).then(|| Place { track, source, trouble, rate, at: from, secs: secs(trouble.to - trouble.from) })
+            (from < to).then(|| Place {
+                track,
+                source,
+                trouble,
+                rate,
+                also: Vec::new(),
+                at: from,
+                secs: secs(trouble.to - trouble.from),
+            })
         };
         passes.iter().filter_map(place)
     };
@@ -82,9 +119,11 @@ fn places(track: TrackId, source: Option<SourceId>, flaws: &[Flaw], rate: u32, p
 /// output was heard, so what those did is said once.
 fn add_places(all: &mut Vec<Place>, more: Vec<Place>) {
     for place in more {
-        let same = |p: &Place| p.trouble.kind == place.trouble.kind && (p.at - place.at).abs() < SAME;
-        if place.trouble.kind.clipped() || !all.iter().any(same) {
-            all.push(place);
+        let like = |p: &Place| (p.trouble.kind, p.trouble.touched) == (place.trouble.kind, place.trouble.touched);
+        let same = |p: &&mut Place| like(p) && (p.at - place.at).abs() < SAME;
+        match all.iter_mut().find(same).filter(|_| !place.trouble.kind.clipped()) {
+            Some(first) => first.also.extend(place.spots()),
+            None => all.push(place),
         }
     }
 }
@@ -99,18 +138,23 @@ fn duration(secs: f64) -> String {
     }
 }
 
-/// What happened, and what is known of it: "Clipped" and "6 samples, 0.13 ms".
+/// What happened, and what is known of it: "Clipped" and "6 samples, 0.13 ms", or what was done
+/// about it.
 fn told(trouble: &Trouble, secs: f64) -> (&'static str, String) {
     let frames = trouble.to - trouble.from;
     match trouble.kind {
         FlawKind::Top | FlawKind::Bottom => (
             "Clipped",
             match (trouble.count, frames) {
+                (1, _) if trouble.touched => "peak drawn round again".into(),
+                (n, _) if trouble.touched => format!("{n} peaks redrawn"),
                 (1, 1) => format!("one sample, {}", duration(secs)),
                 (1, n) => format!("{n} samples, {}", duration(secs)),
                 (n, _) => format!("{n} peaks in {}", duration(secs)),
             },
         ),
+        FlawKind::Input if trouble.touched => ("The input dropped out", format!("filled in, {}", duration(secs))),
+        FlawKind::Chosen => ("A spot you selected", format!("drawn again, {}", duration(secs))),
         FlawKind::Input if frames == 0 => ("The input dropped out", "silence".into()),
         FlawKind::Input => ("The input dropped out", format!("silence, {}", duration(secs))),
         FlawKind::Playback => ("Playback dropped out", "the take is whole".into()),
@@ -127,7 +171,7 @@ fn gaps_in(gaps: &[(f64, usize)], start: f64, wraps: &[(u64, f64)], rate: u32) -
             Some(n) => *wraps.get(n)?,
         };
         let at = frame as f64 + (pos - from) * rate as f64;
-        (at >= 0.0).then(|| Flaw { at: at.round() as u64, len: 0, channel: 0, kind: FlawKind::Playback })
+        (at >= 0.0).then(|| Flaw { at: at.round() as u64, len: 0, channel: 0, kind: FlawKind::Playback, touched: 0 })
     };
     gaps.iter().filter_map(place).collect()
 }
@@ -172,6 +216,20 @@ impl Recording {
 impl LastTake {
     pub(super) fn add(&mut self, track: TrackId, source: Option<SourceId>, flaws: &[Flaw], rate: u32, passes: &[Pass]) {
         add_places(&mut self.places, places(track, source, flaws, rate, passes));
+        self.takes.extend(source.map(|id| (track, id, rate, passes.to_vec())));
+    }
+
+    /// The places as the project has them by now: touched up, cleared, or undone.
+    fn follow(&mut self, now: &Flaws) {
+        if self.takes.is_empty() {
+            return;
+        }
+        self.places.clear();
+        for (track, source, rate, passes) in &self.takes {
+            if let Some(flaws) = now.get(source) {
+                add_places(&mut self.places, places(*track, Some(*source), flaws, *rate, passes));
+            }
+        }
     }
 }
 
@@ -196,22 +254,22 @@ impl App {
         says
     }
 
-    /// Whether its marks are still on the take: cleared or undone, it is no longer counted.
-    fn is_marked(&self, place: &Place) -> bool {
-        place.source.is_none_or(|id| self.session.project().flaws.contains_key(&id))
+    /// Has what is touched up sound, drawn and listed as `played` has it, once it changed.
+    pub(super) fn follow_touch_ups(&mut self, played: Option<&Project>) {
+        for (id, frames) in self.media.mend(played.unwrap_or(self.session.project())) {
+            if let (Some(audio), Some(peaks)) = (self.media.get(id), self.peaks.get_mut(&id)) {
+                peaks.redraw(audio.rate, &audio.channels, &frames);
+            }
+        }
+        self.trouble.last.follow(&self.session.project().flaws);
     }
 
-    /// The places of the recording that runs, or of the last one, that are still marked.
-    pub(crate) fn trouble_places(&self) -> Vec<&Place> {
-        self.trouble.last.places.iter().filter(|p| self.is_marked(p)).collect()
-    }
-
-    /// What the status line has to say: how many places, and the kind of the first. `None` when
+    /// What the status line has to say: how many places that are not touched up, and the kind of the first. `None` when
     /// there is no recording to speak of and none to come.
     pub(super) fn trouble_piece(&self) -> Option<Option<(usize, FlawKind)>> {
-        let places = self.trouble_places();
-        match places.first() {
-            Some(first) => Some(Some((places.len(), first.trouble.kind))),
+        let left = || self.trouble.last.places.iter().filter(|p| !p.trouble.touched);
+        match left().next() {
+            Some(first) => Some(Some((left().count(), first.trouble.kind))),
             None => (!self.armed().is_empty() || !self.trouble.last.peaks.is_empty()).then_some(None),
         }
     }
@@ -236,8 +294,7 @@ impl App {
 
     /// The stretch of a source that the list shows on its take.
     pub(crate) fn hot_trouble(&self) -> Option<(SourceId, u64, u64)> {
-        let places = self.trouble_places();
-        let place = places.get(self.trouble.hot?)?;
+        let place = self.trouble.last.places.get(self.trouble.hot?)?;
         Some((place.source?, place.trouble.from, place.trouble.to))
     }
 
@@ -270,6 +327,12 @@ impl App {
         } else if at.clear.is_some_and(|r| r.contains(p)) {
             self.did(places::TROUBLE_BUTTON, Kind::Click);
             self.clear_trouble();
+        } else if at.all.is_some_and(|r| r.contains(p)) {
+            self.did(places::TROUBLE_BUTTON, Kind::Click);
+            self.touch_up_all();
+        } else if let Some(n) = at.buttons.iter().position(|r| r.is_some_and(|r| r.contains(p))) {
+            self.did(places::TROUBLE_BUTTON, Kind::Click);
+            self.touch_up_place(self.trouble.scrolled + n);
         } else if let Some(n) = at.places.iter().position(|r| r.contains(p)) {
             self.did(places::TROUBLE_PLACE, Kind::Click);
             self.show_trouble(self.trouble.scrolled + n);
@@ -289,10 +352,104 @@ impl App {
         self.message = format!("The marks are gone{back}");
     }
 
+    /// Touches up the `n`th place of the list, or has it as it was recorded.
+    fn touch_up_place(&mut self, n: usize) {
+        let Some(place) = self.trouble.last.places.get(n).cloned() else { return };
+        let on = !place.trouble.touched;
+        if let Err(e) = self.session.touch_up(&place.spots().collect::<Vec<_>>(), on) {
+            return self.message = e.to_string();
+        }
+        self.follow_touch_ups(None);
+        // Peaks that were one place may be two by now, or the other way round.
+        let of_it =
+            |p: &Place| p.source == place.source && p.trouble.to >= place.trouble.from && p.trouble.from <= place.trouble.to;
+        self.trouble.hot = self.trouble.last.places.iter().position(of_it);
+        let bar = self.bars(&[&place])[0];
+        let what = match (place.trouble.kind.clipped(), place.trouble.count) {
+            (true, 1) => "The clipped peak",
+            (true, _) => "What clipped",
+            (false, _) => "The dropout",
+        };
+        self.message = match on {
+            true => format!("{what} in bar {bar} is touched up; {} brings back what was recorded", self.back_by()),
+            false => format!("As it was recorded, in bar {bar}"),
+        };
+    }
+
+    fn back_by(&self) -> String {
+        self.key_label("edit.undo").map_or(kit::BACK.into(), |key| format!("{key} or {}", kit::BACK))
+    }
+
+    /// Whether *Touch up all* has anything to do, or else *All as recorded*; none when neither has.
+    fn all_of_them(&self) -> Option<bool> {
+        let places = || self.trouble.last.places.iter().filter(|p| p.source.is_some());
+        let left = places().any(|p| !p.trouble.touched && p.can_touch_up());
+        (left || places().any(|p| p.trouble.touched)).then_some(left)
+    }
+
+    fn touch_up_all(&mut self) {
+        let Some(on) = self.all_of_them() else { return };
+        let wanted = |p: &&Place| p.trouble.touched != on && (!on || p.can_touch_up());
+        let places: Vec<&Place> = self.trouble.last.places.iter().filter(wanted).collect();
+        let (count, spots) = (places.len(), places.iter().flat_map(|p| p.spots()).collect::<Vec<_>>());
+        if let Err(e) = self.session.touch_up(&spots, on) {
+            return self.message = e.to_string();
+        }
+        self.trouble.hot = None;
+        self.message = if on { self.touched_up(count) } else { "The take as it was recorded".into() };
+    }
+
+    fn touched_up(&self, count: usize) -> String {
+        let places = if count == 1 { "1 place".into() } else { format!("{count} places") };
+        format!("{places} touched up; {} brings back what was recorded", self.back_by())
+    }
+
+    /// The actions on the selected takes, and on a short range, each with what came of it.
+    pub(super) fn touch_up_command(&mut self, id: &str) {
+        if id == "range.touch_up" {
+            let spots = self.session.range_spots();
+            if spots.is_empty() {
+                return self.message = match self.session.view().range {
+                    Some((a, b)) if b - a > TOUCH_MOST => {
+                        format!("Too long to touch up: {} at most, and this range is {}", duration(TOUCH_MOST), duration(b - a))
+                    }
+                    Some(_) => "No recording lies in the range".into(),
+                    None => {
+                        format!("Touch up the range works on a range of {} at most: ⇧⌥-drag over the spot", duration(TOUCH_MOST))
+                    }
+                };
+            }
+            let before = self.session.revision();
+            self.act(id, Value::Null);
+            if self.session.revision() != before {
+                let secs = self.session.view().range.map_or(0.0, |(a, b)| b - a);
+                self.message = format!("The range is touched up: {} drawn again from what is around it", duration(secs));
+            }
+            return;
+        }
+        let places = |app: &App, on: bool| {
+            let project = app.session.project();
+            let of = |id: &moody_model::ItemId| {
+                let item = project.item(*id)?.item;
+                let rate = project.source(item.source()?)?.rate;
+                let marks: Vec<Flaw> = flaws::marks(project, item).iter().map(|m| m.flaw).collect();
+                let wanted =
+                    marks.into_iter().filter(|f| if on { f.touched == 0 && f.can_touch_up(rate) } else { f.touched > 0 });
+                Some(troubles(&wanted.collect::<Vec<_>>(), rate).len())
+            };
+            app.session.view().selection.items.iter().filter_map(of).sum::<usize>()
+        };
+        let on = id == "item.touch_up";
+        let (count, before) = (places(self, on), self.session.revision());
+        self.act(id, Value::Null);
+        if self.session.revision() != before {
+            self.message = if on { self.touched_up(count) } else { "As it was recorded".into() };
+        }
+    }
+
     /// Brings the `n`th place into view and outlines it on its take.
     fn show_trouble(&mut self, n: usize) {
-        let places = self.trouble_places();
-        let Some(place) = places.get(n) else { return };
+        let Some(place) = self.trouble.last.places.get(n) else { return };
         let (project, at, track) = (self.session.project(), place.at, place.track);
         // Where the take plays it now: it may have been moved since.
         let flaws = |item: &moody_model::Item| {
@@ -312,13 +469,13 @@ impl App {
     fn armed_lines(&self) -> Vec<(String, String, String, Color32, bool, bool)> {
         let project = self.session.project();
         let flat = project.tracks_flat();
-        let places = self.trouble_places();
+        let places = &self.trouble.last.places;
         let line = |t: &&Track| {
             let [r, g, b] = self.track_colour(&flat, t);
             let input = crate::timeline::header::input_short(t.props.input.unwrap_or(DEFAULT_INPUT));
             let device = self.engine.input().map(|(name, ..)| format!(" · {name}")).unwrap_or_default();
             let away = self.away(t);
-            let clipped = places.iter().any(|p| p.track == t.id && p.trouble.kind.clipped());
+            let clipped = places.iter().any(|p| p.track == t.id && p.trouble.kind.clipped() && !p.trouble.touched);
             let peak = self.trouble.last.peaks.iter().find(|(id, _)| *id == t.id).filter(|_| self.recording.is_none());
             let db = match peak {
                 Some((_, peak)) => 20.0 * peak.max(1e-6).log10(),
@@ -367,7 +524,7 @@ impl App {
         let foot = self.status.top() - 6.0;
         let room = ((foot - self.window.top() - 6.0 - kit::card_height(armed.len(), 0)) / kit::ROW_H).max(0.0) as usize + 1;
         let shown = room.clamp(LEAST_SHOWN, MOST_SHOWN);
-        let found = self.trouble_places();
+        let found = &self.trouble.last.places;
         let scrolled = self.trouble.scrolled.min(found.len().saturating_sub(shown));
         let places: Vec<(Place, String, String)> = found
             .iter()
@@ -376,7 +533,7 @@ impl App {
             .map(|p| {
                 let (_, note) = told(&p.trouble, p.secs);
                 let name = if p.trouble.kind.clipped() { format!("{}, ", self.track_name_of(p.track)) } else { String::new() };
-                ((*p).clone(), format!("{name}{note}"), self.ruler_position(p.at))
+                (p.clone(), format!("{name}{note}"), self.ruler_position(p.at))
             })
             .collect();
         let lines: Vec<kit::Place> = places
@@ -384,7 +541,7 @@ impl App {
             .enumerate()
             .map(|(n, (p, note, at))| {
                 let (says, _) = told(&p.trouble, p.secs);
-                kit::Place { kind: p.trouble.kind, says, note, at, hot: self.trouble.hot == Some(scrolled + n) }
+                kit::Place { kind: p.trouble.kind, says, note, at, hot: self.trouble.hot == Some(scrolled + n), end: p.end() }
             })
             .collect();
         let last = match (self.recording.is_some(), found.len() > shown) {
@@ -398,8 +555,9 @@ impl App {
             (false, false) => "Nothing is marked: the take is clean",
         };
         let (value, how, word) = self.delay_says();
-        let can_clear = self.recording.is_none();
-        let card = kit::Card { armed: &armed, delay: (&value, &how, word), last: &last, places: &lines, can_clear, none };
+        let can_clear = self.recording.is_none() && found.iter().any(|p| !p.trouble.touched);
+        let all = self.all_of_them().map(|on| if on { "Touch up all" } else { "All as recorded" });
+        let card = kit::Card { armed: &armed, delay: (&value, &how, word), last: &last, places: &lines, all, can_clear, none };
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("trouble-card")));
         let right = (piece.right() + 80.0).clamp(self.window.left() + 6.0 + kit::CARD_W, self.window.right() - 6.0);
         let at = kit::lay_card(&painter, pos2(right, foot), &card);
@@ -430,7 +588,7 @@ mod tests {
         let pass = |file_start, from, until| Pass { file_start, from, until, complete: true };
         let one = [pass(8.0, 10.0, 12.0)];
         let heard = |stretches: &[(u64, u64)], passes: &[Pass]| {
-            let flaw = |(at, to): &(u64, u64)| Flaw { at: *at, len: to - at, channel: 0, kind: FlawKind::Top };
+            let flaw = |(at, to): &(u64, u64)| Flaw { at: *at, len: to - at, channel: 0, kind: FlawKind::Top, touched: 0 };
             let flaws: Vec<Flaw> = stretches.iter().map(flaw).collect();
             places(TrackId::new(), None, &flaws, 1000, passes).iter().map(|p| p.at).collect::<Vec<_>>()
         };
@@ -460,7 +618,7 @@ mod tests {
     #[test]
     fn what_all_takes_of_a_recording_share_is_listed_once_and_a_clip_for_each() {
         let pass = [Pass { file_start: 0.0, from: 0.0, until: 9.0, complete: true }];
-        let flaws = [FlawKind::Top, FlawKind::Input].map(|kind| Flaw { at: 1000, len: 6, channel: 0, kind });
+        let flaws = [FlawKind::Top, FlawKind::Input].map(|kind| Flaw { at: 1000, len: 6, channel: 0, kind, touched: 0 });
         let mut last = LastTake::default();
         for _ in 0..2 {
             last.add(TrackId::new(), None, &flaws, 48_000, &pass);
@@ -471,10 +629,14 @@ mod tests {
 
     #[test]
     fn a_place_says_what_is_known_of_it() {
-        let of = |kind, frames, count| {
-            let (says, note) = told(&Trouble { from: 0, to: frames, kind, count }, frames as f64 / 48_000.0);
+        let say = |kind, frames, count, touched| {
+            let (says, note) = told(&Trouble { from: 0, to: frames, kind, count, touched }, frames as f64 / 48_000.0);
             format!("{says}: {note}")
         };
+        let of = |kind, frames, count| say(kind, frames, count, false);
+        assert_eq!(say(FlawKind::Top, 6, 1, true), "Clipped: peak drawn round again");
+        assert_eq!(say(FlawKind::Input, 528, 1, true), "The input dropped out: filled in, 11 ms");
+        assert_eq!(say(FlawKind::Chosen, 62, 1, true), "A spot you selected: drawn again, 1 ms");
         assert_eq!(of(FlawKind::Top, 6, 1), "Clipped: 6 samples, 0.13 ms");
         assert_eq!(of(FlawKind::Bottom, 1, 1), "Clipped: one sample, 0.02 ms");
         assert_eq!(of(FlawKind::Top, 33_600, 4), "Clipped: 4 peaks in 0.7 s");

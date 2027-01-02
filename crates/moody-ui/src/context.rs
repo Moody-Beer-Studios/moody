@@ -152,6 +152,9 @@ const ITEM: &[&str] = &[
     "item.select_linked",
     "item.make_independent",
     "item.remove_silence",
+    TOUCH_RANGE,
+    TOUCH_UP,
+    AS_RECORDED,
     CLEAR_MARKS,
     "-",
     "item.toggle_mute",
@@ -218,6 +221,10 @@ const CROSSFADE: &[&str] =
     &[fademenu::SET_CROSS, "-", "crossfade.set_length", "-", "item.split_at_cursor", "item.toggle_mute", "-", "item.delete"];
 const TAKE_ITEM: &[&str] = &[
     "item.split_at_cursor",
+    TOUCH_RANGE,
+    TOUCH_UP,
+    AS_RECORDED,
+    CLEAR_MARKS,
     "-",
     "item.toggle_mute",
     "item.toggle_reverse",
@@ -305,6 +312,7 @@ const RULER: &[&str] = &[
     "range.insert_silence",
     "range.duplicate",
     "range.duplicate_linked",
+    TOUCH_RANGE,
     "-",
     "transport.toggle_loop",
     crate::app::PRACTISE,
@@ -363,6 +371,7 @@ const EMPTY_LANE: &[&str] = &[
     "range.insert_silence",
     "range.duplicate",
     "range.duplicate_linked",
+    TOUCH_RANGE,
     "-",
     "marker.add",
     "section.add",
@@ -409,6 +418,10 @@ const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
 const GAIN_LINE: &[&str] = &["item.clear_gain_line", "item.even_out_words"];
 /// On an item with a mark where it clipped or dropped out.
 const CLEAR_MARKS: &str = "item.clear_marks";
+const TOUCH_UP: &str = "item.touch_up";
+const AS_RECORDED: &str = "item.as_recorded";
+/// While the range is short enough to be drawn again from what is around it.
+const TOUCH_RANGE: &str = "range.touch_up";
 const LINKED: &[&str] = &["item.select_linked", "item.make_independent"];
 const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output", "-", TOGGLE_HIDDEN];
 const MONITOR: &[&str] = &[
@@ -832,7 +845,14 @@ impl App {
             if LINKED.contains(&id) && self.linked_count() == 0 {
                 return Vec::new();
             }
-            if id == CLEAR_MARKS && !self.session.has_marks() {
+            let applies = match id {
+                CLEAR_MARKS => self.session.has_marks(),
+                TOUCH_UP => self.session.can_touch_up(),
+                AS_RECORDED => self.session.is_touched_up(),
+                TOUCH_RANGE => !self.session.range_spots().is_empty(),
+                _ => true,
+            };
+            if !applies {
                 return Vec::new();
             }
             // Not of what only measures, nor of an instrument, which nothing goes into.

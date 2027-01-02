@@ -995,6 +995,7 @@ pub(crate) fn ready(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Ready, 
             Err(e) => drop(lost.insert(source.id, e.to_string())),
         }
     }
+    media.mend(&project);
     // Frozen tracks play their files; one whose file is lost or stale plays live.
     let live = moody_engine::freeze::load(&project, &store.freeze_dir(), &mut media);
     for (track, why) in &live {

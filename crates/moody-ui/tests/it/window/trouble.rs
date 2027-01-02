@@ -89,8 +89,16 @@ fn ticks(rig: &Rig, row: usize) -> Vec<f32> {
 }
 
 fn ticks_in(rig: &Rig, rect: egui::Rect) -> Vec<f32> {
-    let red = rig.app.theme_token("armed").unwrap();
-    let red = egui::Color32::from_hex(&red).unwrap();
+    ticks_of(rig, rect, "armed")
+}
+
+/// The grey ones, where a place is touched up.
+fn grey(rig: &Rig) -> usize {
+    ticks_of(rig, rig.row_rect(0), "faint").len()
+}
+
+fn ticks_of(rig: &Rig, rect: egui::Rect, ink: &str) -> Vec<f32> {
+    let red = egui::Color32::from_hex(&rig.app.theme_token(ink).unwrap()).unwrap();
     let mut out = Vec::new();
     for clipped in &rig.output.shapes {
         let egui::Shape::Mesh(mesh) = &clipped.shape else { continue };
@@ -272,4 +280,126 @@ fn round_a_loop_a_clip_is_on_the_pass_it_was_in_and_a_dropped_try_brings_its_mar
     assert!(matches!(marked[..], [(start, end, _)] if (start - 4.0f64).abs() < 0.05 && end < 6.0), "{marked:?}");
     assert!(clean.iter().filter(|(start, end, _)| (*start, *end) == (4.0, 6.0)).count() >= 2, "{clean:?}");
     assert_eq!(count(&rig), ["1"]);
+}
+
+/// A take that clipped at bar 4, and lost its input and the playback after that.
+fn troubled(name: &str) -> Rig {
+    let mut rig = armed(name);
+    record(&mut rig, |rig| {
+        rig.app.simulate_input_level(2.2);
+        rig.wait(0.1);
+        rig.app.simulate_input_level(1.0);
+        rig.wait(0.4);
+        rig.app.simulate_input_xrun();
+        rig.wait(0.3);
+        rig.app.simulate_xrun();
+    });
+    rig.media_done();
+    rig.frame(vec![], NONE);
+    rig
+}
+
+fn open_list(rig: &mut Rig) -> moody_ui::TroubleCard {
+    let piece = rig.app.layout().status_piece("trouble").unwrap().center();
+    rig.click(piece, NONE);
+    rig.frame(vec![], NONE);
+    rig.app.trouble_card().unwrap().clone()
+}
+
+/// What the recording of the last take is heard as, and as it lies in its file.
+fn samples(rig: &Rig) -> (Vec<f32>, Vec<f32>) {
+    let id = rig.items(0).last().unwrap().source().unwrap();
+    let media = rig.app.media();
+    (media.get(id).unwrap().channels[0].to_vec(), media.recorded(id).unwrap().channels[0].to_vec())
+}
+
+#[test]
+fn a_place_is_touched_up_from_the_list_and_put_back_as_it_was_recorded() {
+    let mut rig = troubled("touchup-list");
+    let red = ticks(&rig, 0).len();
+    assert_eq!(count(&rig), ["3"]);
+    let card = open_list(&mut rig);
+    assert_eq!(
+        card.buttons.iter().map(|b| b.is_some()).collect::<Vec<_>>(),
+        [true, true, false],
+        "the take is whole at the last"
+    );
+    assert!(rig.texts_in(card.places[2]).contains(&"nothing to do".to_string()));
+    rig.look_at("list", card.rect);
+
+    rig.click(card.buttons[0].unwrap().center(), NONE);
+    rig.frame(vec![], NONE);
+    assert!(rig.app.message().starts_with("What clipped in bar 4 is touched up; "), "{}", rig.app.message());
+    assert_eq!((count(&rig), rig.undo_title().as_deref()), (vec!["2".to_string()], Some("Touch up")));
+    assert!(grey(&rig) > 0 && ticks(&rig, 0).len() < red);
+    let (now, was) = samples(&rig);
+    assert!(now.iter().any(|s| s.abs() > 1.02) && was.iter().all(|s| s.abs() <= 1.0), "its peaks are over full scale again");
+    let card = rig.app.trouble_card().unwrap().clone();
+    assert!(rig.texts_in(card.places[0]).contains(&"As recorded".to_string()), "{:?}", rig.texts_in(card.places[0]));
+    rig.look_at("one-touched-up", card.rect);
+
+    rig.click(card.all.unwrap().center(), NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(count(&rig), ["1"], "what there is nothing to do about");
+    let card = rig.app.trouble_card().unwrap().clone();
+    let said = rig.texts_in(card.rect).join(" | ");
+    assert!(said.contains("All as recorded") && said.contains("6 peaks redrawn") && said.contains("filled in, 5 ms"), "{said}");
+    rig.look_at("all-touched-up", card.rect);
+    rig.click(card.buttons[0].unwrap().center(), NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.message(), "As it was recorded, in bar 4");
+    assert_eq!(rig.undo_title().as_deref(), Some("As recorded"));
+    let card = rig.app.trouble_card().unwrap().clone();
+    rig.click(card.buttons[1].unwrap().center(), NONE);
+    rig.frame(vec![], NONE);
+    let (now, was) = samples(&rig);
+    assert!(now == was);
+    assert_eq!((count(&rig), ticks(&rig, 0).len(), grey(&rig)), (vec!["3".to_string()], red, 0));
+}
+
+#[test]
+fn a_right_click_on_a_take_touches_it_up_and_brings_it_back() {
+    let mut rig = troubled("touchup-menu");
+    rig.right_click(rig.at(5.0, 0, 0.7), NONE);
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"item.touch_up") && !ids.contains(&"item.as_recorded") && !ids.contains(&"range.touch_up"), "{ids:?}");
+    rig.click(rig.menu_row("Touch up"), NONE);
+    rig.frame(vec![], NONE);
+    assert!(rig.app.message().contains("2 places touched up"), "{}", rig.app.message());
+    rig.look_at("take", rig.row_rect(0));
+    rig.right_click(rig.at(5.0, 0, 0.7), NONE);
+    assert!(!rig.menu_ids().contains(&"item.touch_up"));
+    rig.click(rig.menu_row("As recorded"), NONE);
+    rig.frame(vec![], NONE);
+    let (now, was) = samples(&rig);
+    assert!(now == was && grey(&rig) == 0);
+}
+
+#[test]
+fn a_short_range_without_a_mark_is_touched_up_and_gets_a_grey_one() {
+    let mut rig = armed("touchup-range");
+    record(&mut rig, |_| {});
+    rig.media_done();
+    rig.app.session_mut().view_mut().range = Some((5.0, 5.2));
+    rig.app.run_menu("range.touch_up");
+    assert!(
+        rig.app.message().starts_with("Too long to touch up: 50 ms at most, and this range is 0.2 s"),
+        "{}",
+        rig.app.message()
+    );
+    rig.app.session_mut().view_mut().range = Some((5.0, 5.02));
+    rig.frame(vec![], NONE);
+    rig.right_click(rig.at(5.5, 0, 0.7), NONE);
+    rig.click(rig.menu_row("Touch up the range"), NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.message(), "The range is touched up: 20 ms drawn again from what is around it");
+    assert_eq!((grey(&rig), count(&rig)), (1, vec![]));
+    let (now, was) = samples(&rig);
+    let other = now.iter().zip(&was).filter(|(a, b)| a != b).count();
+    assert!(other > 400 && other < 1_200, "{other}");
+    rig.app.session_mut().view_mut().cursor = 5.01;
+    (0..40).for_each(|_| rig.app.run_menu("view.zoom_in"));
+    rig.app.session_mut().view_mut().range = None;
+    rig.frame(vec![], NONE);
+    rig.look_at("close-in", rig.row_rect(0));
 }

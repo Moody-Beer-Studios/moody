@@ -1534,6 +1534,7 @@ impl App {
         }
         if self.synced != Some(self.session.revision()) || self.prints_changed() {
             let other = self.practised().or(self.heard_instead()).cloned();
+            self.follow_touch_ups(other.as_ref());
             match self.heard_project(other.as_ref()) {
                 Some(heard) => self.engine.set_project(&heard, &self.media),
                 None => self.engine.set_project(other.as_ref().unwrap_or(self.session.project()), &self.media),

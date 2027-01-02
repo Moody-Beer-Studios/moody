@@ -86,17 +86,25 @@ fn own_key(project: &Project, track: &Track) -> String {
     }
     let files: Vec<&str> =
         track.items().filter_map(|i| i.source()).filter_map(|s| project.source(s)).map(|s| s.hash.as_str()).collect();
+    // A recording with a place touched up makes another file; one without keys as before.
+    let touched: Vec<_> = track
+        .items()
+        .filter_map(|i| project.flaws.get(&i.source()?))
+        .map(|flaws| flaws.iter().filter(|f| f.touched > 0).collect::<Vec<_>>())
+        .filter(|flaws| !flaws.is_empty())
+        .collect();
     // Clicks and notes sit on the tempo map: a tempo change makes another file.
     let clicks = track.items().any(|i| !matches!(i.content, Content::Audio { .. }));
     let tempo = clicks.then_some(&project.props.tempo);
     // The lanes of its fx and of what its instrument is sent are in the file (X-7, I-4); a
     // track without them keys as before.
     let fx_lanes: Vec<_> = track.automation.lanes.iter().filter(|l| l.target.in_chain()).collect();
-    match fx_lanes.is_empty() {
+    let text = match fx_lanes.is_empty() {
         true => serde_json::to_string(&(&track.lanes, track.props.phase, &fx, files, tempo)),
         false => serde_json::to_string(&(&track.lanes, track.props.phase, &fx, files, tempo, (track.automation.mode, fx_lanes))),
-    }
-    .unwrap_or_default()
+    };
+    let touched = if touched.is_empty() { String::new() } else { serde_json::to_string(&touched).unwrap_or_default() };
+    text.unwrap_or_default() + &touched
 }
 
 /// The tracks inside `folder` at any depth, in tree order, each with how deep it is in it.
