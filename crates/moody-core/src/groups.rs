@@ -206,6 +206,9 @@ const FREE: &[&str] = &[
     "item.even_out_words",
     // What its own file says went wrong.
     "item.clear_marks",
+    "item.touch_up",
+    "item.as_recorded",
+    "range.touch_up",
     "item.rename",
     "item.set_transient_sensitivity",
     "lane.rename",

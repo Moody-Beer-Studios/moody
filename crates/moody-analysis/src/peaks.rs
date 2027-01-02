@@ -39,6 +39,27 @@ impl Peaks {
         Self::from_bases(bases)
     }
 
+    /// The same file with other samples in these frames of it (a place touched up): their peaks
+    /// are made again, and all that is zoomed out from them.
+    pub fn redraw(&mut self, rate: u32, channels: &[impl AsRef<[f32]>], frames: &[std::ops::Range<usize>]) {
+        let per_peak = rate as f64 / BASE_RATE;
+        let bases = self.mips.iter_mut().zip(channels).map(|(levels, channel)| {
+            let (channel, mut base) = (channel.as_ref(), std::mem::take(&mut levels[0]));
+            for range in frames {
+                let first = (range.start as f64 / per_peak) as usize;
+                for (i, peak) in base.iter_mut().enumerate().skip(first.saturating_sub(1)) {
+                    let a = (i as f64 * per_peak) as usize;
+                    if a >= range.end {
+                        break;
+                    }
+                    *peak = extent(channel, a, (((i + 1) as f64 * per_peak) as usize).max(a + 1));
+                }
+            }
+            base
+        });
+        *self = Self::from_bases(bases.collect());
+    }
+
     /// How many channels the source has (at least one).
     pub fn channel_count(&self) -> usize {
         self.mips.len()
@@ -119,6 +140,17 @@ fn extent(channel: &[f32], a: usize, b: usize) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stretch_redrawn_is_as_if_the_file_had_always_been_so() {
+        let samples: Vec<f32> = (0..44_100).map(|n| (n as f32 * 0.05).sin() * 0.5).collect();
+        let mut peaks = Peaks::build(44_100, &[&samples]);
+        let mut other = samples.clone();
+        other[20_000..20_500].fill(0.0);
+        other[44_099] = 1.0;
+        peaks.redraw(44_100, &[&other], &[20_000..20_500, 44_099..44_100]);
+        assert_eq!(peaks, Peaks::build(44_100, &[&other]));
+    }
 
     #[test]
     fn peaks_bound_the_samples_at_every_zoom() {

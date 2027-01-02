@@ -6,6 +6,7 @@ pub mod complex;
 pub mod fx;
 pub mod loudness;
 pub mod matching;
+pub mod mend;
 pub mod midi;
 pub mod pitch;
 pub mod resample;

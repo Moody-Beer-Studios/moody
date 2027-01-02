@@ -144,6 +144,11 @@ impl App {
         self.engine.sim_input_xrun();
     }
 
+    /// The sound of the project's files: as it plays, and as it was recorded.
+    pub fn media(&self) -> &moody_engine::Media {
+        &self.media
+    }
+
     /// On the simulated devices: plays the input `factor` times as loud, cut off at full scale.
     pub fn simulate_input_level(&mut self, factor: f32) {
         self.engine.sim_input_level(factor);

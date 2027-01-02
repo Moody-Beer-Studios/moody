@@ -37,7 +37,7 @@ pub(crate) const STATUS_CAPTURE: Place = Place(Zone::StatusLine, "Capture");
 pub(crate) const STATUS_DROPOUTS: Place = Place(Zone::StatusLine, "Dropouts");
 pub(crate) const STATUS_TROUBLE: Place = Place(Zone::StatusLine, "What went wrong with the recording");
 pub(crate) const TROUBLE_PLACE: Place = Place(Zone::StatusLine, "Its list: a place");
-pub(crate) const TROUBLE_BUTTON: Place = Place(Zone::StatusLine, "Its list: Measure, Clear the marks");
+pub(crate) const TROUBLE_BUTTON: Place = Place(Zone::StatusLine, "Its list: a button");
 pub(crate) const TROUBLE_CARD: Place = Place(Zone::StatusLine, "Its list elsewhere");
 pub(crate) const STATUS_COMMENTS: Place = Place(Zone::StatusLine, "New comments");
 pub(crate) const STATUS_AGENT: Place = Place(Zone::StatusLine, "Moody at work, or its answer");
@@ -588,7 +588,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[STATUS_TROUBLE], Click, Keys::ANY, "Opens the list over it, or folds it: each armed track with its input and how loud it has been, what a take is moved back by, and the places where the last recording clipped or dropped out. On the press.")
         .when("There once a track that records audio is armed; in red, with how many places, while there are any"),
     on(&[TROUBLE_PLACE], Click, Keys::ANY, "Brings that place into view and outlines it on its take. On the press; the list stays open."),
-    on(&[TROUBLE_BUTTON], Click, Keys::ANY, "Measures the delay, as ⇧⌘L does, or takes the marks of the last recording off its takes, as one undo step. On the press; the list stays open."),
+    on(&[TROUBLE_BUTTON], Click, Keys::ANY, "Measures the delay, as ⇧⌘L does, touches a place of the last recording up or brings back what was recorded there, does so for all of them, or takes its marks off its takes: each as one undo step. On the press; the list stays open."),
     on(&[TROUBLE_CARD], Wheel, Keys::ANY, "Scrolls the places, a line at a time, where there are more than fit."),
     nothing(&[TROUBLE_CARD], Click, Keys::ANY, "the words only say; the press stays the list's. A press beside it closes it and goes to what it lands on"),
     on(&[STATUS_AGENT], Click, Keys::ANY, "Opens the window to talk to Moody in and brings it forward, as ⌘6 does. On the press.")

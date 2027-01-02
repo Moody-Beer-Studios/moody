@@ -315,7 +315,7 @@ impl Writing {
             self.peak = self.peak.max(s.abs());
             if s.abs() >= CLIPPED {
                 let kind = if s > 0.0 { FlawKind::Top } else { FlawKind::Bottom };
-                self.clips.add(Flaw { at: at + n as u64 / width, len: 1, channel: (n as u64 % width) as u16, kind });
+                self.clips.add(Flaw { at: at + n as u64 / width, len: 1, channel: (n as u64 % width) as u16, kind, touched: 0 });
             }
             if let Err(e) = writer.write_sample(s) {
                 self.writer = Err(Error(format!("{}: {e}", self.spec.path.display())));
@@ -509,7 +509,7 @@ impl Job {
             Some(last) if last.len == 0 => (last.at, last.len) = (self.frames, frames),
             Some(last) if frames > 0 => last.len = self.frames + frames - last.at,
             Some(_) => {}
-            None => self.holes.push(Flaw { at: self.frames, len: frames, channel: 0, kind: FlawKind::Input }),
+            None => self.holes.push(Flaw { at: self.frames, len: frames, channel: 0, kind: FlawKind::Input, touched: 0 }),
         }
     }
 

@@ -23,6 +23,7 @@ mod inplace;
 mod listen;
 mod listening;
 mod loop_record;
+mod mend;
 mod midi;
 mod midi_input;
 mod midi_out;

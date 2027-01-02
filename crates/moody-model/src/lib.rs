@@ -51,7 +51,7 @@ pub use comments::{
 };
 pub use cue::{Cue, CueLevel};
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
-pub use flaws::{Flaw, FlawKind, Flaws, Trouble, troubles};
+pub use flaws::{Flaw, FlawKind, Flaws, TOUCH_MOST, TOUCH_UP, Trouble, troubles};
 pub use follow::{Fills, Follow, PadPoint, Pieces};
 pub use fxfiles::FxFile;
 pub use gain::{GAIN_LINE_RANGE, GAIN_POINT_GAP, GainLine};

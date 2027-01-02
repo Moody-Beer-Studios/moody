@@ -19,6 +19,7 @@ pub mod inplace;
 mod latency;
 mod listening;
 mod media;
+mod mend;
 mod midi;
 mod midi_io;
 mod midi_lanes;

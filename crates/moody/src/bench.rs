@@ -95,6 +95,7 @@ fn bench(args: Args) -> Result<(), String> {
             Err(e) => eprintln!("{e}: it plays as silence"),
         }
     }
+    media.mend(&project);
     let live = moody_engine::freeze::load(&project, &store.freeze_dir(), &mut media);
     let live: Vec<_> = live.into_iter().map(|(t, _)| t).collect();
     let heard = moody_engine::freeze::heard(&project, &live).into_owned();

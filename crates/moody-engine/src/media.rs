@@ -17,10 +17,12 @@
 //! reader (`reader.rs`) has what plays next in memory before it is read (SPEC B-5).
 
 use crate::Error;
-use memmap2::{Mmap, MmapMut};
+use crate::mend::Mended;
+use memmap2::{Mmap, MmapMut, MmapOptions};
 use moody_analysis::Sung;
+use moody_dsp::mend::Patch;
 use moody_model::{Project, SourceId};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::Read;
 use std::ops::{Deref, Range};
 use std::path::{Path, PathBuf};
@@ -37,10 +39,16 @@ enum Held {
     Owned(Vec<f32>),
     /// `frames` samples from byte `at` of the file, which is a multiple of four.
     Mapped {
-        map: Arc<Mmap>,
+        map: Arc<Map>,
         at: usize,
         frames: usize,
     },
+}
+
+/// A file mapped into memory, and where it is: to map it once more with other samples in places.
+struct Map {
+    bytes: Mmap,
+    path: PathBuf,
 }
 
 impl Samples {
@@ -71,8 +79,8 @@ impl Samples {
         }
         let (first, len) = (at + from * 4, (to - from) * 4);
         #[cfg(unix)]
-        let _ = map.advise_range(memmap2::Advice::WillNeed, first, len);
-        let bytes = &map[first..first + len];
+        let _ = map.bytes.advise_range(memmap2::Advice::WillNeed, first, len);
+        let bytes = &map.bytes[first..first + len];
         let mut sum = 0u8;
         for i in (0..len).step_by(PAGE).chain([len - 1]) {
             sum ^= bytes[i];
@@ -96,7 +104,7 @@ impl Deref for Samples {
             // file is moved into place whole, and only the project's own sources are mapped
             // as they lie (`own_source`), which Moody does not change (S-2).
             Held::Mapped { map, at, frames } => unsafe {
-                std::slice::from_raw_parts(map.as_ptr().add(*at).cast::<f32>(), *frames)
+                std::slice::from_raw_parts(map.bytes.as_ptr().add(*at).cast::<f32>(), *frames)
             },
         }
     }
@@ -144,13 +152,13 @@ impl std::fmt::Debug for Samples {
 /// The channels of `map`, each `frames` samples, one after the other from byte `at`. None
 /// where the map cannot be read as samples: too short, not aligned, or on a machine that
 /// keeps its numbers the other way round.
-fn mapped_channels(map: Mmap, at: usize, count: usize, frames: usize) -> Option<Vec<Samples>> {
+fn mapped_channels(map: Mmap, path: &Path, at: usize, count: usize, frames: usize) -> Option<Vec<Samples>> {
     let bytes = count.checked_mul(frames)?.checked_mul(4)?;
     let fits = at.checked_add(bytes)? <= map.len() && (map.as_ptr() as usize + at).is_multiple_of(align_of::<f32>());
     if !fits || cfg!(target_endian = "big") {
         return None;
     }
-    let map = Arc::new(map);
+    let map = Arc::new(Map { bytes: map, path: path.into() });
     Some((0..count).map(|c| Samples(Held::Mapped { map: map.clone(), at: at + c * frames * 4, frames })).collect())
 }
 
@@ -177,6 +185,39 @@ impl Audio {
     /// Whether the samples are read from a mapped file, not held in memory.
     pub fn mapped(&self) -> bool {
         self.channels.iter().any(Samples::mapped)
+    }
+
+    /// The same sound with other samples in places. A mapped file is mapped once more, and the
+    /// system copies only the pages that are written here: the file stays as it is, and a long
+    /// take with a clip in it takes no more memory than one without.
+    pub(crate) fn with(&self, patches: &[(usize, Patch)]) -> Audio {
+        if let Some(audio) = self.mapped_with(patches) {
+            return audio;
+        }
+        let mut channels: Vec<Vec<f32>> = self.channels.iter().map(|c| c.to_vec()).collect();
+        for (channel, patch) in patches {
+            channels[*channel][patch.at..][..patch.samples.len()].copy_from_slice(&patch.samples);
+        }
+        Audio::new(self.rate, channels)
+    }
+
+    fn mapped_with(&self, patches: &[(usize, Patch)]) -> Option<Audio> {
+        let Held::Mapped { map, at, frames } = &self.channels.first()?.0 else { return None };
+        let file = std::fs::File::open(&map.path).ok()?;
+        // SAFETY: the file is one that is never written while it is mapped (see `Samples::deref`),
+        // and what is written to this map is this map's own.
+        let mut bytes = unsafe { MmapOptions::new().map_copy(&file) }.ok()?;
+        // Another file is there by now, or none of the same layout.
+        if bytes.len() != map.bytes.len() {
+            return None;
+        }
+        for (channel, patch) in patches {
+            let first = at + (channel * frames + patch.at) * 4;
+            let to = bytes.get_mut(first..first + patch.samples.len() * 4)?;
+            to.as_chunks_mut::<4>().0.iter_mut().zip(&patch.samples).for_each(|(b, s)| *b = s.to_le_bytes());
+        }
+        let channels = mapped_channels(bytes.make_read_only().ok()?, &map.path, *at, self.channels.len(), *frames)?;
+        Some(Audio { rate: self.rate, channels })
     }
 
     /// The channels as vectors, copied where they are a mapped file's.
@@ -470,7 +511,7 @@ fn direct(wav: &Wav) -> Option<Audio> {
     // SAFETY: the file is the project's own (`own_source`), which nothing but Moody writes,
     // and Moody does not while a project has it (S-2).
     let map = unsafe { Mmap::map(&file) }.ok()?;
-    let channels = mapped_channels(map, usize::try_from(wav.at).ok()?, 1, wav.frames)?;
+    let channels = mapped_channels(map, &wav.path, usize::try_from(wav.at).ok()?, 1, wav.frames)?;
     Some(Audio { rate: wav.rate, channels })
 }
 
@@ -486,7 +527,7 @@ fn map_cached(path: &Path) -> Option<Audio> {
     if count == 0 || map.len() != HEADER + count.checked_mul(frames)?.checked_mul(4)? {
         return None;
     }
-    Some(Audio { rate, channels: mapped_channels(map, HEADER, count, frames)? })
+    Some(Audio { rate, channels: mapped_channels(map, path, HEADER, count, frames)? })
 }
 
 /// Writes interleaved stereo as a 32-bit float WAV.
@@ -506,6 +547,8 @@ pub fn save_wav(path: &Path, rate: u32, interleaved: &[f32]) -> Result<(), Error
 pub struct Media {
     audio: HashMap<SourceId, Arc<Audio>>,
     sung: HashMap<SourceId, Arc<Sung>>,
+    /// The sources with a place touched up: `audio` has them so.
+    mended: HashMap<SourceId, Mended>,
     folder: PathBuf,
 }
 
@@ -524,12 +567,39 @@ impl Media {
         &self.folder
     }
 
+    /// As it was recorded: what is touched up in it is put in by the next `mend`.
     pub fn insert(&mut self, id: SourceId, audio: Audio) {
+        self.mended.remove(&id);
         self.audio.insert(id, Arc::new(audio));
     }
 
     pub fn get(&self, id: SourceId) -> Option<&Arc<Audio>> {
         self.audio.get(&id)
+    }
+
+    /// Has every source sound as the project says: with the places touched up that are, and as it
+    /// was recorded everywhere else. Called before anything plays, draws or renders `project`.
+    /// Returns the sources that changed, with the frames that did.
+    pub fn mend(&mut self, project: &Project) -> Vec<(SourceId, Vec<Range<usize>>)> {
+        let mut changed = Vec::new();
+        for id in project.flaws.keys().chain(self.mended.keys()).copied().collect::<BTreeSet<_>>() {
+            let flaws = project.flaws.get(&id).map_or(&[][..], |f| f);
+            let Some(audio) = self.audio.get_mut(&id) else { continue };
+            if !self.mended.contains_key(&id) && flaws.iter().all(|f| f.touched == 0) {
+                continue;
+            }
+            let mended = self.mended.entry(id).or_insert_with(|| Mended::new(Arc::clone(audio)));
+            if let Some((now, frames)) = mended.heard(flaws) {
+                *audio = now;
+                changed.push((id, frames));
+            }
+        }
+        changed
+    }
+
+    /// A source as it was recorded, whatever is touched up in it.
+    pub fn recorded(&self, id: SourceId) -> Option<&Arc<Audio>> {
+        self.mended.get(&id).map(|m| &m.recorded).or_else(|| self.audio.get(&id))
     }
 
     /// The pitch and notes of a source, once found: until then its tuned items play as sung.
@@ -568,6 +638,7 @@ impl Media {
                 Err(e) => missing.push((source.id, e)),
             }
         }
+        self.mend(project);
         missing
     }
 }
