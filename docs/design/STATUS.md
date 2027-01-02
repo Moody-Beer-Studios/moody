@@ -46,7 +46,7 @@ Builder details (sizes, the code, gestures, tests) are in `details/<id>.md`.
 | [Recording](details/recording.md) | `#recording` | Built | 73 | The top bar saying the record state with a sign and a word (proposed). |
 | [An input that is not there](details/inputs.md) | `#inputs` | Built | 344, 348 (design), this PR | Built as drawn (2026-12-22). Nothing left to build. |
 | [What went wrong with a take](details/takemarks.md) | `#takemarks` | Built | PR 435: the status line says where a take clipped or dropped out, and how its round trip is known. Then the marks on the take, while recording too, the count with its list, and *Clear the marks* | Nothing; touching a place up is `#touchup` |
-| [Touch up a clip or a dropout](details/touchup.md) | `#touchup` | Built | PR 480: *Touch up* and *As recorded* in the list and the take's menu, *Touch up the range*, the grey marks | Beer's ears on a real recording |
+| [Touch up a clip or a dropout](details/touchup.md) | `#touchup` | Built | PR 479: *Touch up* and *As recorded* in the list and the take's menu, *Touch up the range*, the grey marks | Beer's ears on a real recording |
 | [Settings › Audio, laid out again](details/audioset.md) | `#audioset` | Built | 349 (design), this PR | Built as drawn (2026-12-22), with the differences in the details. Left: the MIDI ports move to Settings › MIDI with `#velocity`. |
 | [Drop the take, record again](details/retry.md) | `#retry` | Built | 405 |  |
 | [A headphone mix for each musician](details/cues.md) | `#cues` | Built, as decided: the window with a column a mix, *Phones* in the monitor's row and strip, *Listen*, the notice of outputs that are not there | PR 448, this PR | Nothing; to try on an interface with more than two outputs. |
